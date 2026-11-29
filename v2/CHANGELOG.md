@@ -1,6 +1,6 @@
 # Tin Pan 2 changes
 
-## Unreleased
+## 2.7.1
 
 - Clean-up uses sunscreen 0.8.0 (was 0.7.1). It cuts less on songs made with Suno v6, whose highs 0.7.1
   took for haze and left slightly dull. A song that stops dead now gets a 3 second fade-out; sunscreen has
