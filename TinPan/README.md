@@ -151,7 +151,7 @@ Library menu, Upload a song (or the Upload button on the Library page, Alt+U) se
 
 ## Clean-up (sunscreen)
 
-Suno songs carry a faint haze, like a radio slightly off-station, and a steady decoder buzz. [sunscreen](https://github.com/abradburne/sunscreen) by Alan Bradburne measures and removes them, and Tin Pan has it built in (version 0.7.1, MIT license, checked by its SHA-256 before every run). It runs on your computer; nothing is uploaded.
+Suno songs carry a faint haze, like a radio slightly off-station, and a steady decoder buzz. [sunscreen](https://github.com/abradburne/sunscreen) by Alan Bradburne measures and removes them, and Tin Pan has it built in (version 0.8.0, MIT license, checked by its SHA-256 before every run). It runs on your computer; nothing is uploaded.
 
 - **Download (Ctrl+D)** asks every time: clean this song up too?
 - **Download MP3, Download WAV and Download all** don't ask. They clean up when Settings, "Clean up after Download MP3, Download WAV and Download all", is on (it's off to start with).

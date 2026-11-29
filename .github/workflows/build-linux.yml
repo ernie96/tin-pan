@@ -49,11 +49,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v0.7.1 --repo abradburne/sunscreen --pattern 'sunscreen-v0.7.1-x86_64-unknown-linux-gnu.tar.gz' --dir "$RUNNER_TEMP"
-          echo "b638b4b8f4347d7ce3186365acfc15b3ef28c3c046ce6ca36f4f9dc75553551d  $RUNNER_TEMP/sunscreen-v0.7.1-x86_64-unknown-linux-gnu.tar.gz" | sha256sum -c
-          tar xzf "$RUNNER_TEMP/sunscreen-v0.7.1-x86_64-unknown-linux-gnu.tar.gz" -C "$RUNNER_TEMP"
+          gh release download v0.8.0 --repo abradburne/sunscreen --pattern 'sunscreen-v0.8.0-x86_64-unknown-linux-gnu.tar.gz' --dir "$RUNNER_TEMP"
+          echo "460066c4749c236ecc883032ecc31b1d6d8755278b95c74ab53ea50e5070018a  $RUNNER_TEMP/sunscreen-v0.8.0-x86_64-unknown-linux-gnu.tar.gz" | sha256sum -c
+          tar xzf "$RUNNER_TEMP/sunscreen-v0.8.0-x86_64-unknown-linux-gnu.tar.gz" -C "$RUNNER_TEMP"
           mkdir -p target/release
-          cp "$RUNNER_TEMP/sunscreen-v0.7.1-x86_64-unknown-linux-gnu/sunscreen" target/release/sunscreen
+          cp "$RUNNER_TEMP/sunscreen-v0.8.0-x86_64-unknown-linux-gnu/sunscreen" target/release/sunscreen
           gh release download 1.9.1 --repo AppImage/appimagetool --pattern 'appimagetool-x86_64.AppImage' --dir "$RUNNER_TEMP"
           echo "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  $RUNNER_TEMP/appimagetool-x86_64.AppImage" | sha256sum -c
           chmod +x "$RUNNER_TEMP/appimagetool-x86_64.AppImage"

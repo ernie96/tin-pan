@@ -1,6 +1,6 @@
 //! Clean-up with sunscreen (built in and pinned to one version, as in Tin Pan 1): it removes the haze and
-//! buzz in Suno songs and saves "<name> (clean).wav" next to the download. sunscreen reads MP3 and WAV,
-//! so other files (Suno's free M4A) are decoded to a WAV first, by the caller, which has the decoder.
+//! buzz in Suno songs and saves "<name> (clean).wav" next to the download. MP3 and WAV go in as they are;
+//! other files (Suno's free M4A) are decoded to a WAV first, by the caller, which has the decoder.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -10,18 +10,18 @@ use crate::config::CleanupConfig;
 use crate::error::{Error, Result};
 use crate::i18n::{t, tf};
 
-pub const VERSION: &str = "0.7.1";
+pub const VERSION: &str = "0.8.0";
 
-/// SHA-256 of sunscreen-v0.7.1-x86_64-pc-windows-msvc.zip's sunscreen.exe, from its GitHub release.
-pub const PINNED_SHA256: &str = "BFEF0C7CDD22EF3C0BDCC669A3F9E58E6BCCE130573BF028C92E7E2EE406B6E3";
+/// SHA-256 of sunscreen-v0.8.0-x86_64-pc-windows-msvc.zip's sunscreen.exe, from its GitHub release.
+pub const PINNED_SHA256: &str = "8AF737D15E03503BE57AE8798CA7ACF71C934D72BC795700DF85503C73D1878E";
 
 /// SHA-256 of the sunscreen that comes next to Tin Pan elsewhere: in Tin Pan.app on macOS (from
-/// sunscreen-v0.7.1-aarch64-apple-darwin.tar.gz), in the AppImage on Linux (from the x86_64-unknown-linux-gnu one).
+/// sunscreen-v0.8.0-aarch64-apple-darwin.tar.gz), in the AppImage on Linux (from the x86_64-unknown-linux-gnu one).
 #[cfg(not(windows))]
 const PINNED_SHA256_BESIDE: &str = if cfg!(target_os = "macos") {
-    "6F3B180A1005F4BEB5A675ED8BD2A107DBCC601129E03B78E9A0D5FE90A1FEE6"
+    "CC5ADF426165A2896F0A147BBFD2828E8788581E60505EB3960EDAD9C49EB277"
 } else {
-    "24EC1FFA40B53C1E8D233B1A030665EB8297765364815B74235F81452B966535"
+    "0323F13D82DD0677272A538A680BB6C69C75DFDBCB744E4460DB845E9D1358D3"
 };
 
 const TITLE: &str = "song";

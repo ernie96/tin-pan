@@ -1,5 +1,11 @@
 # Tin Pan 2 changes
 
+## Unreleased
+
+- Clean-up uses sunscreen 0.8.0 (was 0.7.1). It cuts less on songs made with Suno v6, whose highs 0.7.1
+  took for haze and left slightly dull. A song that stops dead now gets a 3 second fade-out; sunscreen has
+  no setting to turn that off. "Rebuild the top octave" leaves songs alone that already reach 19.5 kHz.
+
 ## 2.7.0
 
 - Live lyrics can also read the lines Suno doesn't time, such as hums ("hmm hmm hmm"), "ooh"s and backing

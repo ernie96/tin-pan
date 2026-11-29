@@ -23,7 +23,7 @@ These components keep their own licenses inside TinPan.exe:
 - **ed25519-dalek**, by the dalek-cryptography contributors. BSD 3-Clause License. Checking the signature of updates.
 - **webview2-com** and **windows**, by Bill Avery and Microsoft. MIT License, and MIT or Apache License 2.0. Suno's sign-in page and its captcha, and Windows' own functions.
 - **Microsoft Edge WebView2**, by Microsoft. Its WebView2 SDK license; the WebView2 Runtime itself is part of Windows.
-- **sunscreen** 0.7.1 (`sunscreen.exe`, Windows x86_64 build from its GitHub release), by Alan Bradburne. MIT License. Tin Pan carries it unchanged inside TinPan.exe, checks its SHA-256 before running it, and uses it for the optional clean-up of downloads. Its license text follows these notices in Help, Licenses and notices; source at github.com/abradburne/sunscreen.
+- **sunscreen** 0.8.0 (`sunscreen.exe`, Windows x86_64 build from its GitHub release), by Alan Bradburne. MIT License. Tin Pan carries it unchanged inside TinPan.exe, checks its SHA-256 before running it, and uses it for the optional clean-up of downloads. Its license text follows these notices in Help, Licenses and notices; source at github.com/abradburne/sunscreen.
 - Other Rust crates, among them serde, chrono, sha2, aes and log, under the MIT, Apache 2.0, BSD and similar permissive licenses. v2/Cargo.lock lists every one.
 
 ## Ideas and API notes

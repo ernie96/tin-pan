@@ -26,16 +26,16 @@ namespace TinPan.Services
 
     /// <summary>
     /// Runs sunscreen (github.com/abradburne/sunscreen, MIT), built into TinPan.exe and pinned to one
-    /// version. sunscreen reads MP3 and WAV; other files (Suno's free M4A) are first decoded to WAV with
+    /// version. MP3 and WAV go in as they are; other files (Suno's free M4A) are first decoded to WAV with
     /// Windows' own Media Foundation. It writes a 24-bit WAV per stage; only the last one is kept.
     /// </summary>
     public sealed class CleanupService : ICleanupService
     {
         public const string ExeName = "sunscreen.exe";
-        public const string Version = "0.7.1";
+        public const string Version = "0.8.0";
 
-        /// <summary>SHA-256 of sunscreen-v0.7.1-x86_64-pc-windows-msvc.zip's sunscreen.exe, from its GitHub release.</summary>
-        public const string PinnedSha256 = "BFEF0C7CDD22EF3C0BDCC669A3F9E58E6BCCE130573BF028C92E7E2EE406B6E3";
+        /// <summary>SHA-256 of sunscreen-v0.8.0-x86_64-pc-windows-msvc.zip's sunscreen.exe, from its GitHub release.</summary>
+        public const string PinnedSha256 = "8AF737D15E03503BE57AE8798CA7ACF71C934D72BC795700DF85503C73D1878E";
 
         private const string Title = "song";
         private static readonly TimeSpan Limit = TimeSpan.FromMinutes(15);
