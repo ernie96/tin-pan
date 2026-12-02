@@ -6859,6 +6859,31 @@
   "Вхід Suno зараз перевантажений. Спробуйте за {0} секунду.|Вхід Suno зараз перевантажений. Спробуйте за {0} секунди.|Вхід Suno зараз перевантажений. Спробуйте за {0} секунд.",
   "El inicio de sesión de Suno está ocupado. Vuelve a intentarlo en {0} segundo.|El inicio de sesión de Suno está ocupado. Vuelve a intentarlo en {0} segundos."
  ],
+ "Exclude styles: {0}": [
+  "Stiluri de exclus: {0}",
+  "Виключити стилі: {0}",
+  "Estilos a excluir: {0}"
+ ],
+ "Key: {0}": [
+  "Tonalitate: {0}",
+  "Тональність: {0}",
+  "Tonalidad: {0}"
+ ],
+ "Weirdness: {0}%": [
+  "Ciudățenie: {0}%",
+  "Дивність: {0}%",
+  "Rareza: {0}%"
+ ],
+ "Style influence: {0}%": [
+  "Influența stilului: {0}%",
+  "Вплив стилю: {0}%",
+  "Influencia del estilo: {0}%"
+ ],
+ "Audio influence: {0}%": [
+  "Influența audio: {0}%",
+  "Вплив аудіо: {0}%",
+  "Influencia del audio: {0}%"
+ ],
  "{0}, shared with you": [
   "{0}, partajat cu tine",
   "{0}, спільний з вами",

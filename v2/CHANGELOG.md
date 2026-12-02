@@ -1,5 +1,19 @@
 # Tin Pan 2 changes
 
+## 2.8.0
+
+### New
+
+- A song's information (Alt+Enter) and details (Ctrl+I) now say the weirdness, style influence and audio
+  influence it was made with, as percentages, plus the styles it was told to leave out and its key, when Suno
+  gives them.
+
+### Fixed
+
+- "Create from description" sent your description as the song's lyrics, so Suno could sing the description
+  word for word. It now goes to Suno as a description, the way Suno's own Create page sends it, and Suno
+  writes the lyrics. Thanks to seedy60 for the fix.
+
 ## 2.7.1
 
 - Clean-up uses sunscreen 0.8.0 (was 0.7.1). It cuts less on songs made with Suno v6, whose highs 0.7.1

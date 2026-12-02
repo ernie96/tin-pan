@@ -232,6 +232,9 @@ impl SunoClip {
         if let Some(style) = text(|m| &m.tags) {
             lines.push(tf("Style: {0}", &[&style]));
         }
+        if let Some(excluded) = text(|m| &m.negative_tags) {
+            lines.push(tf("Exclude styles: {0}", &[&excluded]));
+        }
         if meta.and_then(|m| m.make_instrumental) == Some(true) {
             lines.push(t("Instrumental"));
         }
@@ -240,6 +243,21 @@ impl SunoClip {
         }
         if let Some(bpm) = meta.and_then(|m| m.avg_bpm).filter(|b| *b > 0.0) {
             lines.push(tf("Tempo: about {0:0} beats per minute", &[&bpm.round()]));
+        }
+        if let Some(key) = text(|m| &m.key) {
+            lines.push(tf("Key: {0}", &[&key]));
+        }
+        if let Some(m) = meta {
+            let [weirdness, style, audio] = m.sliders();
+            if let Some(v) = weirdness {
+                lines.push(tf("Weirdness: {0}%", &[&v]));
+            }
+            if let Some(v) = style {
+                lines.push(tf("Style influence: {0}%", &[&v]));
+            }
+            if let Some(v) = audio {
+                lines.push(tf("Audio influence: {0}%", &[&v]));
+            }
         }
         if let Some(model) = self.model_name.as_deref().filter(|m| !m.is_empty()) {
             lines.push(tf("Model: {0}", &[&model]));
@@ -338,6 +356,21 @@ pub struct ClipMetadata {
     pub make_instrumental: Option<bool>,
     #[serde(deserialize_with = "lenient::opt_number")]
     pub avg_bpm: Option<f64>,
+    /// The styles the song was told to leave out.
+    #[serde(deserialize_with = "lenient::opt_text")]
+    pub negative_tags: Option<String>,
+    /// The musical key, where Suno gives one (sounds made with a key).
+    #[serde(deserialize_with = "lenient::opt_text")]
+    pub key: Option<String>,
+    /// The sliders the song was made with, 0 to 1: weirdness_constraint, style_weight and audio_weight, as Suno's
+    /// app sends them (captured 2026-11-26). Older songs carry weirdness and style_weight flat in the metadata.
+    pub control_sliders: Option<serde_json::Value>,
+    #[serde(deserialize_with = "lenient::opt_number")]
+    pub weirdness: Option<f64>,
+    #[serde(deserialize_with = "lenient::opt_number")]
+    pub style_weight: Option<f64>,
+    #[serde(deserialize_with = "lenient::opt_number")]
+    pub audio_weight: Option<f64>,
     /// "gen", "concat", "upsample" and so on.
     #[serde(rename = "type", deserialize_with = "lenient::opt_text")]
     pub kind: Option<String>,
@@ -362,6 +395,22 @@ pub struct ClipMetadata {
 }
 
 impl ClipMetadata {
+    /// Weirdness, style influence and audio influence as percentages, each None when the song doesn't say.
+    /// The nested control_sliders come first; the flat spellings are the fallback.
+    pub fn sliders(&self) -> [Option<f64>; 3] {
+        let nested = |name: &str| self.control_sliders.as_ref().and_then(|c| c.get(name)).and_then(|v| match v {
+            serde_json::Value::Number(n) => n.as_f64(),
+            serde_json::Value::String(s) => s.trim().parse().ok(),
+            _ => None,
+        });
+        let percent = |v: Option<f64>| v.filter(|v| v.is_finite() && (0.0..=1.0).contains(v)).map(|v| (v * 100.0).round());
+        [
+            percent(nested("weirdness_constraint").or(self.weirdness)),
+            percent(nested("style_weight").or(self.style_weight)),
+            percent(nested("audio_weight").or(self.audio_weight)),
+        ]
+    }
+
     /// The song this one was made from, when its own details say: a cover's song, or the first song an
     /// extension or whole song is made of.
     pub fn original_id(&self) -> Option<String> {
@@ -431,6 +480,22 @@ mod tests {
         assert!(clip.is_disliked() && !clip.is_liked);
         clip.set_reaction(Some("L"));
         assert!(clip.is_liked && !clip.is_disliked());
+    }
+
+    #[test]
+    fn details_say_the_sliders_nested_or_flat() {
+        let nested = serde_json::json!({ "id": "a", "metadata": {
+            "control_sliders": { "audio_weight": 0.35, "style_weight": "0.49", "weirdness_constraint": 0.17, "aug_creativity": 4 },
+            "weirdness": 0.9, "negative_tags": "metal", "key": "F#m" } });
+        let lines = SunoClip::from_value(&nested).unwrap().info_lines();
+        for line in ["Weirdness: 17%", "Style influence: 49%", "Audio influence: 35%", "Exclude styles: metal", "Key: F#m"] {
+            assert!(lines.contains(&line.to_string()), "{line} missing from {lines:?}");
+        }
+        let flat = serde_json::json!({ "id": "b", "metadata": { "weirdness": 0.5, "style_weight": 2.0 } });
+        let clip = SunoClip::from_value(&flat).unwrap();
+        assert_eq!(clip.metadata.unwrap().sliders(), [Some(50.0), None, None]);
+        let none = SunoClip::from_value(&serde_json::json!({ "id": "c", "metadata": {} })).unwrap();
+        assert!(!none.info_lines().iter().any(|l| l.contains('%')));
     }
 
     #[test]
