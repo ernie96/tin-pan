@@ -9,6 +9,11 @@ on:
     tags: ['v2.*']
     paths: ['v2/**', '.github/workflows/build-macos.yml']
   workflow_dispatch:
+    inputs:
+      attach_to:
+        description: 'A released tag (v2.x.y) to add this DMG to, when its own build failed; empty to only build'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -68,7 +73,7 @@ jobs:
           cargo build --release -p tinpan --target x86_64-apple-darwin
           lipo -create -output target/release/tinpan target/aarch64-apple-darwin/release/tinpan target/x86_64-apple-darwin/release/tinpan
           lipo -info target/release/tinpan
-          lipo -verify_arch arm64 x86_64 target/release/tinpan
+          lipo target/release/tinpan -verify_arch arm64 x86_64
           cargo xtask macos
 
       - uses: actions/upload-artifact@v4
@@ -79,13 +84,14 @@ jobs:
 
       # A tag's build goes into its release, signed for the updater, next to TinPan.exe.
       - uses: actions/setup-dotnet@v5
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || inputs.attach_to != ''
         with:
           dotnet-version: 10.0.x
 
       - name: Sign it and add it to the release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || inputs.attach_to != ''
         env:
           GH_TOKEN: ${{ github.token }}
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          RELEASE_TAG: ${{ inputs.attach_to }}
         run: sh v2/packaging/attach-to-release.sh v2/target/release/TinPan.dmg

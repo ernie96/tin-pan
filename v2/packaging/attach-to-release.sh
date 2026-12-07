@@ -2,10 +2,10 @@
 # Signs a macOS or Linux build and adds it to the GitHub release that release-v2.yml makes for the same tag.
 # That job builds on Windows and creates the release, so this waits for it (up to 40 minutes) before adding
 # the file. Run from the repository root: v2/packaging/attach-to-release.sh v2/target/release/TinPan.dmg
-# Needs GH_TOKEN, UPDATE_SIGNING_KEY and GITHUB_REF_NAME.
+# Needs GH_TOKEN, UPDATE_SIGNING_KEY and GITHUB_REF_NAME, or RELEASE_TAG for a release whose own build failed.
 set -eu
 file=$1
-tag=$GITHUB_REF_NAME
+tag=${RELEASE_TAG:-$GITHUB_REF_NAME}
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' v2/Cargo.toml | head -n 1)
 [ "v$version" = "$tag" ] || { echo "Tag $tag does not match version $version in v2/Cargo.toml."; exit 1; }
