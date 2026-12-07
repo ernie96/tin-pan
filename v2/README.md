@@ -5,9 +5,9 @@ system's own, screen-reader-friendly controls. On Windows it's the released Tin 
 Pan 1 (the `TinPan` folder) updates to it by itself. It uses Tin Pan 1's settings, saved sign-in and
 translations (English, Romanian, Ukrainian and Spanish).
 
-- macOS (Apple silicon, with VoiceOver): an early test build. See [README-macOS.md](README-macOS.md), which
+- macOS (Intel or Apple silicon, with VoiceOver): an early test build. See [README-macOS.md](README-macOS.md), which
   also covers how the keys differ on a Mac.
-- Linux (x86_64 AppImage, with Orca): an early test build. See [README-Linux.md](README-Linux.md).
+- Linux (x86_64 AppImage, with Orca or Linda): an early test build. See [README-Linux.md](README-Linux.md).
 
 Press F1 anywhere in Tin Pan for help where you are, and Ctrl+F1 (Cmd+F1 on a Mac) for every command; its
 first item is the full key guide. [CHANGELOG.md](CHANGELOG.md) says what changed in each version, and

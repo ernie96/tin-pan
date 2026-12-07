@@ -16,13 +16,20 @@ pub const VERSION: &str = "0.8.0";
 pub const PINNED_SHA256: &str = "8AF737D15E03503BE57AE8798CA7ACF71C934D72BC795700DF85503C73D1878E";
 
 /// SHA-256 of the sunscreen that comes next to Tin Pan elsewhere: in Tin Pan.app on macOS (from
-/// sunscreen-v0.8.0-aarch64-apple-darwin.tar.gz), in the AppImage on Linux (from the x86_64-unknown-linux-gnu one).
+/// sunscreen-v0.8.0-aarch64-apple-darwin.tar.gz, and for Intel Macs, as sunscreen-x86_64, from the
+/// x86_64-apple-darwin one), in the AppImage on Linux (from the x86_64-unknown-linux-gnu one).
 #[cfg(not(windows))]
-const PINNED_SHA256_BESIDE: &str = if cfg!(target_os = "macos") {
+const PINNED_SHA256_BESIDE: &str = if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+    "DD729F4FFEF9568E99CB2C87202719C2D43FF3F1A1814FE7688C9F2B8C23AFA3"
+} else if cfg!(target_os = "macos") {
     "CC5ADF426165A2896F0A147BBFD2828E8788581E60505EB3960EDAD9C49EB277"
 } else {
     "0323F13D82DD0677272A538A680BB6C69C75DFDBCB744E4460DB845E9D1358D3"
 };
+
+/// Its file name there. Tin Pan.app runs on Intel and Apple silicon Macs, so it carries one of each.
+#[cfg(not(windows))]
+const SUNSCREEN_BESIDE: &str = if cfg!(all(target_os = "macos", target_arch = "x86_64")) { "sunscreen-x86_64" } else { "sunscreen" };
 
 const TITLE: &str = "song";
 const LIMIT: Duration = Duration::from_secs(15 * 60);
@@ -93,7 +100,7 @@ pub fn unpack(native_dir: &Path) -> Result<PathBuf> {
     {
         use sha2::{Digest, Sha256};
         let _ = native_dir;
-        let path = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join("sunscreen")));
+        let path = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join(SUNSCREEN_BESIDE)));
         match path {
             Some(path) if std::fs::read(&path).is_ok_and(|bytes| hex::encode_upper(Sha256::digest(&bytes)) == PINNED_SHA256_BESIDE) => Ok(path),
             _ => Err(Error::api(t("This copy of Tin Pan has no clean-up tool built in."))),

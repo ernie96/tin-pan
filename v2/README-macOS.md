@@ -1,7 +1,7 @@
 # Tin Pan on macOS
 
-Tin Pan for macOS is an early test version. It's built on GitHub for Macs with Apple silicon (M1 or newer),
-running macOS 13 or later. Nobody has tried it with VoiceOver yet, so expect rough edges, and please report
+Tin Pan for macOS is an early test version. It's built on GitHub as one app for both Intel Macs and Macs with Apple
+silicon (M1 or newer), running macOS 13 or later. The Intel side hasn't been tried on an Intel Mac yet. Nobody has tried it with VoiceOver yet, so expect rough edges, and please report
 what you find: Cmd+Shift+B reports a problem and Cmd+Shift+F suggests a feature (both in the Help menu too).
 Reports go privately to Tin Pan's author and say they come from a Mac, which macOS version, and that speech
 goes through VoiceOver; a problem report can include Tin Pan's log, with your user name taken out.
@@ -70,7 +70,6 @@ Signing in with an email code, or another account type, should work.
 - **Updates:** Tin Pan can't update itself on macOS yet. Help, Check for updates says when there's a new
   version, and the new build comes from GitHub as above.
 - **WMA uploads:** WMA files can't be uploaded on a Mac. MP3, M4A, WAV, FLAC, OGG and AAC can.
-- **Macs with Intel processors** aren't built yet.
 
 Clean-up (Settings, Clean-up) is included and works as on Windows.
 

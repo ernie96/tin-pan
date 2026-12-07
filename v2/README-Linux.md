@@ -1,14 +1,14 @@
 # Tin Pan on Linux
 
 Tin Pan for Linux is an early test version, built on GitHub as an AppImage for 64-bit PCs (x86_64). Nobody
-has tried it with Orca yet, so expect rough edges, and please report what you find: Ctrl+Shift+B reports a
+has tried it with Orca or Linda yet, so expect rough edges, and please report what you find: Ctrl+Shift+B reports a
 problem and Ctrl+Shift+F suggests a feature (both in the Help menu too). Reports go privately to Tin Pan's
 author and say they come from Linux, which distribution, desktop and display server (Wayland or X11), and
 what speech goes through; a problem report can include Tin Pan's log, with your user name taken out.
 
 ## What your system needs
 
-Tin Pan uses your desktop's own GTK 3 and web engine, which most desktops that run Orca already have. On
+Tin Pan uses your desktop's own GTK 3 and web engine, which most desktops that run Orca or Linda already have. On
 Ubuntu or Debian these are:
 
 ```sh
@@ -45,10 +45,14 @@ bar, or you can free the key in your desktop's keyboard settings. Keys to watch 
 
 ## Speech
 
-While Tin Pan is the active window, it speaks through Orca, as announcements Orca reads in its own voice.
-When you switch away, it still speaks:
-- with a recent Orca, through Orca itself;
-- otherwise straight through speech-dispatcher, which may use a different voice from Orca's.
+Tin Pan speaks through Orca or through Linda (NVDA for Linux). While Tin Pan is the active window, its
+messages are announcements your screen reader reads in its own voice. When you switch away, it still speaks:
+- with a recent Orca, or with Linda, through the screen reader itself (Linda answers Orca's way of being
+  spoken to);
+- with an older Orca, or with Linda's speak service turned off (LINDA_SPEAK_SERVICE=off), straight through
+  speech-dispatcher, which may use a different voice from your screen reader's.
+
+Without Orca or Linda running, Tin Pan doesn't speak at all; its messages are still in Help, Message history.
 
 "Tin Pan speaks", in Settings, decides how much.
 

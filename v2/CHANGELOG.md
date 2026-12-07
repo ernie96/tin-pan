@@ -1,5 +1,17 @@
 # Tin Pan 2 changes
 
+## 2.9.0
+
+- The Mac version now runs on Intel Macs too, not only on Macs with Apple silicon. It's one TinPan.dmg for
+  both. The Intel side hasn't been tried on an Intel Mac yet.
+- Tin Pan no longer talks in the system's own voice when no screen reader is running. While another app was in
+  front, its messages (a song ready, a download done) were spoken through Windows speech, speech-dispatcher
+  or the Mac's voice, which anyone not using a screen reader heard from the speakers. Now they go only
+  through a running screen reader (NVDA, JAWS, Narrator, VoiceOver, Orca, Linda and others); without one, Tin
+  Pan stays quiet and its messages are still in Help, Message history. With an older Orca, or Linda with its
+  speak service off, Tin Pan still speaks through speech-dispatcher while that screen reader is running. A screen reader started after Tin Pan is found within a
+  minute.
+
 ## 2.8.0
 
 ### New

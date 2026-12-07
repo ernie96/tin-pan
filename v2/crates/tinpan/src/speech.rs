@@ -1,6 +1,8 @@
 //! What Tin Pan says. While Tin Pan is the window in front, a live region carries it, so the screen
-//! reader reads it in its own voice and order; when it isn't (on Windows), it goes straight to the
-//! screen reader through prism, since a live region in a background window goes unheard.
+//! reader reads it in its own voice and order; when it isn't, it goes straight to the screen reader
+//! through prism, since a live region in a background window goes unheard. Only a screen reader that is
+//! running is used: with none, Tin Pan says nothing aloud, rather than talking in the system's own voice
+//! to someone who doesn't use one. Every message still goes into the history.
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -112,34 +114,99 @@ fn speak(text: &str, priority: Priority) {
 
 #[cfg(all(any(windows, target_os = "macos", target_os = "linux"), feature = "background-speech"))]
 mod background {
-    use prismer::{Backend, Prism};
+    use std::cell::RefCell;
+    use std::time::{Duration, Instant};
+
+    use prismer::{Backend, BackendId, Prism};
+
+    /// The screen readers background speech may use. The system voices prism also offers (SAPI, OneCore,
+    /// speech-dispatcher, AVSpeech, Spiel) are left out on purpose.
+    const SCREEN_READERS: [BackendId; 12] = [
+        BackendId::NVDA,
+        BackendId::JAWS,
+        BackendId::ZDSR,
+        BackendId::SYSTEM_ACCESS,
+        BackendId::ZOOM_TEXT,
+        BackendId::PC_TALKER,
+        BackendId::SENSE_READER,
+        BackendId::BOY_PC_READER,
+        BackendId::WINDOW_EYES,
+        BackendId::UIA,
+        BackendId::VOICE_OVER,
+        BackendId::ORCA,
+    ];
+
+    /// With no screen reader found, how long before looking again, so one started after Tin Pan is used.
+    const LOOK_AGAIN: Duration = Duration::from_secs(60);
 
     thread_local! {
         // Prism is only used from the window's thread, and a backend isn't Send. A backend borrows its
         // context; leaking the context once lets the backend be kept rather than rebuilt for every line.
-        static BACKEND: Option<Backend<'static>> = Prism::new().ok().and_then(|prism| {
-            let prism: &'static Prism = Box::leak(Box::new(prism));
-            prism.create_best().ok()
-        });
+        static PRISM: Option<&'static Prism> = Prism::new().ok().map(|prism| &*Box::leak(Box::new(prism)));
+        static BACKEND: RefCell<(Option<Backend<'static>>, Option<Instant>)> = const { RefCell::new((None, None)) };
+    }
+
+    /// The highest-priority screen reader that starts, as prism's own create_best picks, among screen readers only.
+    fn find(prism: &'static Prism) -> Option<Backend<'static>> {
+        let mut ids: Vec<BackendId> = SCREEN_READERS.into_iter().filter(|id| prism.backend_exists(*id)).collect();
+        ids.sort_by_key(|id| std::cmp::Reverse(prism.backend_priority(*id)));
+        let start = |id: BackendId| {
+            let backend = prism.create(id).ok()?;
+            backend.initialize().ok()?;
+            Some(backend)
+        };
+        let found = ids.into_iter().find_map(start);
+        // Linda, NVDA for Linux, answers Orca's PresentMessage, so prism's Orca backend reaches it too. An older
+        // Orca can't be spoken to directly, nor can Linda with that service turned off (LINDA_SPEAK_SERVICE=off);
+        // their users hear Tin Pan through speech-dispatcher instead, but only while one of them is running.
+        #[cfg(target_os = "linux")]
+        if found.is_none() && linux_reader_running() && prism.backend_exists(BackendId::SPEECH_DISPATCHER) {
+            return start(BackendId::SPEECH_DISPATCHER);
+        }
+        found
+    }
+
+    /// Whether Orca or Linda is running for this user. Orca runs as its own script (orca, or .orca-wrapped
+    /// under Nix); Linda as Python with linda.py, as its launcher starts it.
+    #[cfg(target_os = "linux")]
+    fn linux_reader_running() -> bool {
+        let Ok(entries) = std::fs::read_dir("/proc") else { return false };
+        entries.flatten().any(|entry| {
+            let comm = std::fs::read_to_string(entry.path().join("comm")).unwrap_or_default();
+            let cmdline = std::fs::read(entry.path().join("cmdline")).unwrap_or_default();
+            super::is_linux_reader(&comm, &cmdline)
+        })
+    }
+
+    /// Runs `use_it` with the screen reader, looking for one first if there's none and it's time to look.
+    fn with_backend<R>(use_it: impl FnOnce(&Backend<'static>) -> R) -> Option<R> {
+        BACKEND.with_borrow_mut(|(backend, looked)| {
+            if backend.is_none() && looked.is_none_or(|at| at.elapsed() >= LOOK_AGAIN) {
+                *looked = Some(Instant::now());
+                *backend = PRISM.with(|p| p.and_then(find));
+                if let Some(found) = backend.as_ref() {
+                    log::info!("Background speech goes through {}", found.name());
+                }
+            }
+            backend.as_ref().map(use_it)
+        })
     }
 
     pub fn init() {
-        BACKEND.with(|_| {});
+        with_backend(|_| ());
     }
 
     pub fn name() -> Option<String> {
-        BACKEND.with(|backend| backend.as_ref().map(prismer::Backend::name)).filter(|n| !n.is_empty())
+        with_backend(Backend::name).filter(|n| !n.is_empty())
     }
 
     pub fn speak(text: &str, interrupt: bool) {
-        BACKEND.with(|backend| {
-            if let Some(backend) = backend {
-                let _ = backend.speak(text, interrupt);
-            }
+        with_backend(|backend| {
+            let _ = backend.speak(text, interrupt);
         });
     }
 
-    /// Whether one of Tin Pan's windows is the active one; Orca reads its announcements then.
+    /// Whether one of Tin Pan's windows is the active one; Orca and Linda read its announcements then.
     #[cfg(target_os = "linux")]
     pub fn tin_pan_in_front() -> bool {
         use std::ffi::{c_int, c_void};
@@ -200,5 +267,29 @@ mod background {
             GetWindowThreadProcessId(front, Some(&raw mut process));
             process == GetCurrentProcessId()
         }
+    }
+}
+
+/// Whether a process, by its /proc comm and cmdline, is Orca or Linda. Orca runs as its own script (orca, or
+/// .orca-wrapped under Nix); Linda as Python with linda.py, as its launcher starts it.
+#[cfg(any(target_os = "linux", test))]
+fn is_linux_reader(comm: &str, cmdline: &[u8]) -> bool {
+    const ENDINGS: [&[u8]; 3] = [b"/orca", b"/.orca-wrapped", b"/linda.py"];
+    comm.trim() == "orca"
+        || cmdline.split(|b| *b == 0).take(5).any(|arg| arg == b"orca" || ENDINGS.iter().any(|end| arg.ends_with(end)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_linux_reader;
+
+    #[test]
+    fn orca_and_linda_processes_are_recognised() {
+        assert!(is_linux_reader("orca\n", b""));
+        assert!(is_linux_reader("python3", b"/usr/bin/python3\0/usr/bin/orca\0--replace\0"));
+        assert!(is_linux_reader(".orca-wrapped", b"/nix/store/x-orca/bin/.orca-wrapped\0"));
+        assert!(is_linux_reader("python3.13", b"/usr/bin/python3.13\0-I\0-B\0/usr/share/linda/source/linda.py\0"));
+        assert!(!is_linux_reader("python3", b"/usr/bin/python3\0/home/me/orchestra.py\0"));
+        assert!(!is_linux_reader("tinpan", b"/opt/TinPan/tinpan\0"));
     }
 }

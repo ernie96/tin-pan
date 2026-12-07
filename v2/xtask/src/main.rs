@@ -37,11 +37,12 @@ fn macos() -> Result<(), Box<dyn Error>> {
         extra: "\t<key>LSMinimumSystemVersion</key>\n\t<string>13.0</string>\n",
         ..MacApp::default()
     };
-    // sunscreen, for clean-up, goes next to Tin Pan when the build fetched it (the workflow does, and checks it).
-    let sunscreen = release.join("sunscreen");
-    let helpers: Vec<&Path> = if sunscreen.exists() { vec![sunscreen.as_path()] } else { Vec::new() };
-    if helpers.is_empty() {
-        println!("No sunscreen in target/release, so this Tin Pan.app can't clean up songs.");
+    // sunscreen, for clean-up, goes next to Tin Pan when the build fetched it (the workflow does, and checks it):
+    // sunscreen for Apple silicon and sunscreen-x86_64 for Intel Macs, since tinpan itself is built for both.
+    let sunscreens = [release.join("sunscreen"), release.join("sunscreen-x86_64")];
+    let helpers: Vec<&Path> = sunscreens.iter().filter(|s| s.exists()).map(|s| s.as_path()).collect();
+    if helpers.len() < sunscreens.len() {
+        println!("Not both sunscreens in target/release, so this Tin Pan.app can't clean up songs on every Mac.");
     }
     let bundle = app.bundle(&release, &binary, &helpers, &[])?;
     // Signed with a Developer ID when one is set up (MACOS_SIGN_IDENTITY); otherwise the bundle keeps its ad hoc

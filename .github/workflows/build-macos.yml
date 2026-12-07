@@ -1,6 +1,6 @@
 name: Build 2.x for macOS
 
-# Tests and builds Tin Pan 2 on macOS (Apple silicon) and packages Tin Pan.app in TinPan.dmg, as fedra does,
+# Tests and builds Tin Pan 2 on macOS, for Intel and Apple silicon in one app, and packages Tin Pan.app in TinPan.dmg, as fedra does,
 # whenever main or the macos branch changes. The DMG is kept as the run's artifact to download and try, and
 # for a v2 tag it is also signed and added to that tag's release.
 on:
@@ -42,22 +42,33 @@ jobs:
         working-directory: v2
         run: cargo test --release -p tinpan-core -p tinpan
 
-      # The clean-up tool, pinned to the version and file Tin Pan checks (cleanup.rs).
+      # The clean-up tool, pinned to the version and files Tin Pan checks (cleanup.rs): one for Apple silicon
+      # (sunscreen) and one for Intel Macs (sunscreen-x86_64).
       - name: Fetch sunscreen
         working-directory: v2
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v0.8.0 --repo abradburne/sunscreen --pattern 'sunscreen-v0.8.0-aarch64-apple-darwin.tar.gz' --dir "$RUNNER_TEMP"
-          echo "237157ab065c3933017262e5ac5d74a58afd54a7416c3e9a8ea16548601aa07f  $RUNNER_TEMP/sunscreen-v0.8.0-aarch64-apple-darwin.tar.gz" | shasum -a 256 -c
-          tar xzf "$RUNNER_TEMP/sunscreen-v0.8.0-aarch64-apple-darwin.tar.gz" -C "$RUNNER_TEMP"
           mkdir -p target/release
-          cp "$RUNNER_TEMP/sunscreen-v0.8.0-aarch64-apple-darwin/sunscreen" target/release/sunscreen
+          fetch() {
+            gh release download v0.8.0 --repo abradburne/sunscreen --pattern "sunscreen-v0.8.0-$1.tar.gz" --dir "$RUNNER_TEMP"
+            echo "$2  $RUNNER_TEMP/sunscreen-v0.8.0-$1.tar.gz" | shasum -a 256 -c
+            tar xzf "$RUNNER_TEMP/sunscreen-v0.8.0-$1.tar.gz" -C "$RUNNER_TEMP"
+            cp "$RUNNER_TEMP/sunscreen-v0.8.0-$1/sunscreen" "target/release/$3"
+          }
+          fetch aarch64-apple-darwin 237157ab065c3933017262e5ac5d74a58afd54a7416c3e9a8ea16548601aa07f sunscreen
+          fetch x86_64-apple-darwin c9bacd3212867baf08d1b4bfe338110ef23d854115c02d8815880cd53a741b9d sunscreen-x86_64
 
+      # One Tin Pan for both kinds of Mac: built for Apple silicon and for Intel, then joined with lipo.
       - name: Build and package
         working-directory: v2
         run: |
-          cargo build --release -p tinpan
+          rustup target add x86_64-apple-darwin
+          cargo build --release -p tinpan --target aarch64-apple-darwin
+          cargo build --release -p tinpan --target x86_64-apple-darwin
+          lipo -create -output target/release/tinpan target/aarch64-apple-darwin/release/tinpan target/x86_64-apple-darwin/release/tinpan
+          lipo -info target/release/tinpan
+          lipo -verify_arch arm64 x86_64 target/release/tinpan
           cargo xtask macos
 
       - uses: actions/upload-artifact@v4
