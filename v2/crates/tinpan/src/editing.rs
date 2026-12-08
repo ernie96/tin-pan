@@ -20,6 +20,12 @@ fn titled(song: &SunoClip, suffix: &str) -> String {
     }
 }
 
+/// The title typed in a form, or `otherwise` when its box is empty.
+fn typed_title(title: &TextCtrl, otherwise: String) -> String {
+    let typed = title.get_value().trim().to_string();
+    if typed.is_empty() { otherwise } else { typed }
+}
+
 impl App {
     /// Sends an edit of a finished song, saying what started.
     fn start_edit(&mut self, song: &SunoClip, starting: &str, job: EditJob) {
@@ -29,28 +35,17 @@ impl App {
 
     /// Ctrl+J: joins an extended song's parts into one.
     pub(crate) fn whole_song(&mut self) {
-        self.with_song(|app, song| {
-            if app.finished(&song) {
-                app.start_edit(&song, &tf("Joining the parts of {0}.", &[&song.display_title()]), EditJob::WholeSong);
-            }
-        });
+        self.with_finished_song(|app, song| app.start_edit(&song, &tf("Joining the parts of {0}.", &[&song.display_title()]), EditJob::WholeSong));
     }
 
     /// Ctrl+Shift+S: the song split into its stems.
     pub(crate) fn stems(&mut self) {
-        self.with_song(|app, song| {
-            if app.finished(&song) {
-                app.start_edit(&song, &tf("Splitting into stems: {0}.", &[&song.display_title()]), EditJob::Stems);
-            }
-        });
+        self.with_finished_song(|app, song| app.start_edit(&song, &tf("Splitting into stems: {0}.", &[&song.display_title()]), EditJob::Stems));
     }
 
     /// Use as inspiration: a brand-new song that takes after this one.
     pub(crate) fn inspire(&mut self) {
-        self.with_song(|app, song| {
-            if !app.finished(&song) {
-                return;
-            }
+        self.with_finished_song(|app, song| {
             let Some((models, at)) = app.models_for("playlist_condition", "songs inspired by another", &["playlist"]) else { return };
             let intro = tf("Makes a new song that takes after {0}: its sound and feel, with your own lyrics and style.", &[&song.display_title()]);
             let form = ToolForm::new(&app.frame, &tf("Use {0} as inspiration", &[&song.display_title()]), &intro);
@@ -77,9 +72,8 @@ impl App {
                     }
                     let chosen = models[model.get_selection().unwrap_or(0) as usize].clone();
                     let mut request = GenerateRequest::new(&chosen.external_key, Mode::Custom);
-                    let obf_mode = tinpan_core::obfuscate::ObfuscationMode::from_index(lyrics_obf.get_selection().unwrap_or(0) as usize);
                     request.title = title.get_value().trim().to_string();
-                    request.prompt = if no_words { String::new() } else { tinpan_core::obfuscate::obfuscate_lyrics(&words, obf_mode, true) };
+                    request.prompt = if no_words { String::new() } else { tool_form::obfuscated(&words, &lyrics_obf) };
                     request.instrumental = no_words;
                     request.tags = style.get_value().trim().to_string();
                     request.negative_tags = exclude.get_value().trim().to_string();
@@ -100,10 +94,7 @@ impl App {
     }
 
     pub(crate) fn change_speed(&mut self) {
-        self.with_song(|app, song| {
-            if !app.finished(&song) {
-                return;
-            }
+        self.with_finished_song(|app, song| {
             let intro = tf("Makes a new song from {0} at another speed. Leave the title empty for one that says the speed.", &[&song.display_title()]);
             let form = ToolForm::new(&app.frame, &tf("Change the speed of {0}", &[&song.display_title()]), &intro);
             let percent = form.ranged_slider("_Speed in percent: 100 is as it is, 50 is half speed, 200 is double", 100, 25, 400);
@@ -115,35 +106,27 @@ impl App {
                     speech::say(&t("Choose a speed other than 100."));
                     return;
                 }
-                let typed = title.get_value().trim().to_string();
-                let name = if typed.is_empty() { titled(&song, &format!("{}x", trim(multiplier))) } else { typed };
+                let name = typed_title(&title, titled(&song, &format!("{}x", form::trim_number(multiplier))));
                 with_app(|app| app.start_edit(&song, &tf("Changing the speed of {0}.", &[&song.display_title()]), EditJob::Speed { multiplier, keep_pitch: keep_pitch.get_value(), title: name }));
             });
         });
     }
 
     pub(crate) fn reverse(&mut self) {
-        self.with_song(|app, song| {
-            if !app.finished(&song) {
-                return;
-            }
+        self.with_finished_song(|app, song| {
             let form = ToolForm::new(&app.frame, &tf("Reverse {0}", &[&song.display_title()]), &tf("Makes a new song from {0} played backwards.", &[&song.display_title()]));
             let title = form.text("_Title", &titled(&song, &t("Reversed")), 1);
             form.show(&t("Reverse"), move || {
-                let typed = title.get_value().trim().to_string();
-                let name = if typed.is_empty() { titled(&song, &t("Reversed")) } else { typed };
+                let name = typed_title(&title, titled(&song, &t("Reversed")));
                 with_app(|app| app.start_edit(&song, &tf("Reversing {0}.", &[&song.display_title()]), EditJob::Reverse { title: name }));
             });
         });
     }
 
     pub(crate) fn crop(&mut self) {
-        self.with_song(|app, song| {
-            if !app.finished(&song) {
-                return;
-            }
+        self.with_finished_song(|app, song| {
             let length = song.duration().unwrap_or(0.0);
-            let max = if length > 0.0 { length } else { 3600.0 };
+            let max = if length > 0.0 { length } else { crate::making::LONGEST_UNKNOWN };
             let intro = tf("Makes a new song from {0} ({1}): keep only the part between From and To, or take that part out.", &[&song.display_title(), &format_time(length)]);
             let form = ToolForm::new(&app.frame, &tf("Crop {0}", &[&song.display_title()]), &intro);
             let from = form.time("_From (seconds, or minutes:seconds)", Some(0.0));
@@ -154,29 +137,25 @@ impl App {
                 let within = |text: &TextCtrl, name: &str| match tool_form::seconds(text).filter(|s| (0.0..=max).contains(s)) {
                     Some(s) => Some(s),
                     None => {
-                        speech::say(&tf("{0} must be between {1} and {2}.", &[&t(name), &format_time(0.0), &format_time(max)]));
+                        speech::say(&tf("{0} must be between {1} and {2}.", &[&name, &format_time(0.0), &format_time(max)]));
                         text.set_focus();
                         None
                     }
                 };
-                let (Some(start), Some(end)) = (within(&from, "From"), within(&to, "To")) else { return };
+                let (Some(start), Some(end)) = (within(&from, &t("From")), within(&to, &t("To"))) else { return };
                 if end <= start {
                     speech::say(&t("To must be later than From."));
                     return;
                 }
                 let remove = kind.get_selection() == Some(1);
-                let typed = title.get_value().trim().to_string();
-                let name = if typed.is_empty() { titled(&song, &if remove { t("Section removed") } else { t("Cropped") }) } else { typed };
+                let name = typed_title(&title, titled(&song, &if remove { t("Section removed") } else { t("Cropped") }));
                 with_app(|app| app.start_edit(&song, &tf("Cropping {0}.", &[&song.display_title()]), EditJob::Crop { start, end, remove, title: name }));
             });
         });
     }
 
     pub(crate) fn fade(&mut self) {
-        self.with_song(|app, song| {
-            if !app.finished(&song) {
-                return;
-            }
+        self.with_finished_song(|app, song| {
             let intro = tf("Makes a new song from {0} that fades in at the start, out at the end, or both.", &[&song.display_title()]);
             let form = ToolForm::new(&app.frame, &tf("Fade {0}", &[&song.display_title()]), &intro);
             let fade_in = form.ranged_slider("Fade _in over this many seconds (0 for none)", 0, 0, 60);
@@ -194,8 +173,7 @@ impl App {
                     (Some(_), None) => t("Fade in"),
                     (None, Some(_)) => t("Fade out"),
                 };
-                let typed = title.get_value().trim().to_string();
-                let name = if typed.is_empty() { titled(&song, &suffix) } else { typed };
+                let name = typed_title(&title, titled(&song, &suffix));
                 with_app(|app| app.start_edit(&song, &tf("Fading {0}.", &[&song.display_title()]), EditJob::Fade { fade_in, fade_out, title: name }));
             });
         });
@@ -203,11 +181,9 @@ impl App {
 
     /// Make a video: Suno makes it while you carry on; Tin Pan says when it's ready.
     pub(crate) fn make_video(&mut self) {
-        self.with_song(|app, song| {
-            if app.finished(&song) {
-                speech::say(&tf("Making the video for {0}. You'll hear when it's ready.", &[&song.display_title()]));
-                app.net.send(Command::MakeVideo { clip: Box::new(song) });
-            }
+        self.with_finished_song(|app, song| {
+            speech::say(&tf("Making the video for {0}. You'll hear when it's ready.", &[&song.display_title()]));
+            app.net.send(Command::MakeVideo { clip: Box::new(song) });
         });
     }
 
@@ -218,10 +194,7 @@ impl App {
     }
 
     pub(crate) fn make_persona(&mut self) {
-        self.with_song(|app, song| {
-            if !app.finished(&song) {
-                return;
-            }
+        self.with_finished_song(|app, song| {
             let mut fields = [
                 Field { label: "_Name", value: Value::Text { value: song.title.clone().unwrap_or_default(), multiline: false, max_len: 80 } },
                 Field { label: "_Description (the voice and style, for example)", value: Value::Text { value: song.metadata.as_ref().and_then(|m| m.tags.clone()).unwrap_or_default(), multiline: false, max_len: 0 } },
@@ -239,10 +212,4 @@ impl App {
             app.net.send(Command::MakePersona { clip_id: song.id, name, description: fields[1].text(), public: fields[2].checked() });
         });
     }
-}
-
-/// 1.5 as "1.5" and 2.0 as "2".
-fn trim(value: f64) -> String {
-    let text = format!("{value:.2}");
-    text.trim_end_matches('0').trim_end_matches('.').to_string()
 }

@@ -11,48 +11,6 @@ use wxdragon::prelude::*;
 
 use crate::form::{parse_number, wx_label};
 
-thread_local! {
-    /// The forms open now, in the order they opened, for F6.
-    static OPEN: std::cell::RefCell<Vec<Dialog>> = const { std::cell::RefCell::new(Vec::new()) };
-    /// The Tin Pan window last in front: None for the main window, or Create or a form.
-    static ACTIVE: std::cell::Cell<Option<Dialog>> = const { std::cell::Cell::new(None) };
-}
-
-/// Keeps track of when this window comes to the front, so focus can go back to it (after the captcha).
-pub fn track_active(window: &impl WindowEvents, dialog: Option<Dialog>) {
-    window.on_activate(move |event| {
-        if let WindowEventData::Activate(ref data) = event
-            && data.is_active()
-        {
-            ACTIVE.set(dialog);
-        }
-        event.skip(true);
-    });
-}
-
-/// Brings back the Tin Pan window that was in front: Create or a form if it's still open, else the main one.
-pub fn back_to_active(main: &Frame) {
-    match ACTIVE.get().filter(|d| d.is_valid() && d.is_shown()) {
-        Some(dialog) => {
-            dialog.raise();
-            dialog.set_focus();
-        }
-        None => {
-            main.raise();
-            main.set_focus();
-            crate::with_app(|app| app.list().set_focus());
-        }
-    }
-}
-
-/// The forms still open, oldest first.
-pub fn open_forms() -> Vec<Dialog> {
-    OPEN.with_borrow_mut(|open| {
-        open.retain(|d| d.is_valid());
-        open.clone()
-    })
-}
-
 /// Puts focus on a control once the form is shown.
 type Focus = Box<dyn Fn()>;
 
@@ -206,7 +164,9 @@ impl ToolForm {
                 crate::with_app(|app| app.next_window_from(Some(dialog.get_handle()), key.shift_down()));
             } else if code == WXK_F1 && plain && !key.shift_down() {
                 crate::speech::say_error(&help);
-            } else if let Some(action) = crate::commands::playback_key(code, key.control_down(), key.shift_down(), key.alt_down()) {
+            } else if let Some(action) = crate::commands::playback_key(code, key.control_down(), key.shift_down(), key.alt_down())
+                .or_else(|| crate::commands::main_key(code, key.control_down(), key.shift_down(), key.alt_down()))
+            {
                 crate::with_app(|app| app.run_from_button(action));
             } else {
                 event.skip(true);
@@ -214,8 +174,8 @@ impl ToolForm {
             }
             event.skip(false);
         });
-        track_active(&dialog, Some(dialog));
-        OPEN.with_borrow_mut(|open| open.push(dialog));
+        crate::windows::track_active(&dialog, Some(dialog));
+        crate::windows::form_opened(dialog);
         dialog.show(true);
         if let Some(focus) = self.first.take() {
             focus();
@@ -226,6 +186,12 @@ impl ToolForm {
 /// A 0 to 100 number from a slider, or None when Suno chooses.
 pub fn percent(slider: &Slider, suno_chooses: &CheckBox) -> Option<f64> {
     (!suno_chooses.get_value()).then(|| f64::from(slider.get_value()))
+}
+
+/// The lyrics as the form's Lyrics obfuscation choice says to send them.
+pub fn obfuscated(lyrics: &str, choice: &Choice) -> String {
+    let mode = tinpan_core::obfuscate::ObfuscationMode::from_index(choice.get_selection().unwrap_or(0) as usize);
+    tinpan_core::obfuscate::obfuscate_lyrics(lyrics, mode, true)
 }
 
 /// A time box's seconds, or None when it isn't one.

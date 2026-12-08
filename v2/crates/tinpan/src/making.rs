@@ -18,6 +18,9 @@ const PROFILES: [(&str, &str); 3] = [("natural", "Natural"), ("boost", "Boost"),
 /// Suno only remasters songs up to this long.
 const LONGEST_REMASTER: f64 = 960.0;
 
+/// The latest a time in a song may be when its length isn't known: an hour.
+pub(crate) const LONGEST_UNKNOWN: f64 = 3600.0;
+
 /// My Workspace first (id "default"), then your others, each with the id behind it.
 pub(crate) fn workspace_lines(workspaces: &[tinpan_core::api::Workspace]) -> (Vec<String>, Vec<String>) {
     let mut items = vec![t("My Workspace")];
@@ -44,6 +47,15 @@ impl App {
         false
     }
 
+    /// Runs a Make from it command on the selected song, once it's finished.
+    pub(crate) fn with_finished_song(&mut self, f: impl FnOnce(&mut Self, SunoClip)) {
+        self.with_song(|app, song| {
+            if app.finished(&song) {
+                f(app, song);
+            }
+        });
+    }
+
     pub(crate) fn plan_models(&self) -> Vec<SunoModel> {
         self.billing.as_ref().map(|b| create::usable(&b.models)).unwrap_or_default()
     }
@@ -67,7 +79,7 @@ impl App {
 
     /// The Persona list's lines, and the persona id behind each line after "No persona", taken when the form
     /// opens, so personas loading again meanwhile can't swap one for another.
-    fn persona_items(&self) -> (Vec<String>, Vec<String>) {
+    pub(crate) fn persona_items(&self) -> (Vec<String>, Vec<String>) {
         let mut items = vec![t("No persona")];
         items.extend(self.personas.iter().map(|p| p.name.clone()));
         (items, self.personas.iter().map(|p| p.id.clone()).collect())
@@ -126,10 +138,7 @@ impl App {
 
     /// Ctrl+E: continues the song from a point you choose.
     pub(crate) fn extend(&mut self) {
-        self.with_song(|app, song| {
-            if !app.finished(&song) {
-                return;
-            }
+        self.with_finished_song(|app, song| {
             // Uploaded audio is extended with its own task.
             let task = if song.metadata.as_ref().and_then(|m| m.kind.as_deref()) == Some("upload") { "upload_extend" } else { "extend" };
             let Some((models, at)) = app.models_for(task, "extensions", &["extend"]) else { return };
@@ -151,7 +160,7 @@ impl App {
             let voice = form.choice("_Voice", crate::create_window::voice_choices(), 0);
             let max_mode = form.check("Ma_x mode", false);
             let (workspace, workspace_ids) = app.form_workspace(&form);
-            let max = if length > 0.0 { length } else { 3600.0 };
+            let max = if length > 0.0 { length } else { LONGEST_UNKNOWN };
             form.show(&t("Extend"), move || {
                 with_app(|app| {
                     let Some(at) = tool_form::seconds(&from).filter(|s| (0.0..=max).contains(s)) else {
@@ -162,9 +171,8 @@ impl App {
                     let chosen = models[model.get_selection().unwrap_or(0) as usize].clone();
                     let mut request = GenerateRequest::new(&chosen.external_key, Mode::Custom);
                     let words = lyrics.get_value().trim().to_string();
-                    let obf_mode = tinpan_core::obfuscate::ObfuscationMode::from_index(lyrics_obf.get_selection().unwrap_or(0) as usize);
                     request.title = title.get_value().trim().to_string();
-                    request.prompt = tinpan_core::obfuscate::obfuscate_lyrics(&words, obf_mode, true);
+                    request.prompt = tool_form::obfuscated(&words, &lyrics_obf);
                     request.tags = style.get_value().trim().to_string();
                     request.negative_tags = exclude.get_value().trim().to_string();
                     request.continue_clip_id = Some(song.id.clone());
@@ -189,8 +197,8 @@ impl App {
 
     /// Ctrl+Shift+C: the song's words come first (stored, or its timed lyrics), then the form opens.
     pub(crate) fn cover(&mut self) {
-        self.with_song(|app, song| {
-            if app.finished(&song) && app.models_for("cover", "covers", &["cover"]).is_some() {
+        self.with_finished_song(|app, song| {
+            if app.models_for("cover", "covers", &["cover"]).is_some() {
                 app.net.send(Command::CoverLyrics { clip: Box::new(song) });
             }
         });
@@ -255,9 +263,8 @@ impl App {
                     return;
                 }
                 let mut request = GenerateRequest::new(&chosen.cover_key(), Mode::Custom);
-                let obf_mode = tinpan_core::obfuscate::ObfuscationMode::from_index(lyrics_obf.get_selection().unwrap_or(0) as usize);
                 request.title = title.get_value().trim().to_string();
-                request.prompt = if no_words { String::new() } else { tinpan_core::obfuscate::obfuscate_lyrics(&words, obf_mode, true) };
+                request.prompt = if no_words { String::new() } else { tool_form::obfuscated(&words, &lyrics_obf) };
                 request.instrumental = no_words;
                 request.tags = style.get_value().trim().to_string();
                 request.negative_tags = exclude.get_value().trim().to_string();
@@ -282,16 +289,13 @@ impl App {
 
     /// Ctrl+Shift+M: a cleaner, newer-sounding version of the same song.
     pub(crate) fn remaster(&mut self) {
-        self.with_song(|app, song| {
-            if !app.finished(&song) {
-                return;
-            }
+        self.with_finished_song(|app, song| {
             let Some(billing) = &app.billing else {
                 speech::say(&t("Plan details haven't loaded yet. Press F5 in the Create window (Ctrl+N), then try again."));
                 return;
             };
             if billing.is_paid() == Some(false) && billing.free_remasters_left.unwrap_or(0) <= 0 {
-                speech::say(&t("Remasters need a Pro or Premier plan."));
+                speech::say(&t("Remasters need Pro or Premier."));
                 return;
             }
             let models = create::remaster_models(&billing.remaster_models);

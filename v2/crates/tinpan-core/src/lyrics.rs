@@ -1,5 +1,7 @@
 //! Suno's word timings, grouped into sung lines, and the .lrc file made from them, as in Tin Pan 1.
 
+use serde_json::Value;
+
 use crate::clip::SunoClip;
 
 /// One sung word and when it is sung, in seconds (GET /api/gen/{id}/aligned_lyrics/v2/).
@@ -8,6 +10,37 @@ pub struct AlignedWord {
     pub word: String,
     pub start: f64,
     pub end: f64,
+}
+
+/// Suno's list of timed words, as both of its timing routes send it; an entry without a word is skipped.
+pub(crate) fn read_words(words: &[Value]) -> Vec<AlignedWord> {
+    words
+        .iter()
+        .filter_map(|w| {
+            let time = |name: &str| w.get(name).and_then(Value::as_f64).unwrap_or(0.0);
+            Some(AlignedWord { word: w.get("word")?.as_str()?.to_string(), start: time("start_s"), end: time("end_s") })
+        })
+        .collect()
+}
+
+impl SunoClip {
+    /// The song's stored lyrics (custom mode), if it has any.
+    pub fn lyrics(&self) -> Option<&str> {
+        self.metadata.as_ref().and_then(|m| m.prompt.as_deref()).map(str::trim).filter(|l| !l.is_empty())
+    }
+}
+
+/// Lyrics from timed words, as Tin Pan 1 joins them: a space after each word unless it already ends in
+/// one or a line break.
+pub fn join_words(words: &[AlignedWord]) -> String {
+    let mut text = String::new();
+    for word in words.iter().map(|w| &w.word) {
+        text.push_str(word);
+        if word.chars().last().is_some_and(|c| !c.is_whitespace()) {
+            text.push(' ');
+        }
+    }
+    text.trim().to_string()
 }
 
 /// One sung line, when it starts and when its last word ends, in seconds.
@@ -334,6 +367,14 @@ mod tests {
     fn lines_end_where_their_last_word_ends() {
         let words = [AlignedWord { word: "Hello ".into(), start: 1.0, end: 1.25 }, AlignedWord { word: "world\n".into(), start: 1.5, end: 2.5 }, word("again", 3.0)];
         assert_eq!(lines_from(&words)[0].end, 2.5);
+    }
+
+    #[test]
+    fn timed_words_are_read_and_joined() {
+        let list = serde_json::json!([{ "word": "Hello ", "start_s": 1.0, "end_s": 1.5 }, { "start_s": 2.0 }, { "word": "world\n", "success": true }]);
+        let words = read_words(list.as_array().unwrap());
+        assert_eq!(words, [AlignedWord { word: "Hello ".into(), start: 1.0, end: 1.5 }, AlignedWord { word: "world\n".into(), start: 0.0, end: 0.0 }]);
+        assert_eq!(join_words(&words), "Hello world");
     }
 
     #[test]

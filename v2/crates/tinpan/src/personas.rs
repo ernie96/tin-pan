@@ -12,6 +12,9 @@ use crate::net::Command;
 use crate::tool_form::ToolForm;
 use crate::{App, dialogs, speech, with_app};
 
+/// Suno's limit on a custom model's name.
+const MODEL_NAME_MAX: usize = 16;
+
 const LISTS: [(PersonaList, &str); 3] = [(PersonaList::Mine, "My personas"), (PersonaList::Loved, "Personas I love"), (PersonaList::Followed, "Personas I follow")];
 
 /// What to do with a persona, said and run.
@@ -28,8 +31,7 @@ enum PersonaAction {
 impl App {
     /// Library menu, Personas: which list, then its personas.
     pub(crate) fn personas(&mut self) {
-        if !self.signed_in {
-            speech::say(&t("Not signed in."));
+        if !self.signed_in_or_say() {
             return;
         }
         let names: Vec<String> = LISTS.iter().map(|(_, n)| t(n)).collect();
@@ -40,7 +42,7 @@ impl App {
 
     pub(crate) fn persona_list_loaded(&mut self, list: PersonaList, personas: Vec<PersonaDetails>) {
         if personas.is_empty() {
-            speech::say(&if list == PersonaList::Mine { t("You have no personas yet. Make a persona, under Make from it, makes one from a song.") } else { t("None yet.") });
+            speech::say(&if list == PersonaList::Mine { t("You have no personas yet.") } else { t("None yet.") });
             return;
         }
         let name = LISTS.iter().find(|(l, _)| *l == list).map(|(_, n)| t(n)).unwrap_or_default();
@@ -57,8 +59,8 @@ impl App {
         actions.push((if p.is_loved { t("Stop loving it") } else { t("Love it") }, PersonaAction::Love));
         if p.is_owned {
             actions.push((t("Rename and describe..."), PersonaAction::Edit));
-            actions.push((if p.is_public { t("Make it private") } else { t("Make it public") }, PersonaAction::Visibility));
-            actions.push((if p.is_trashed { t("Restore from the trash") } else { t("Move to the trash") }, PersonaAction::Trash));
+            actions.push((if p.is_public { t("Make private") } else { t("Make public") }, PersonaAction::Visibility));
+            actions.push((if p.is_trashed { t("Restore from the trash") } else { t("Move to trash") }, PersonaAction::Trash));
         }
         let lines: Vec<String> = actions.iter().map(|(l, _)| l.clone()).collect();
         let Some(i) = dialogs::pick(&self.frame, &p.display_name(), &lines) else { return };
@@ -82,7 +84,7 @@ impl App {
                 }
             }
             PersonaAction::Visibility => {
-                let said = if p.is_public { tf("{0} is private now.", &[&name]) } else { tf("{0} is public now.", &[&name]) };
+                let said = if p.is_public { tf("{0} is private.", &[&name]) } else { tf("{0} is public.", &[&name]) };
                 self.net.send(Command::EditPersona { id: p.id, name: p.name, description: p.description, public: !p.is_public, said });
             }
             PersonaAction::Trash => {
@@ -103,8 +105,7 @@ impl App {
 
     /// Library menu, Custom models: train a new one, or your trained ones and those still training.
     pub(crate) fn custom_models(&mut self) {
-        if !self.signed_in {
-            speech::say(&t("Not signed in."));
+        if !self.signed_in_or_say() {
             return;
         }
         self.net.send(Command::PendingModels);
@@ -130,7 +131,7 @@ impl App {
         let name = model.display_name();
         match dialogs::pick(&self.frame, &name, &[t("Rename..."), t("Archive it")]) {
             Some(0) => {
-                let mut fields = [Field { label: "_Name, up to 16 characters", value: Value::Text { value: model.name.clone(), multiline: false, max_len: 16 } }];
+                let mut fields = [Field { label: "_Name, up to 16 characters", value: Value::Text { value: model.name.clone(), multiline: false, max_len: MODEL_NAME_MAX } }];
                 if form::show(&self.frame, &tf("Rename {0}", &[&name]), "", &t("Save"), &mut fields) && !fields[0].text().is_empty() {
                     let new_name = fields[0].text();
                     self.net.send(Command::RenameModel { id, name: new_name.clone(), said: tf("Saved {0}.", &[&new_name]) });
@@ -152,7 +153,7 @@ impl App {
         }
         let mut fields = vec![
             Field::choice("_Playlist with the songs to learn from", playlists.iter().map(Playlist::spoken_text).collect(), 0),
-            Field { label: "_Name, up to 16 characters", value: Value::Text { value: String::new(), multiline: false, max_len: 16 } },
+            Field { label: "_Name, up to 16 characters", value: Value::Text { value: String::new(), multiline: false, max_len: MODEL_NAME_MAX } },
         ];
         if !bases.is_empty() {
             fields.push(Field::choice("_Base model", bases.iter().map(|b| b.name.clone()).collect(), bases.iter().position(|b| b.is_default).unwrap_or(0)));

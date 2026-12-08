@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::thread;
 
 use tinpan_core::api::{LibraryQuery, SunoApi};
@@ -11,10 +11,17 @@ use tinpan_core::clip::SunoClip;
 use tinpan_core::config::CleanupConfig;
 use tinpan_core::create::{GenerateRequest, LyricsDraft, Persona, RemasterRequest};
 use tinpan_core::discover::{Comment, Contest, ExploreShelf, Notification};
+use tinpan_core::i18n::{plural, t, tf};
 use tinpan_core::json::FeedPage;
 use tinpan_core::playlist::Playlist;
 use tinpan_core::{Error, clerk};
 use std::cell::Cell;
+
+mod download;
+mod upload;
+
+use download::{after_download, clean, download, download_all};
+use upload::upload_song;
 
 /// One song's batch edit: its id, new title, new styles and public or not (None leaves each as it is).
 pub type MetadataUpdate = (String, Option<String>, Option<String>, Option<bool>);
@@ -55,6 +62,9 @@ pub enum Command {
     Playlists,
     PlaylistSongs { playlist_id: String, announce: bool },
     Trending { announce: bool },
+    /// The Library's fixed lists after your songs: the songs you liked, and the ones you played on Suno.
+    LikedSongs { announce: bool },
+    RecentSongs { announce: bool },
     NewPlaylist { name: String },
     RenamePlaylist { playlist_id: String, name: String, description: String },
     TrashPlaylist { playlist_id: String, name: String },
@@ -249,6 +259,8 @@ pub enum Response {
     Playlists(Vec<Playlist>),
     PlaylistSongs { playlist_id: String, songs: Vec<SunoClip>, announce: bool },
     Trending { songs: Vec<SunoClip>, announce: bool },
+    /// The liked songs, or with `recent` the listen history, for the Library's list of that name.
+    LibraryList { recent: bool, songs: Vec<SunoClip>, announce: bool },
     PlaylistMade(Playlist),
     PlaylistRenamed,
     PlaylistTrashed { playlist_id: String, name: String },
@@ -262,12 +274,12 @@ pub enum Response {
     Following { songs: Vec<SunoClip>, announce: bool },
     Explore { shelves: Vec<ExploreShelf>, announce: bool },
     Contests { contests: Vec<Contest>, songs: Vec<SunoClip>, announce: bool },
-    /// A list to open in the Discover tab; a creator's songs bring who they are.
     Autoplay(Result<Vec<SunoClip>, tinpan_core::Error>),
     ListenProfile(Option<Box<tinpan_core::listen::Profile>>),
     ListenTask { task: Box<tinpan_core::listen::Task>, songs: Vec<Vec<u8>>, check_due: bool },
     ListenCheck { task_id: String, answers: std::collections::BTreeMap<String, serde_json::Value>, listened: std::collections::BTreeMap<String, u32> },
     VoicePhrase { singing: Box<tinpan_core::voice::Singing>, phrase: Box<tinpan_core::voice::Phrase>, details: Box<crate::voice::VoiceDetails>, attempt: u8 },
+    /// A list to open in the Discover tab; a creator's songs bring who they are.
     ResultList { title: String, songs: Vec<SunoClip>, with_creator: bool, creator: Option<Box<tinpan_core::discover::CreatorPage>> },
     Credits { clip: Box<SunoClip>, sources: Vec<tinpan_core::discover::CreditedSong>, count: Option<i64>, capped: bool },
     CreatorPlaylists(Box<tinpan_core::discover::CreatorPage>),
@@ -434,10 +446,10 @@ fn listen_next(api: &SunoApi, ready: Option<tinpan_core::listen::Task>) -> Vec<R
     }
     let task = match ready {
         Some(task) => task,
-        None if summary.daily_limit_reached => return vec![Response::Say(tinpan_core::i18n::t("You've rated as many songs as Suno takes today. Try again tomorrow."))],
+        None if summary.daily_limit_reached => return vec![Response::Say(t("You've rated as many songs as Suno takes today. Try again tomorrow."))],
         None => match api.listen_task() {
             Ok(Some(task)) => task,
-            Ok(None) => return vec![Response::Say(tinpan_core::i18n::t("Suno has no songs to rate right now. Try again later."))],
+            Ok(None) => return vec![Response::Say(t("Suno has no songs to rate right now. Try again later."))],
             Err(e) => return vec![Response::Failed(e)],
         },
     };
@@ -454,67 +466,6 @@ fn listen_next(api: &SunoApi, ready: Option<tinpan_core::listen::Task>) -> Vec<R
     vec![Response::ListenTask { task: Box::new(task), songs, check_due: summary.check_due() }]
 }
 
-/// Where Tin Pan keeps tools it unpacks (sunscreen), the same folder as Tin Pan 1.
-fn native_dir() -> PathBuf {
-    dirs::data_local_dir().unwrap_or_default().join(if cfg!(any(windows, target_os = "macos")) { "Tin Pan" } else { "tin-pan" }).join("native")
-}
-
-fn clean(title: &str, path: &Path, options: &CleanupConfig) -> Response {
-    let result = tinpan_core::cleanup::clean(path, options, &native_dir(), crate::song_source::decode_to_wav);
-    if let Err(e) = &result {
-        log::warn!("Clean-up of {title} failed: {e}");
-    }
-    Response::Cleaned { title: title.to_string(), result }
-}
-
-/// Download all: each song through the free route, then cleaned up when chosen; one line halfway through a
-/// long list, and a summary at the end, as Tin Pan 1 says them.
-fn download_all(api: &SunoApi, songs: &[(SunoClip, PathBuf)], format: &str, dir: &Path, extras: Extras, options: Option<&CleanupConfig>, report: &dyn Fn(Response)) -> Response {
-    use tinpan_core::i18n::{plural, t, tf};
-    let (mut saved, mut cleaned, mut failed) = (0usize, 0usize, Vec::new());
-    for (i, (clip, path)) in songs.iter().enumerate() {
-        let done = if format == "wav" { api.wav_url(&clip.id).and_then(|url| api.download_to(&url, path)).map(|()| path.clone()) } else { api.download_free(clip, path) };
-        match done {
-            Ok(path) => {
-                saved += 1;
-                save_extras(api, clip, &path, extras);
-                if let Some(options) = options
-                    && tinpan_core::cleanup::clean(&path, options, &native_dir(), crate::song_source::decode_to_wav).is_ok()
-                {
-                    cleaned += 1;
-                }
-            }
-            Err(e) => {
-                log::warn!("Download all: one song failed: {e}");
-                failed.push(clip.display_title());
-                // Signed out, or the folder can't be written: every other song would fail the same way.
-                if matches!(e, Error::SignInRequired(_) | Error::Io(_)) {
-                    report(Response::Failed(e));
-                    break;
-                }
-            }
-        }
-        if i + 1 == songs.len() / 2 && songs.len() >= 10 {
-            report(Response::Progress(tf("Halfway: {0} saved.", &[&saved])));
-        }
-    }
-    let folder = dir.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
-    let mut summary = tf("Downloaded {0} of {1} into {2}.", &[&saved, &plural(songs.len() as i64, "{0} song", "{0} songs"), &folder]);
-    if options.is_some() && saved > 0 {
-        summary += " ";
-        summary += &if cleaned == saved { t("All of them are cleaned up.") } else { tf("{0} of them cleaned up; the log says why the others weren't.", &[&cleaned]) };
-    }
-    if !failed.is_empty() {
-        summary += " ";
-        summary += &if failed.len() <= 3 {
-            tf("Couldn't download directly: {0}. Ctrl+D on one offers Suno's own download.", &[&failed.join(", ")])
-        } else {
-            tf("{0} couldn't be downloaded directly. Ctrl+D on one offers Suno's own download.", &[&failed.len()])
-        };
-    }
-    Response::Progress(summary)
-}
-
 fn reload_changed_playlist(api: &SunoApi, playlist_id: String, error: Error) -> Vec<Response> {
     let mut responses = vec![Response::Failed(error)];
     if let Ok(list) = api.playlists() { responses.push(Response::Playlists(list)); }
@@ -528,6 +479,15 @@ fn strs(ids: &[String]) -> Vec<&str> {
     ids.iter().map(String::as_str).collect()
 }
 
+/// The songs as a list to open in the Discover tab, or `empty` said when there are none.
+fn list_or_say(songs: Result<Vec<SunoClip>, Error>, empty: String, title: String, with_creator: bool) -> Response {
+    match songs {
+        Ok(songs) if songs.is_empty() => Response::Say(empty),
+        Ok(songs) => Response::ResultList { title, songs, with_creator, creator: None },
+        Err(e) => Response::Failed(e),
+    }
+}
+
 /// Songs that have started, added to the chosen workspace first. They're made either way: if Suno doesn't take
 /// them into the workspace, they stay in My Workspace and that's said.
 fn started_in_workspace(api: &SunoApi, clips: Vec<SunoClip>, job: bool, workspace_id: Option<&str>) -> Vec<Response> {
@@ -539,13 +499,91 @@ fn started_in_workspace(api: &SunoApi, clips: Vec<SunoClip>, job: bool, workspac
         Ok(()) => vec![Response::SongsStarted { clips, job }],
         Err(e) => {
             log::warn!("Couldn't add new songs to their workspace: {e}");
-            vec![Response::SongsStarted { clips, job }, Response::Say(tinpan_core::i18n::t("The songs are being made, but Suno didn't put them in the workspace you chose, so they're in My Workspace."))]
+            vec![Response::SongsStarted { clips, job }, Response::Say(t("The songs are being made, but Suno didn't put them in the workspace you chose, so they're in My Workspace."))]
         }
     }
 }
 
+/// A song's new cover: a picture file, one Suno draws, or Suno's own again.
+fn song_cover(api: &SunoApi, clip_id: String, title: String, source: CoverSource) -> Vec<Response> {
+    let storage = tinpan_core::update::client();
+    let done = match source {
+        CoverSource::File(path) => api.upload_picture(&storage, &path).and_then(|id| api.set_song_cover(&clip_id, Some(&id), None)).map(|()| (None, tf("{0} has its new cover.", &[&title]))),
+        CoverSource::Drawn(prompt) => api.make_picture(&prompt).and_then(|url| api.set_song_cover(&clip_id, None, Some(&url)).map(|()| (Some(url), tf("{0} has its new cover.", &[&title])))),
+        CoverSource::SunosOwn => api.set_song_cover(&clip_id, None, None).map(|()| (None, tf("{0} has Suno's own cover again.", &[&title]))),
+    };
+    vec![done.map(|(url, said)| Response::SongCovered { clip_id, url, said }).unwrap_or_else(Response::Failed)]
+}
+
+/// Trains a custom model on a playlist's finished songs (up to 100, each once); Suno wants at least 6.
+fn train_model(api: &SunoApi, playlist_id: String, name: String, base: Option<String>) -> Response {
+    match api.playlist_songs(&playlist_id) {
+    Ok(songs) => {
+        let mut ids: Vec<String> = Vec::new();
+        for song in songs.iter().filter(|s| s.is_complete() && s.is_trashed != Some(true)) {
+            if !ids.contains(&song.id) && ids.len() < 100 {
+                ids.push(song.id.clone());
+            }
+        }
+        if ids.len() < 6 {
+            Response::TooFewSongs(ids.len())
+        } else {
+            match api.create_custom_model(&ids, &name, base.as_deref()) {
+                Ok(()) => Response::Say(tf("Suno is training {0} on {1}. It joins your model list when it's ready.", &[&name, &plural(ids.len() as i64, "{0} song", "{0} songs")])),
+                Err(e) => Response::Failed(e),
+            }
+        }
+    }
+    Err(e) => Response::Failed(e),
+    }
+}
+
+/// Checks the spoken phrase against the singing; a phrase that didn't pass is asked for once more.
+fn voice_check(api: &SunoApi, singing: Box<tinpan_core::voice::Singing>, phrase: Box<tinpan_core::voice::Phrase>, path: PathBuf, details: Box<crate::voice::VoiceDetails>, attempt: u8) -> Vec<Response> {
+    use tinpan_core::voice::Check;
+    let again = |why: String| {
+        if attempt < 2 {
+            vec![Response::SayError(why), Response::VoicePhrase { singing: singing.clone(), phrase: phrase.clone(), details: details.clone(), attempt: attempt + 1 }]
+        } else {
+            vec![Response::SayError(tf("{0} Try again later with a new recording of your singing.", &[&why]))]
+        }
+    };
+    match api.check_voice(&tinpan_core::update::client(), &singing, &phrase, &path) {
+        Ok(Check::Approved(id)) => vec![api.create_voice(&singing, &id, &details.name, &details.description, &details.styles).map(|_| Response::Say(tf("Your voice {0} is ready. It's in Personas.", &[&details.name]))).unwrap_or_else(Response::Failed)],
+        Ok(Check::PhraseMissing) => again(t("Suno didn't hear the phrase in that recording.")),
+        Ok(Check::VoiceDiffers) => again(t("Suno found the phrase recording didn't sound like the same voice as the singing.")),
+        Ok(Check::TakingLong) => vec![Response::SayError(t("Suno is taking long to check the voice. Try again later."))],
+        Err(e) => vec![Response::Failed(e)],
+    }
+}
+
+/// Changes each song's details in turn; how many changed, then the last failure if any.
+fn batch_edit_metadata(api: &SunoApi, updates: Vec<MetadataUpdate>, report: &dyn Fn(Response)) -> Vec<Response> {
+    let total = updates.len();
+    let (mut updated, mut last_error) = (0, None);
+    for (idx, (id, title, tags, public)) in updates.iter().enumerate() {
+        // A start line and a halfway line for a long list, not one per song.
+        if total > 5 && (idx == 0 || idx == total / 2) {
+            report(Response::Progress(tf(
+                "Updating song {0} of {1}.",
+                &[&(idx + 1).to_string(), &total.to_string()],
+            )));
+        }
+        match api.set_clip_metadata(id, title.as_deref(), None, tags.as_deref(), *public) {
+            Ok(()) => updated += 1,
+            Err(e) => {
+                log::warn!("Batch edit song {id} failed: {e}");
+                last_error = Some(e);
+            }
+        }
+    }
+    // The songs that changed are said, then why the others didn't.
+    let mut out = vec![Response::BatchMetadataEdited { updated }];
+    out.extend(last_error.map(Response::Failed));
+    out
+}
+
 fn run(api: &SunoApi, command: Command, report: &dyn Fn(Response)) -> Vec<Response> {
-    use tinpan_core::i18n::{t, tf};
     let mut out = match command {
         Command::SignIn { cookies, device_id, fresh } => match api.sign_in(&cookies, &device_id) {
             Ok(user_name) => vec![Response::SignedIn { user_name, fresh: fresh.then_some(cookies) }],
@@ -555,10 +593,7 @@ fn run(api: &SunoApi, command: Command, report: &dyn Fn(Response)) -> Vec<Respon
             api.sign_out();
             Vec::new()
         }
-        Command::LoadLibrary { query, more } => match api.library_page(&query) {
-            Ok(page) => vec![Response::Library { page, more }],
-            Err(e) => vec![Response::Failed(e)],
-        },
+        Command::LoadLibrary { query, more } => vec![api.library_page(&query).map(|page| Response::Library { page, more }).unwrap_or_else(Response::Failed)],
         Command::FetchSong { clip, ahead } => match api.song_audio(&clip) {
             Ok(data) => vec![Response::Song { clip, data, ahead }],
             Err(e) if ahead => {
@@ -568,10 +603,7 @@ fn run(api: &SunoApi, command: Command, report: &dyn Fn(Response)) -> Vec<Respon
             // Suno's own player may still play it.
             Err(error) => vec![Response::SongFailed { clip, error }],
         },
-        Command::React { clip_id, reaction } => match api.set_reaction(&clip_id, reaction) {
-            Ok(state) => vec![Response::Reacted { clip_id, state, asked: reaction }],
-            Err(e) => vec![Response::Failed(e)],
-        },
+        Command::React { clip_id, reaction } => vec![api.set_reaction(&clip_id, reaction).map(|state| Response::Reacted { clip_id, state, asked: reaction }).unwrap_or_else(Response::Failed)],
         // Songs Suno took before a later batch failed are moved (or deleted) in the lists too, then the failure is said.
         Command::Trash { clip_ids, trashed } => match api.set_trashed(&strs(&clip_ids), trashed) {
             Ok(()) => vec![Response::Trashed { clip_ids, trashed }],
@@ -590,58 +622,18 @@ fn run(api: &SunoApi, command: Command, report: &dyn Fn(Response)) -> Vec<Respon
                 Change::RemixAllowed(allowed) => api.set_remix_allowed(&clip_id, *allowed),
                 Change::NotInterested(yes) => api.set_not_interested(&clip_id, *yes),
             };
-            match done {
-                Ok(()) => vec![Response::Changed { clip_id, change }],
-                Err(e) => vec![Response::Failed(e)],
-            }
+            vec![done.map(|()| Response::Changed { clip_id, change }).unwrap_or_else(Response::Failed)]
         }
         Command::Clean { title, path, options } => vec![clean(&title, &path, &options)],
         Command::DownloadAll { songs, format, dir, extras, clean } => vec![download_all(api, &songs, &format, &dir, extras, clean.as_ref(), report)],
-        Command::Download { clip, format, path, extras, clean: cleaning } => {
-            let saved = match format.as_str() {
-                "wav" => api.wav_url(&clip.id).and_then(|url| api.download_to(&url, &path)).map(|()| path.clone()),
-                "mp4" => match clip.video_url.as_deref().filter(|u| !u.is_empty()) {
-                    Some(url) => api.download_to(url, &path).map(|()| path.clone()),
-                    None => Err(Error::api(tinpan_core::i18n::t("Suno gave no file address for this song."))),
-                },
-                _ => api.download_free(&clip, &path),
-            };
-            match saved {
-                Ok(path) => {
-                    save_extras(api, &clip, &path, extras);
-                    let title = clip.display_title();
-                    let mut out = vec![Response::Downloaded { clip, through_suno: false }];
-                    if let Some(options) = cleaning {
-                        report(out.remove(0));
-                        report(Response::Progress(tinpan_core::i18n::tf("Cleaning up {0}.", &[&title])));
-                        out.push(clean(&title, &path, &options));
-                    }
-                    out
-                }
-                Err(error) => {
-                    log::warn!("Download {} ({format}) failed directly: {error}", clip.id);
-                    let offer = format != "wav" && !matches!(error, Error::SignInRequired(_) | Error::Io(_));
-                    vec![Response::DownloadFailed { clip, format, path, error, offer, clean: cleaning }]
-                }
-            }
-        }
+        Command::Download { clip, format, path, extras, clean } => download(api, clip, format, path, extras, clean, report),
         Command::DownloadThroughSuno { clip, format, path, extras, studio, clean: cleaning } => {
             let unlocked = studio || clip.is_download_unlocked == Some(true);
             let saved = (if unlocked { Ok(()) } else { api.authorize_download(&clip.id) })
                 .and_then(|()| api.prepare_download(&clip.id, &format, studio))
                 .and_then(|url| api.download_to(&url, &path));
             match saved {
-                Ok(()) => {
-                    save_extras(api, &clip, &path, extras);
-                    let title = clip.display_title();
-                    let mut out = vec![Response::Downloaded { clip, through_suno: true }];
-                    if let Some(options) = cleaning {
-                        report(out.remove(0));
-                        report(Response::Progress(tinpan_core::i18n::tf("Cleaning up {0}.", &[&title])));
-                        out.push(clean(&title, &path, &options));
-                    }
-                    out
-                }
+                Ok(()) => after_download(api, clip, &path, extras, true, cleaning, report),
                 Err(e) => vec![Response::Failed(e)],
             }
         }
@@ -652,10 +644,7 @@ fn run(api: &SunoApi, command: Command, report: &dyn Fn(Response)) -> Vec<Respon
             });
             vec![Response::Account { info: api.billing_info().map(Box::new), personalization, say }]
         }
-        Command::ShareLink { clip_id } => match api.share_link(&clip_id) {
-            Ok(link) => vec![Response::ShareLink(link)],
-            Err(e) => vec![Response::Failed(e)],
-        },
+        Command::ShareLink { clip_id } => vec![api.share_link(&clip_id).map(Response::ShareLink).unwrap_or_else(Response::Failed)],
         Command::Workspaces { for_filters } => {
             let list = api.workspaces().unwrap_or_else(|e| {
                 log::warn!("Workspaces didn't load: {e}");
@@ -671,26 +660,11 @@ fn run(api: &SunoApi, command: Command, report: &dyn Fn(Response)) -> Vec<Respon
                 Vec::new()
             }
         },
-        Command::PlaylistSongs { playlist_id, announce } => match api.playlist_songs(&playlist_id) {
-            Ok(songs) => vec![Response::PlaylistSongs { playlist_id, songs, announce }],
-            Err(e) => vec![Response::Failed(e)],
-        },
-        Command::Trending { announce } => match api.trending() {
-            Ok(songs) => vec![Response::Trending { songs, announce }],
-            Err(e) => vec![Response::Failed(e)],
-        },
-        Command::NewPlaylist { name } => match api.create_playlist(&name) {
-            Ok(made) => vec![Response::PlaylistMade(made)],
-            Err(e) => vec![Response::Failed(e)],
-        },
-        Command::RenamePlaylist { playlist_id, name, description } => match api.rename_playlist(&playlist_id, &name, &description) {
-            Ok(()) => vec![Response::PlaylistRenamed],
-            Err(e) => vec![Response::Failed(e)],
-        },
-        Command::TrashPlaylist { playlist_id, name } => match api.trash_playlist(&playlist_id) {
-            Ok(()) => vec![Response::PlaylistTrashed { playlist_id, name }],
-            Err(e) => vec![Response::Failed(e)],
-        },
+        Command::PlaylistSongs { playlist_id, announce } => vec![api.playlist_songs(&playlist_id).map(|songs| Response::PlaylistSongs { playlist_id, songs, announce }).unwrap_or_else(Response::Failed)],
+        Command::Trending { announce } => vec![api.trending().map(|songs| Response::Trending { songs, announce }).unwrap_or_else(Response::Failed)],
+        Command::NewPlaylist { name } => vec![api.create_playlist(&name).map(Response::PlaylistMade).unwrap_or_else(Response::Failed)],
+        Command::RenamePlaylist { playlist_id, name, description } => vec![api.rename_playlist(&playlist_id, &name, &description).map(|()| Response::PlaylistRenamed).unwrap_or_else(Response::Failed)],
+        Command::TrashPlaylist { playlist_id, name } => vec![api.trash_playlist(&playlist_id).map(|()| Response::PlaylistTrashed { playlist_id, name }).unwrap_or_else(Response::Failed)],
         Command::AddToPlaylist { playlist, new_name, clip_ids } => {
             let target = match playlist {
                 Some(p) => Ok(p),
@@ -741,22 +715,10 @@ fn run(api: &SunoApi, command: Command, report: &dyn Fn(Response)) -> Vec<Respon
                 Err(e) => Response::Failed(e),
             }]
         }
-        Command::WriteLyrics { topic } => vec![match api.write_lyrics(&topic) {
-            Ok(result) => Response::LyricsWritten { title: result.title, text: result.text.unwrap_or_default() },
-            Err(e) => Response::Failed(e),
-        }],
-        Command::BoostStyle { style, lyrics, instrumental, to_form } => vec![match api.boost_style(&style, lyrics.as_deref(), instrumental) {
-            Ok(style) => Response::StyleBoosted { style, to_form },
-            Err(e) => Response::Failed(e),
-        }],
-        Command::StyleIdeas { to_form } => vec![match api.style_ideas() {
-            Ok(ideas) => Response::StyleIdeas { ideas, to_form },
-            Err(e) => Response::Failed(e),
-        }],
-        Command::Cowrite { lyrics, instruction, title, style, to_form } => vec![match api.cowrite_lyrics(&lyrics, &instruction, &title, &style) {
-            Ok(text) => Response::Cowritten { text, to_form },
-            Err(e) => Response::Failed(e),
-        }],
+        Command::WriteLyrics { topic } => vec![api.write_lyrics(&topic).map(|result| Response::LyricsWritten { title: result.title, text: result.text.unwrap_or_default() }).unwrap_or_else(Response::Failed)],
+        Command::BoostStyle { style, lyrics, instrumental, to_form } => vec![api.boost_style(&style, lyrics.as_deref(), instrumental).map(|style| Response::StyleBoosted { style, to_form }).unwrap_or_else(Response::Failed)],
+        Command::StyleIdeas { to_form } => vec![api.style_ideas().map(|ideas| Response::StyleIdeas { ideas, to_form }).unwrap_or_else(Response::Failed)],
+        Command::Cowrite { lyrics, instruction, title, style, to_form } => vec![api.cowrite_lyrics(&lyrics, &instruction, &title, &style).map(|text| Response::Cowritten { text, to_form }).unwrap_or_else(Response::Failed)],
         Command::Remaster { request, workspace_id } => match api.remaster(&request) {
             Ok(clips) => started_in_workspace(api, clips, true, workspace_id.as_deref()),
             Err(e) => vec![Response::Failed(e)],
@@ -764,7 +726,7 @@ fn run(api: &SunoApi, command: Command, report: &dyn Fn(Response)) -> Vec<Respon
         Command::CoverLyrics { clip } => {
             let lyrics = match clip.lyrics() {
                 Some(words) => words.trim().to_string(),
-                None => api.timed_words(&clip.id).map(|w| tinpan_core::clip::join_words(&w)).unwrap_or_else(|e| {
+                None => api.timed_words(&clip.id).map(|w| tinpan_core::lyrics::join_words(&w)).unwrap_or_else(|e| {
                     log::warn!("Couldn't fetch lyrics for a cover: {e}");
                     String::new()
                 }),
@@ -788,38 +750,26 @@ fn run(api: &SunoApi, command: Command, report: &dyn Fn(Response)) -> Vec<Respon
                 EditJob::WholeSong => api.whole_song(&clip_id),
                 EditJob::Stems => api.stems(&clip_id),
             };
-            vec![match made {
-                Ok(clips) => Response::SongsStarted { clips, job: true },
-                Err(e) => Response::Failed(e),
-            }]
+            vec![made.map(|clips| Response::SongsStarted { clips, job: true }).unwrap_or_else(Response::Failed)]
         }
         Command::MakeVideo { clip } => vec![make_video(api, &clip)],
-        Command::ExistingStems { clip } => vec![match api.existing_stems(&clip.id) {
-            Ok(stems) if stems.is_empty() => Response::Say(tf("No stems have been made from {0} yet. Stems, under Make from it, makes them.", &[&clip.display_title()])),
-            Ok(stems) => Response::ResultList { title: tf("Stems of {0}", &[&clip.display_title()]), songs: stems, with_creator: false, creator: None },
-            Err(e) => Response::Failed(e),
-        }],
-        Command::Credits { clip } => vec![match api.credits(&clip.id) {
-            Ok((sources, count, capped)) => Response::Credits { clip, sources, count, capped },
-            Err(e) => Response::Failed(e),
-        }],
+        Command::ExistingStems { clip } => vec![list_or_say(
+            api.existing_stems(&clip.id),
+            tf("No stems have been made from {0} yet.", &[&clip.display_title()]),
+            tf("Stems of {0}", &[&clip.display_title()]),
+            false,
+        )],
+        Command::Credits { clip } => vec![api.credits(&clip.id).map(|(sources, count, capped)| Response::Credits { clip, sources, count, capped }).unwrap_or_else(Response::Failed)],
         Command::CreditedSong { clip_id, title } => vec![match api.clips(&[clip_id.as_str()]) {
             Ok(songs) if !songs.is_empty() => Response::ResultList { title, songs, with_creator: true, creator: None },
-            Ok(_) => Response::SayError(t("That song isn't on Suno anymore.")),
+            Ok(_) => Response::SayError(t("That song isn't on Suno any more.")),
             Err(e) => Response::Failed(e),
         }],
-        Command::CreatorPlaylists { handle } => vec![match api.creator(&handle, 1) {
-            Ok(page) => Response::CreatorPlaylists(Box::new(page)),
-            Err(e) => Response::Failed(e),
-        }],
+        Command::CreatorPlaylists { handle } => vec![api.creator(&handle, 1).map(|page| Response::CreatorPlaylists(Box::new(page))).unwrap_or_else(Response::Failed)],
         Command::OtherPlaylist { id, name, change } => vec![match change {
-            PlaylistChange::Songs => match api.playlist_songs(&id) {
-                Ok(songs) if songs.is_empty() => Response::Say(tf("{0} is empty.", &[&name])),
-                Ok(songs) => Response::ResultList { title: name, songs, with_creator: true, creator: None },
-                Err(e) => Response::Failed(e),
-            },
+            PlaylistChange::Songs => list_or_say(api.playlist_songs(&id), tf("{0} is empty.", &[&name]), name, true),
             PlaylistChange::Like(like) => match api.set_playlist_liked(&id, like) {
-                Ok(()) => Response::Say(if like { tf("Liked {0}.", &[&name]) } else { tf("Removed your like from {0}.", &[&name]) }),
+                Ok(()) => Response::Say(if like { tf("Liked {0}.", &[&name]) } else { tf("Like removed from {0}.", &[&name]) }),
                 Err(e) => Response::Failed(e),
             },
             PlaylistChange::Save(save) => match api.set_playlist_saved(&id, save) {
@@ -827,26 +777,9 @@ fn run(api: &SunoApi, command: Command, report: &dyn Fn(Response)) -> Vec<Respon
                 Err(e) => Response::Failed(e),
             },
         }],
-        Command::ShowRemixes { clip_id, show } => vec![match api.set_show_remixes(&clip_id, show) {
-            Ok(()) => Response::ShowRemixes { clip_id, show },
-            Err(e) => Response::Failed(e),
-        }],
-        Command::SongCover { clip_id, title, source } => {
-            let storage = tinpan_core::update::client();
-            let done = match source {
-                CoverSource::File(path) => api.upload_picture(&storage, &path).and_then(|id| api.set_song_cover(&clip_id, Some(&id), None)).map(|()| (None, tf("{0} has its new cover.", &[&title]))),
-                CoverSource::Drawn(prompt) => api.make_picture(&prompt).and_then(|url| api.set_song_cover(&clip_id, None, Some(&url)).map(|()| (Some(url), tf("{0} has its new cover.", &[&title])))),
-                CoverSource::SunosOwn => api.set_song_cover(&clip_id, None, None).map(|()| (None, tf("{0} has Suno's own cover again.", &[&title]))),
-            };
-            vec![match done {
-                Ok((url, said)) => Response::SongCovered { clip_id, url, said },
-                Err(e) => Response::Failed(e),
-            }]
-        }
-        Command::PlaylistCover { id, name, path } => vec![match api.upload_picture(&tinpan_core::update::client(), &path).and_then(|upload| api.set_playlist_cover(&id, &upload)) {
-            Ok(()) => Response::Say(tf("{0} has its new cover.", &[&name])),
-            Err(e) => Response::Failed(e),
-        }],
+        Command::ShowRemixes { clip_id, show } => vec![api.set_show_remixes(&clip_id, show).map(|()| Response::ShowRemixes { clip_id, show }).unwrap_or_else(Response::Failed)],
+        Command::SongCover { clip_id, title, source } => song_cover(api, clip_id, title, source),
+        Command::PlaylistCover { id, name, path } => vec![api.upload_picture(&tinpan_core::update::client(), &path).and_then(|upload| api.set_playlist_cover(&id, &upload)).map(|()| Response::Say(tf("{0} has its new cover.", &[&name]))).unwrap_or_else(Response::Failed)],
         Command::MakeAlbum { playlist_id, name, description, kind, publish } => match api.create_album(&name, &description, &kind, &playlist_id) {
             Ok(id) => {
                 let said = if !publish {
@@ -860,18 +793,11 @@ fn run(api: &SunoApi, command: Command, report: &dyn Fn(Response)) -> Vec<Respon
             }
             Err(e) => vec![Response::Failed(e)],
         },
-        Command::PersonaList { list } => vec![match api.persona_list(list) {
-            Ok(personas) => Response::PersonaList { list, personas },
-            Err(e) => Response::Failed(e),
-        }],
-        Command::PersonaSongs { id, name } => vec![match api.persona_songs(&id) {
-            Ok(songs) if songs.is_empty() => Response::Say(tf("No songs made with {0} yet.", &[&name])),
-            Ok(songs) => Response::ResultList { title: tf("Songs made with {0}", &[&name]), songs, with_creator: true, creator: None },
-            Err(e) => Response::Failed(e),
-        }],
+        Command::PersonaList { list } => vec![api.persona_list(list).map(|personas| Response::PersonaList { list, personas }).unwrap_or_else(Response::Failed)],
+        Command::PersonaSongs { id, name } => vec![list_or_say(api.persona_songs(&id), tf("No songs made with {0} yet.", &[&name]), tf("Songs made with {0}", &[&name]), true)],
         Command::PersonaSource { clip_id, name } => vec![match api.clips(&[clip_id.as_str()]) {
             Ok(songs) if !songs.is_empty() => Response::ResultList { title: tf("Source song of {0}", &[&name]), songs, with_creator: true, creator: None },
-            Ok(_) => Response::SayError(t("That song isn't on Suno anymore.")),
+            Ok(_) => Response::SayError(t("That song isn't on Suno any more.")),
             Err(e) => Response::Failed(e),
         }],
         Command::LovePersona { id, name } => vec![match api.toggle_persona_love(&id) {
@@ -887,10 +813,7 @@ fn run(api: &SunoApi, command: Command, report: &dyn Fn(Response)) -> Vec<Respon
             Ok(()) => vec![Response::Say(said), Response::Personas(api.personas().unwrap_or_default())],
             Err(e) => vec![Response::Failed(e)],
         },
-        Command::PendingModels => vec![match api.pending_models() {
-            Ok(pending) => Response::PendingModels(pending),
-            Err(e) => Response::Failed(e),
-        }],
+        Command::PendingModels => vec![api.pending_models().map(Response::PendingModels).unwrap_or_else(Response::Failed)],
         Command::ModelBases => vec![Response::ModelBases(api.custom_model_bases().unwrap_or_else(|e| {
             log::warn!("Custom model bases didn't load: {e}");
             Vec::new()
@@ -903,29 +826,8 @@ fn run(api: &SunoApi, command: Command, report: &dyn Fn(Response)) -> Vec<Respon
             Ok(()) => vec![Response::Say(said), Response::Account { info: api.billing_info().map(Box::new), personalization: None, say: None }],
             Err(e) => vec![Response::Failed(e)],
         },
-        Command::TrainModel { playlist_id, name, base } => vec![match api.playlist_songs(&playlist_id) {
-            Ok(songs) => {
-                let mut ids: Vec<String> = Vec::new();
-                for song in songs.iter().filter(|s| s.is_complete() && s.is_trashed != Some(true)) {
-                    if !ids.contains(&song.id) && ids.len() < 100 {
-                        ids.push(song.id.clone());
-                    }
-                }
-                if ids.len() < 6 {
-                    Response::TooFewSongs(ids.len())
-                } else {
-                    match api.create_custom_model(&ids, &name, base.as_deref()) {
-                        Ok(()) => Response::Say(tf("Suno is training {0} on {1} songs. It joins your model list when it's ready.", &[&name, &ids.len()])),
-                        Err(e) => Response::Failed(e),
-                    }
-                }
-            }
-            Err(e) => Response::Failed(e),
-        }],
-        Command::Mashup { first, second } => vec![match api.mashup_lyrics(&first, &second) {
-            Ok(text) => Response::Mashup(text),
-            Err(e) => Response::Failed(e),
-        }],
+        Command::TrainModel { playlist_id, name, base } => vec![train_model(api, playlist_id, name, base)],
+        Command::Mashup { first, second } => vec![api.mashup_lyrics(&first, &second).map(Response::Mashup).unwrap_or_else(Response::Failed)],
         Command::TimedLyrics { clip_id } => {
             let words = api.timed_words(&clip_id).unwrap_or_else(|e| {
                 log::warn!("Timed lyrics for {clip_id} not loaded: {e}");
@@ -933,31 +835,7 @@ fn run(api: &SunoApi, command: Command, report: &dyn Fn(Response)) -> Vec<Respon
             });
             vec![Response::TimedLyrics { clip_id, words }]
         }
-        Command::UploadSong { path, title, lyrics, limits, premier } => {
-            let work = std::env::temp_dir().join("TinPanUpload").join(uuid_like());
-            let uploaded = if premier {
-                upload_premier(api, &path, &title, &lyrics, &work, &report)
-            } else {
-                let stage = |stage: tinpan_core::upload::Stage| {
-                    if stage == tinpan_core::upload::Stage::Checking {
-                        report(Response::Progress(tinpan_core::i18n::tf("Suno is checking {0}. This can take a minute or two.", &[&title])));
-                    }
-                };
-                let ready = uploadable(&path, &work, limits);
-                ready.and_then(|file| api.upload_song(&tinpan_core::update::client(), &file, &title, &lyrics, &stage)).and_then(|id| {
-                    api.clips(&[id.as_str()])?.into_iter().find(|c| c.id == id).ok_or_else(|| Error::api(tinpan_core::i18n::t("Suno processed the upload but didn't make a song from it. Refresh the library to check.")))
-                })
-            };
-            if work.exists()
-                && let Err(e) = std::fs::remove_dir_all(&work)
-            {
-                log::warn!("Couldn't remove an upload work folder: {e}");
-            }
-            vec![match uploaded {
-                Ok(clip) => Response::Uploaded { clip: Box::new(clip), title },
-                Err(e) => Response::Failed(e),
-            }]
-        }
+        Command::UploadSong { path, title, lyrics, limits, premier } => upload_song(api, path, title, lyrics, limits, premier, report),
         Command::SendReport { report } => vec![match tinpan_core::report::send(&tinpan_core::update::client(), &report) {
             Ok(number) => Response::ReportSent { kind: report.kind, number },
             Err(why) => Response::SayError(why),
@@ -965,7 +843,7 @@ fn run(api: &SunoApi, command: Command, report: &dyn Fn(Response)) -> Vec<Respon
         Command::ResumeSong { clip_id } => vec![match api.clips(&[clip_id.as_str()]) {
             Ok(clips) => match clips.into_iter().find(|c| c.id == clip_id) {
                 Some(clip) => Response::ResumeSong(Box::new(clip)),
-                None => Response::SayError(tinpan_core::i18n::t("That song isn't on Suno anymore.")),
+                None => Response::SayError(t("That song isn't on Suno any more.")),
             },
             Err(e) => Response::Failed(e),
         }],
@@ -978,7 +856,7 @@ fn run(api: &SunoApi, command: Command, report: &dyn Fn(Response)) -> Vec<Respon
             let halfway = std::cell::Cell::new(false);
             let progress = |part: f64| {
                 if part >= 0.5 && !halfway.replace(true) {
-                    report(Response::Progress(tinpan_core::i18n::t("Update download halfway.")));
+                    report(Response::Progress(t("Update download halfway.")));
                 }
             };
             let version = update.version.short();
@@ -988,60 +866,26 @@ fn run(api: &SunoApi, command: Command, report: &dyn Fn(Response)) -> Vec<Respon
             Ok(()) => vec![Response::Say(tf("Made the persona {0}.", &[&name])), Response::Personas(api.personas().unwrap_or_default())],
             Err(e) => vec![Response::Failed(e)],
         },
-        Command::MarkNotificationsRead => vec![match api.mark_notifications_read() {
-            Ok(()) => Response::NotificationsRead,
-            Err(e) => Response::Failed(e),
-        }],
-        Command::LyricsDrafts => vec![match api.lyrics_drafts() {
-            Ok(drafts) => Response::LyricsDrafts(drafts),
-            Err(e) => Response::Failed(e),
-        }],
-        Command::DraftText { draft } => vec![match api.lyrics_draft_text(&draft.id) {
-            Ok(text) => Response::DraftText { draft, text },
-            Err(e) => Response::Failed(e),
-        }],
-        Command::NewDraft { title, lyrics } => vec![match api.new_lyrics_draft(&title, &lyrics) {
-            Ok(()) => Response::Say(tf("Saved as the draft {0}.", &[&if title.trim().is_empty() { t("Untitled") } else { title.trim().to_string() }])),
-            Err(e) => Response::Failed(e),
-        }],
-        Command::SaveDraft { draft, lyrics } => vec![match api.save_lyrics_draft(&draft.id, &lyrics) {
-            Ok(()) => Response::Say(tf("Saved into {0}.", &[&draft.name()])),
-            Err(e) => Response::Failed(e),
-        }],
-        Command::RenameDraft { draft, title } => vec![match api.rename_lyrics_draft(&draft.id, &title) {
-            Ok(()) => Response::Say(tf("Renamed to {0}.", &[&title])),
-            Err(e) => Response::Failed(e),
-        }],
-        Command::DeleteDraft { draft } => vec![match api.delete_lyrics_draft(&draft.id) {
-            Ok(()) => Response::Say(tf("Deleted the draft {0}.", &[&draft.name()])),
-            Err(e) => Response::Failed(e),
-        }],
-        Command::CheckSongs { ids } => {
-            let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
-            vec![Response::SongsChecked(api.clips(&ids))]
-        }
-        Command::Following { announce } => match api.following() {
-            Ok(songs) => vec![Response::Following { songs, announce }],
-            Err(e) => vec![Response::Failed(e)],
-        },
-        Command::Explore { announce } => match api.explore() {
-            Ok(shelves) => vec![Response::Explore { shelves, announce }],
-            Err(e) => vec![Response::Failed(e)],
-        },
-        Command::Contests { announce } => match api.contests() {
-            Ok((contests, songs)) => vec![Response::Contests { contests, songs, announce }],
-            Err(e) => vec![Response::Failed(e)],
-        },
-        Command::Similar { clip } => vec![match api.similar(&clip.id) {
-            Ok(songs) if songs.is_empty() => Response::Say(t("Suno found no similar songs.")),
-            Ok(songs) => Response::ResultList { title: tf("Songs similar to {0}", &[&clip.display_title()]), songs, with_creator: true, creator: None },
-            Err(e) => Response::Failed(e),
-        }],
-        Command::Remixes { clip } => vec![match api.remixes(&clip.id) {
-            Ok(songs) if songs.is_empty() => Response::Say(tf("No one has covered or remixed {0} yet.", &[&clip.display_title()])),
-            Ok(songs) => Response::ResultList { title: tf("Covers and remixes of {0}", &[&clip.display_title()]), songs, with_creator: true, creator: None },
-            Err(e) => Response::Failed(e),
-        }],
+        Command::MarkNotificationsRead => vec![api.mark_notifications_read().map(|()| Response::NotificationsRead).unwrap_or_else(Response::Failed)],
+        Command::LyricsDrafts => vec![api.lyrics_drafts().map(Response::LyricsDrafts).unwrap_or_else(Response::Failed)],
+        Command::DraftText { draft } => vec![api.lyrics_draft_text(&draft.id).map(|text| Response::DraftText { draft, text }).unwrap_or_else(Response::Failed)],
+        Command::NewDraft { title, lyrics } => vec![api.new_lyrics_draft(&title, &lyrics).map(|()| Response::Say(tf("Saved as the draft {0}.", &[&if title.trim().is_empty() { t("Untitled") } else { title.trim().to_string() }]))).unwrap_or_else(Response::Failed)],
+        Command::SaveDraft { draft, lyrics } => vec![api.save_lyrics_draft(&draft.id, &lyrics).map(|()| Response::Say(tf("Saved into {0}.", &[&draft.name()]))).unwrap_or_else(Response::Failed)],
+        Command::RenameDraft { draft, title } => vec![api.rename_lyrics_draft(&draft.id, &title).map(|()| Response::Say(tf("Renamed to {0}.", &[&title]))).unwrap_or_else(Response::Failed)],
+        Command::DeleteDraft { draft } => vec![api.delete_lyrics_draft(&draft.id).map(|()| Response::Say(tf("Deleted the draft {0}.", &[&draft.name()]))).unwrap_or_else(Response::Failed)],
+        Command::CheckSongs { ids } => vec![Response::SongsChecked(api.clips(&strs(&ids)))],
+        Command::LikedSongs { announce } => vec![api.liked_songs().map(|songs| Response::LibraryList { recent: false, songs, announce }).unwrap_or_else(Response::Failed)],
+        Command::RecentSongs { announce } => vec![api.listen_history().map(|songs| Response::LibraryList { recent: true, songs, announce }).unwrap_or_else(Response::Failed)],
+        Command::Following { announce } => vec![api.following().map(|songs| Response::Following { songs, announce }).unwrap_or_else(Response::Failed)],
+        Command::Explore { announce } => vec![api.explore().map(|shelves| Response::Explore { shelves, announce }).unwrap_or_else(Response::Failed)],
+        Command::Contests { announce } => vec![api.contests().map(|(contests, songs)| Response::Contests { contests, songs, announce }).unwrap_or_else(Response::Failed)],
+        Command::Similar { clip } => vec![list_or_say(api.similar(&clip.id), t("Suno found no similar songs."), tf("Songs similar to {0}", &[&clip.display_title()]), true)],
+        Command::Remixes { clip } => vec![list_or_say(
+            api.remixes(&clip.id),
+            tf("No one has covered or remixed {0} yet.", &[&clip.display_title()]),
+            tf("Covers and remixes of {0}", &[&clip.display_title()]),
+            true,
+        )],
         Command::Original { clip } => vec![match api.original(&clip) {
             Ok(None) => Response::Say(tf("{0} wasn't made from another song.", &[&clip.display_title()])),
             Ok(Some(song)) => Response::ResultList { title: tf("{0} was made from", &[&clip.display_title()]), songs: vec![song], with_creator: true, creator: None },
@@ -1057,33 +901,17 @@ fn run(api: &SunoApi, command: Command, report: &dyn Fn(Response)) -> Vec<Respon
             Ok(Some(song)) => Response::ResultList { title: song.display_title(), songs: vec![song], with_creator: true, creator: None },
             Err(e) => Response::Failed(e),
         }],
-        Command::SearchSuno { term } => vec![match api.search_suno(&term) {
-            Ok(songs) if songs.is_empty() => Response::Say(tf("Suno found no songs for {0}.", &[&term])),
-            Ok(songs) => Response::ResultList { title: tf("Suno search: {0}", &[&term]), songs, with_creator: true, creator: None },
-            Err(e) => Response::Failed(e),
-        }],
-        Command::ListenHistory => vec![match api.listen_history() {
-            Ok(songs) if songs.is_empty() => Response::Say(t("Your listen history is empty.")),
-            Ok(songs) => Response::ResultList { title: t("Listen history"), songs, with_creator: true, creator: None },
-            Err(e) => Response::Failed(e),
-        }],
-        Command::Hooks { liked } => vec![match api.hooks(liked) {
-            Ok(songs) if songs.is_empty() => Response::Say(if liked { t("No songs in the Hooks you liked.") } else { t("No songs in your Hooks.") }),
-            Ok(songs) => Response::ResultList { title: if liked { t("Hooks you liked") } else { t("Your hooks") }, songs, with_creator: true, creator: None },
-            Err(e) => Response::Failed(e),
-        }],
-        Command::TrashedPlaylists => vec![match api.trashed_playlists() {
-            Ok(list) => Response::TrashedPlaylists(list),
-            Err(e) => Response::Failed(e),
-        }],
-        Command::RestorePlaylist { playlist_id, name } => vec![match api.restore_playlist(&playlist_id) {
-            Ok(()) => Response::PlaylistRestored { name },
-            Err(e) => Response::Failed(e),
-        }],
-        Command::ListenStats => vec![match api.listen_stats() {
-            Ok(stats) => Response::ListenStats(Box::new(stats)),
-            Err(e) => Response::Failed(e),
-        }],
+        Command::SearchSuno { term } => vec![list_or_say(api.search_suno(&term), tf("Suno found no songs for {0}.", &[&term]), tf("Suno search: {0}", &[&term]), true)],
+        Command::ListenHistory => vec![list_or_say(api.listen_history(), t("Your listen history is empty."), t("Listen history"), true)],
+        Command::Hooks { liked } => vec![list_or_say(
+            api.hooks(liked),
+            if liked { t("No songs in the Hooks you liked.") } else { t("No songs in your Hooks.") },
+            if liked { t("Hooks you liked") } else { t("Your hooks") },
+            true,
+        )],
+        Command::TrashedPlaylists => vec![api.trashed_playlists().map(Response::TrashedPlaylists).unwrap_or_else(Response::Failed)],
+        Command::RestorePlaylist { playlist_id, name } => vec![api.restore_playlist(&playlist_id).map(|()| Response::PlaylistRestored { name }).unwrap_or_else(Response::Failed)],
+        Command::ListenStats => vec![api.listen_stats().map(|stats| Response::ListenStats(Box::new(stats))).unwrap_or_else(Response::Failed)],
         Command::Autoplay { seed_id } => vec![Response::Autoplay(api.autoplay(&seed_id))],
         Command::ListenStart => listen_next(api, None),
         Command::ListenSaveProfile { profile } => match api.save_listen_profile(&profile) {
@@ -1120,50 +948,19 @@ fn run(api: &SunoApi, command: Command, report: &dyn Fn(Response)) -> Vec<Respon
             };
             vec![api.upload_singing(&storage, &path, seconds).and_then(phrase).unwrap_or_else(Response::Failed)]
         }
-        Command::VoiceCheck { singing, phrase, path, details, attempt } => {
-            use tinpan_core::voice::Check;
-            let again = |why: String| {
-                if attempt < 2 {
-                    vec![Response::SayError(why), Response::VoicePhrase { singing: singing.clone(), phrase: phrase.clone(), details: details.clone(), attempt: attempt + 1 }]
-                } else {
-                    vec![Response::SayError(tf("{0} Try again later with a new recording of your singing.", &[&why]))]
-                }
-            };
-            match api.check_voice(&tinpan_core::update::client(), &singing, &phrase, &path) {
-                Ok(Check::Approved(id)) => vec![match api.create_voice(&singing, &id, &details.name, &details.description, &details.styles) {
-                    Ok(_) => Response::Say(tf("Your voice {0} is ready. It's in Personas.", &[&details.name])),
-                    Err(e) => Response::Failed(e),
-                }],
-                Ok(Check::PhraseMissing) => again(t("Suno didn't hear the phrase in that recording.")),
-                Ok(Check::VoiceDiffers) => again(t("Suno found the phrase recording didn't sound like the same voice as the singing.")),
-                Ok(Check::TakingLong) => vec![Response::SayError(t("Suno is taking long to check the voice. Try again later."))],
-                Err(e) => vec![Response::Failed(e)],
-            }
-        }
-        Command::Comments { clip } => match api.comments(&clip.id) {
-            Ok(comments) => vec![Response::Comments { clip, comments }],
-            Err(e) => vec![Response::Failed(e)],
-        },
-        Command::PostComment { clip_id, text } => vec![match api.post_comment(&clip_id, &text) {
-            Ok(()) => Response::Say(t("Comment posted.")),
-            Err(e) => Response::Failed(e),
-        }],
+        Command::VoiceCheck { singing, phrase, path, details, attempt } => voice_check(api, singing, phrase, path, details, attempt),
+        Command::Comments { clip } => vec![api.comments(&clip.id).map(|comments| Response::Comments { clip, comments }).unwrap_or_else(Response::Failed)],
+        Command::PostComment { clip_id, text } => vec![api.post_comment(&clip_id, &text).map(|()| Response::Say(t("Comment posted."))).unwrap_or_else(Response::Failed)],
         Command::Lyrics { clip } => {
             if let Some(lyrics) = clip.lyrics() {
                 let text = lyrics.to_string();
                 vec![Response::Lyrics { clip, text }]
             } else {
                 // Description-mode songs keep their words only in the timed lyrics.
-                match api.timed_words(&clip.id) {
-                    Ok(words) => vec![Response::Lyrics { text: tinpan_core::clip::join_words(&words), clip }],
-                    Err(e) => vec![Response::Failed(e)],
-                }
+                vec![api.timed_words(&clip.id).map(|words| Response::Lyrics { text: tinpan_core::lyrics::join_words(&words), clip }).unwrap_or_else(Response::Failed)]
             }
         }
-        Command::DetectBpm { clip_id, title } => match api.downbeats_bpm(&clip_id) {
-            Ok(bpm) => vec![Response::BpmDetected { title, bpm }],
-            Err(e) => vec![Response::Failed(e)],
-        },
+        Command::DetectBpm { clip_id, title } => vec![api.downbeats_bpm(&clip_id).map(|bpm| Response::BpmDetected { title, bpm }).unwrap_or_else(Response::Failed)],
         Command::CheckWatermark { path } => {
             let verdict = tinpan_core::c2pa::detect_watermark(&tinpan_core::update::client(), &path);
             vec![Response::WatermarkChecked { verdict }]
@@ -1172,39 +969,10 @@ fn run(api: &SunoApi, command: Command, report: &dyn Fn(Response)) -> Vec<Respon
             let stem = path.with_extension("");
             let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("mp3");
             let out = PathBuf::from(format!("{} (no watermark).{}", stem.display(), ext));
-            match tinpan_core::c2pa::strip_watermark(&path, &out) {
-                Ok(removed) => vec![Response::WatermarkStripped { title, removed }],
-                Err(e) => vec![Response::Failed(e)],
-            }
+            vec![tinpan_core::c2pa::strip_watermark(&path, &out).map(|removed| Response::WatermarkStripped { title, removed }).unwrap_or_else(Response::Failed)]
         }
-        Command::SearchStyles { term } => match api.search_community_styles(&term) {
-            Ok(styles) => vec![Response::CommunityStyles { term, styles }],
-            Err(e) => vec![Response::Failed(e)],
-        },
-        Command::BatchEditMetadata { updates } => {
-            let total = updates.len();
-            let (mut updated, mut last_error) = (0, None);
-            for (idx, (id, title, tags, public)) in updates.iter().enumerate() {
-                // A start line and a halfway line for a long list, not one per song.
-                if total > 5 && (idx == 0 || idx == total / 2) {
-                    report(Response::Progress(tinpan_core::i18n::tf(
-                        "Updating song {0} of {1}...",
-                        &[&(idx + 1).to_string(), &total.to_string()],
-                    )));
-                }
-                match api.set_clip_metadata(id, title.as_deref(), None, tags.as_deref(), *public) {
-                    Ok(()) => updated += 1,
-                    Err(e) => {
-                        log::warn!("Batch edit song {id} failed: {e}");
-                        last_error = Some(e);
-                    }
-                }
-            }
-            // The songs that changed are said, then why the others didn't.
-            let mut out = vec![Response::BatchMetadataEdited { updated }];
-            out.extend(last_error.map(Response::Failed));
-            out
-        }
+        Command::SearchStyles { term } => vec![api.search_community_styles(&term).map(|styles| Response::CommunityStyles { term, styles }).unwrap_or_else(Response::Failed)],
+        Command::BatchEditMetadata { updates } => batch_edit_metadata(api, updates, report),
     };
     if let Some(cookies) = api.rotated_cookies() {
         out.push(Response::CookiesRotated(cookies));
@@ -1212,268 +980,8 @@ fn run(api: &SunoApi, command: Command, report: &dyn Fn(Response)) -> Vec<Respon
     out
 }
 
-/// A folder name of its own for one upload's work.
-fn uuid_like() -> String {
-    format!("{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()))
-}
-
-/// The file to send: as it is when Suno takes its type, otherwise converted to M4A in `work` (named like the
-/// original), and then checked against the plan's lengths, as Tin Pan 1 does.
-fn uploadable(path: &Path, work: &Path, limits: Option<tinpan_core::billing::UploadLimits>) -> Result<PathBuf, Error> {
-    use tinpan_core::clip::format_time;
-    use tinpan_core::i18n::{t, tf};
-    let extension = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    if tinpan_core::upload::EXTENSIONS.contains(&extension.as_str()) {
-        return Ok(path.to_path_buf());
-    }
-    std::fs::create_dir_all(work).map_err(|e| Error::Io(e.to_string()))?;
-    let stem = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "upload".into());
-    let target = work.join(format!("{stem}.m4a"));
-    if let Err(e) = crate::to_m4a::convert(path, &target) {
-        log::warn!("Couldn't convert {extension} to M4A: {e}");
-        return Err(Error::api(if cfg!(windows) {
-            t("Windows couldn't turn this file into M4A for uploading. Try an MP3, WAV or M4A file.")
-        } else {
-            t("Tin Pan can't turn this kind of file into M4A on this system. Try an MP3, WAV or M4A file.")
-        }));
-    }
-    let seconds = std::fs::read(&target).ok().and_then(|d| crate::song_source::SongSource::new(d).ok()).and_then(|s| rodio::Source::total_duration(&s)).map(|d| d.as_secs_f64());
-    if let (Some(seconds), Some(limits)) = (seconds, limits) {
-        if let Some(min) = limits.min_seconds().filter(|m| seconds < *m) {
-            return Err(Error::api(tf("That song is {0}. Suno takes uploads of at least {1}.", &[&format_time(seconds), &format_time(min)])));
-        }
-        if let Some(max) = limits.max_seconds().filter(|m| seconds > *m) {
-            return Err(Error::api(tf("That song is {0}. Suno takes uploads of up to {1} on this account.", &[&format_time(seconds), &format_time(max)])));
-        }
-    }
-    Ok(target)
-}
-
-struct PremierUploadGuard<'a> {
-    api: &'a SunoApi,
-    parts: Vec<(String, f64)>,
-    completed: bool,
-}
-
-impl<'a> PremierUploadGuard<'a> {
-    fn new(api: &'a SunoApi) -> Self {
-        Self {
-            api,
-            parts: Vec::new(),
-            completed: false,
-        }
-    }
-
-    fn push(&mut self, clip_id: String, duration: f64) {
-        self.parts.push((clip_id, duration));
-    }
-
-    fn cleanup_to_trash(&mut self) {
-        if !self.parts.is_empty() {
-            let part_ids: Vec<&str> = self.parts.iter().map(|(id, _)| id.as_str()).collect();
-            log::info!("Moving {} premier upload parts to trash", part_ids.len());
-            if let Err((_, e)) = self.api.set_trashed(&part_ids, true) {
-                log::warn!("Moving upload parts to trash failed: {e}");
-            }
-            self.parts.clear();
-        }
-    }
-}
-
-impl<'a> Drop for PremierUploadGuard<'a> {
-    fn drop(&mut self) {
-        if !self.completed {
-            self.cleanup_to_trash();
-        }
-    }
-}
-
-/// Premier upload: slices into parts with dynamic slice shrinking on moderation/rejection,
-/// uploads each part, arranges them in Suno Studio, renders the full song via Studio fullsong_export,
-/// and cleans up the part clips into the trash.
-fn upload_premier(
-    api: &SunoApi,
-    path: &Path,
-    title: &str,
-    lyrics: &str,
-    work: &Path,
-    report: &dyn Fn(Response),
-) -> Result<SunoClip, Error> {
-    use tinpan_core::i18n::{t, tf};
-    use tinpan_core::upload::PartUploadError;
-
-    // If non-standard format (e.g. WMA), convert first
-    let source_path = if !tinpan_core::upload::EXTENSIONS.contains(&path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default().as_str()) {
-        uploadable(path, work, None)?
-    } else {
-        path.to_path_buf()
-    };
-
-    // Load and decode the song for dynamic variable slicing
-    let decoded = crate::song_source::DecodedSong::load(&source_path)
-        .map_err(Error::api)?;
-    let sample_rate = decoded.sample_rate;
-    let total_frames = decoded.total_frames;
-    let min_slice_frames = sample_rate as usize; // 1 second minimum
-    let default_slice_duration = 5.0; // 5.0 seconds
-    let default_slice_frames = (default_slice_duration * sample_rate as f64).round() as usize;
-    let estimated_total_parts = ((total_frames as f64) / (default_slice_frames as f64)).ceil() as usize;
-
-    let slices_dir = work.join("slices");
-    let _ = std::fs::create_dir_all(&slices_dir);
-
-    let client = tinpan_core::update::client();
-    let mut current_frame = 0;
-    let mut candidate_frames = default_slice_frames.min(total_frames);
-    let mut guard = PremierUploadGuard::new(api);
-    let mut part_number = 0;
-    let mut skipped_count = 0;
-
-    while current_frame < total_frames {
-        let remaining_frames = total_frames - current_frame;
-        candidate_frames = candidate_frames.min(remaining_frames);
-        let mut candidate_duration = candidate_frames as f64 / sample_rate as f64;
-        part_number += 1;
-
-        let part_path = slices_dir.join(format!("part_{part_number:03}.wav"));
-        let mut actual_dur = decoded.write_slice(current_frame, candidate_frames, &part_path).map_err(Error::api)?;
-        let part_name = format!("part_{part_number:03}.wav");
-
-        let total_display = part_number.max(estimated_total_parts);
-        report(Response::Progress(tf(
-            "Uploading part {0} of {1}...",
-            &[&part_number.to_string(), &total_display.to_string()],
-        )));
-
-        let mut attempt = 0;
-        let max_retries = 5;
-        let mut slice_done = false;
-
-        while attempt < max_retries {
-            attempt += 1;
-            match api.upload_part_slice(&client, &part_path, &part_name) {
-                Ok(clip_id) => {
-                    guard.push(clip_id, actual_dur);
-                    current_frame += candidate_frames;
-                    candidate_frames = default_slice_frames; // Reset for next segment
-                    slice_done = true;
-                    break;
-                }
-                Err(PartUploadError::RateLimited(delay)) => {
-                    log::warn!("Rate limited on part {part_number}, waiting {}s", delay.as_secs());
-                    report(Response::Progress(tf(
-                        "Suno rate limit reached. Retrying part {0} in {1} seconds...",
-                        &[&part_number.to_string(), &delay.as_secs().to_string()],
-                    )));
-                    thread::sleep(delay);
-                }
-                Err(PartUploadError::Rejected(reason)) => {
-                    log::warn!("Part {part_number} rejected ({candidate_duration:.1}s): {reason}");
-                    if candidate_frames > min_slice_frames {
-                        let next_sec = (candidate_duration / 2.0).max(1.0);
-                        candidate_frames = (next_sec * sample_rate as f64).round() as usize;
-                        candidate_frames = candidate_frames.max(min_slice_frames).min(remaining_frames);
-                        let new_sec = candidate_frames as f64 / sample_rate as f64;
-                        report(Response::Progress(tf(
-                            "Suno rejected slice. Retrying part {0} with {1} second length...",
-                            &[&part_number.to_string(), &format!("{new_sec:.1}")],
-                        )));
-                        // Re-slice with smaller duration and update actual_dur
-                        actual_dur = decoded.write_slice(current_frame, candidate_frames, &part_path).map_err(Error::api)?;
-                        candidate_duration = actual_dur;
-                        attempt = 0; // Fresh attempt cycle for new slice duration
-                    } else {
-                        // Rejected even at 1 second minimum! Skip this 1 second region to keep going
-                        let current_sec = current_frame as f64 / sample_rate as f64;
-                        skipped_count += 1;
-                        report(Response::Progress(tf(
-                            "Suno rejected audio at {0}; skipping this segment to continue upload...",
-                            &[&tinpan_core::clip::format_time(current_sec)],
-                        )));
-                        current_frame += candidate_frames;
-                        candidate_frames = default_slice_frames;
-                        slice_done = true;
-                        break;
-                    }
-                }
-                Err(PartUploadError::Error(e)) => {
-                    if e.status() == Some(429) || e.to_string().contains("too many requests") || e.to_string().contains("rate limit") {
-                        let delay = std::time::Duration::from_secs(10 * attempt as u64);
-                        report(Response::Progress(tf(
-                            "Suno rate limit reached. Retrying part {0} in {1} seconds...",
-                            &[&part_number.to_string(), &delay.as_secs().to_string()],
-                        )));
-                        thread::sleep(delay);
-                        continue;
-                    }
-                    if attempt <= 2 {
-                        log::warn!("Transient upload error on part {part_number}, retrying: {e}");
-                        thread::sleep(std::time::Duration::from_secs(3));
-                        continue;
-                    }
-                    return Err(e);
-                }
-            }
-        }
-
-        // Out of tries, at whatever length: stop, rather than try the same part forever.
-        if !slice_done {
-            return Err(Error::api(tf("Failed to upload part {0} after multiple attempts.", &[&part_number.to_string()])));
-        }
-    }
-
-    if guard.parts.is_empty() {
-        return Err(Error::api(t("All audio slices were rejected by Suno.")));
-    }
-
-    if skipped_count > 0 {
-        report(Response::Progress(tf(
-            "All parts uploaded ({0} rejected segments skipped). Arranging in Suno Studio...",
-            &[&skipped_count.to_string()],
-        )));
-    }
-
-    // 3. Assemble and render in Suno Studio
-    let progress_callback = |msg: &str| {
-        report(Response::Progress(msg.to_string()));
-    };
-    let rendered_id = api.assemble_and_render_studio_song(title, lyrics, &guard.parts, &progress_callback)?;
-
-    // 4. Poll until the rendered clip is complete
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(10 * 60);
-    let mut finished_clip = None;
-    while std::time::Instant::now() < until {
-        thread::sleep(std::time::Duration::from_secs(4));
-        match api.clips(&[&rendered_id]) {
-            Ok(clips) => {
-                if let Some(clip) = clips.into_iter().find(|c| c.id == rendered_id) {
-                    if clip.status.as_deref() == Some("complete") {
-                        finished_clip = Some(clip);
-                        break;
-                    }
-                    if clip.status.as_deref() == Some("error") || clip.status.as_deref() == Some("failed") {
-                        return Err(Error::api(t("Suno couldn't render the song in Studio.")));
-                    }
-                }
-            }
-            Err(e) => log::warn!("Polling rendered clip {rendered_id}: {e}"),
-        }
-    }
-    let clip = finished_clip.ok_or_else(|| Error::api(t("Suno took too long processing the upload. It may still appear in your library later.")))?;
-
-    // 5. Clean up temporary upload parts into Suno's trash
-    guard.cleanup_to_trash();
-    guard.completed = true;
-
-    // 6. Set final metadata
-    let _ = api.set_metadata(&rendered_id, title, lyrics);
-
-    Ok(clip)
-}
-
 /// Starts the song's video, then asks how it's doing every 6 seconds for up to 10 minutes, as Tin Pan 1 does.
 fn make_video(api: &SunoApi, clip: &SunoClip) -> Response {
-    use tinpan_core::i18n::tf;
     let title = clip.display_title();
     if let Err(e) = api.start_video(&clip.id) {
         return Response::Failed(e);
@@ -1489,34 +997,4 @@ fn make_video(api: &SunoApi, clip: &SunoClip) -> Response {
         }
     }
     Response::Say(tf("The video for {0} is taking long. Check again later with Download video.", &[&title]))
-}
-
-/// The files chosen in Settings next to a download: lyrics, timed lyrics (LRC), details and cover. The
-/// song itself is saved; a missing extra file only goes to the log, as in Tin Pan 1.
-fn save_extras(api: &SunoApi, clip: &SunoClip, audio: &Path, extras: Extras) {
-    let stem = audio.with_extension("");
-    let with = |ending: &str| PathBuf::from(format!("{}{ending}", stem.display()));
-    let mut problems = Vec::new();
-    if extras.lyrics && let Some(lyrics) = clip.lyrics() {
-        problems.extend(std::fs::write(with(".txt"), lyrics).err().map(|e| e.to_string()));
-    }
-    if extras.details {
-        problems.extend(std::fs::write(with(".details.txt"), clip.details_text()).err().map(|e| e.to_string()));
-    }
-    if extras.timed_lyrics {
-        match api.timed_words(&clip.id) {
-            Ok(words) if !words.is_empty() => {
-                problems.extend(std::fs::write(with(".lrc"), tinpan_core::lyrics::lrc(clip, &words)).err().map(|e| e.to_string()));
-            }
-            Ok(_) => {}
-            Err(e) => problems.push(e.to_string()),
-        }
-    }
-    if extras.cover && let Some(cover) = clip.image_large_url.as_deref().or(clip.image_url.as_deref()).filter(|c| !c.is_empty()) {
-        let path = with(&format!(".{}", tinpan_core::files::extension_of(Some(cover), "jpg")));
-        problems.extend(api.download_to(cover, &path).err().map(|e| e.to_string()));
-    }
-    for problem in problems {
-        log::warn!("Extra files for a download failed: {problem}");
-    }
 }

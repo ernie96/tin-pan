@@ -14,6 +14,10 @@ use crate::error::{Error, Result};
 use crate::i18n::{t, tf};
 use crate::json as sj;
 
+/// A lyrics mashup is asked for this often, this many times (a minute).
+const MASHUP_EVERY: Duration = Duration::from_secs(2);
+const MASHUP_TRIES: u32 = 30;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PersonaList {
     Mine,
@@ -208,11 +212,10 @@ impl SunoApi {
     /// Suno writes one set of lyrics from two, then the lyrics are asked for every 2 seconds until done.
     pub fn mashup_lyrics(&self, first: &str, second: &str) -> Result<String> {
         let body = json!({ "lyrics_a": first, "lyrics_b": second, "create_session_token": uuid::Uuid::new_v4().to_string(), "source": "create_ui" });
-        let id = sj::try_read_string(&self.send(Method::POST, "/api/generate/lyrics-mashup", Some(&body))?, "mashup_id")
-            .filter(|i| !i.is_empty())
+        let id = sj::non_empty_string(&self.send(Method::POST, "/api/generate/lyrics-mashup", Some(&body))?, "mashup_id")
             .ok_or_else(|| Error::api(t("Suno didn't start the mashup.")))?;
-        for _ in 0..30 {
-            thread::sleep(Duration::from_secs(2));
+        for _ in 0..MASHUP_TRIES {
+            thread::sleep(MASHUP_EVERY);
             let result: LyricsResult = serde_json::from_str(&self.send(Method::GET, &format!("/api/generate/lyrics/{}", escape(&id)), None)?).unwrap_or_default();
             match result.status.as_deref() {
                 Some("complete") if result.text.as_deref().is_some_and(|t| !t.trim().is_empty()) => return Ok(result.text.unwrap_or_default()),

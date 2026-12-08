@@ -74,7 +74,7 @@ pub fn give_focus_back(frame: &Frame, main: Frame) {
         if let WindowEventData::Activate(ref data) = event
             && data.is_active()
         {
-            crate::tool_form::back_to_active(&main);
+            crate::windows::back_to_active(&main);
         }
         event.skip(true);
     });

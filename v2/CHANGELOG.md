@@ -1,5 +1,27 @@
 # Tin Pan 2 changes
 
+## 2.10.0
+
+- The Library tab has two more lists after your songs: Liked songs (every song you liked, yours and other
+  people's) and Listen history (the songs you played on Suno, newest first). Enter opens one and F5 loads it
+  again. Liked songs hasn't been tried against Suno yet; Listen history is the same list the Discover menu
+  already opened.
+- In the Create window and the forms that stay open, these keys now work as they do in the main window: F2,
+  Shift+F2, F5, Ctrl+N, Ctrl+R, Ctrl+Shift+R, Ctrl+Shift+B and Ctrl+Shift+F.
+- The sign-in page can save and fill in your password, as Help already said it could.
+- Suno's hidden player and its check page can no longer open other windows or go to sites other than Suno.
+  On Linux only the other windows are stopped.
+- The audio output lists say "chosen" after the output in use.
+- In Settings, a clean-up value can only be changed while its step is ticked, and Sign out only while you
+  are signed in.
+- The key guide (Ctrl+F1) has a "More you can do" section for the commands it left out, and says that WMA
+  files are converted before uploading on Windows.
+- Counts are said properly in every language ("1 song", "2 songs"), and several messages that said the same
+  thing in different words now use the same words.
+- Premier upload: when sending a part failed and the second try worked, Tin Pan went on with the failed one.
+  Fixed.
+- Inside, the code was tidied and sorted into smaller files. Nothing was taken out.
+
 ## 2.9.0
 
 - The Mac version now runs on Intel Macs too, not only on Macs with Apple silicon. It's one TinPan.dmg for
@@ -28,9 +50,9 @@
 
 ## 2.7.1
 
-- Clean-up uses sunscreen 0.8.0 (was 0.7.1). It cuts less on songs made with Suno v6, whose highs 0.7.1
-  took for haze and left slightly dull. A song that stops dead now gets a 3 second fade-out; sunscreen has
-  no setting to turn that off. "Rebuild the top octave" leaves songs alone that already reach 19.5 kHz.
+- Clean-up uses version 0.8.0 of the clean-up tool (was 0.7.1). It cuts less on songs made with Suno v6,
+  whose highs 0.7.1 took for haze and left slightly dull. A song that stops dead now gets a 3 second
+  fade-out; the tool has no setting to turn that off. "Rebuild the top octave" leaves songs alone that already reach 19.5 kHz.
 
 ## 2.7.0
 
@@ -98,7 +120,7 @@
 
 - Create window: Takes makes 1, 2, 3 or 5 takes at once (two songs each), and Vary across takes moves the
   weirdness or the style influence from low to high across them.
-- Create window and the Cover, Extend, Remaster and Use as inspiration forms: Lyrics obfuscation swaps the
+- Create window and the Cover, Extend and Use as inspiration forms: Lyrics obfuscation swaps the
   lyrics' letters for lookalike ones or adds invisible characters, for lyrics Suno's filter turns down. It's
   off unless you choose it.
 - Upload a song offers Premier upload on the Premier plan: the file goes up in 5-second parts, Suno Studio
@@ -247,7 +269,7 @@ README-Linux.md explain how to install and use them and how the keys differ on a
 
 ## 2.0.0
 
-Tin Pan 2 is Tin Pan rebuilt from the ground up, so it can come to macOS and Linux too. This release is for
+Tin Pan 2 is Tin Pan rebuilt, so it can come to macOS and Linux too. This release is for
 Windows. Your settings and sign-in carry over. Most of what Tin Pan 1 did is here; the rest is coming in
 updates.
 

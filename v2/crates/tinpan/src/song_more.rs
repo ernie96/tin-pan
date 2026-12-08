@@ -17,9 +17,8 @@ use crate::views::{LIBRARY, ViewKey};
 use crate::{App, dialogs, speech};
 
 const COVER_SOURCES: [&str; 3] = ["A picture from this computer", "A picture Suno draws from your description", "Suno's own cover again"];
-const ALBUM_KINDS: [(&str, &str); 2] = [("lp", "Album"), ("ep", "EP")];
 
-fn pick_picture(parent: &Frame) -> Option<PathBuf> {
+pub(crate) fn pick_picture(parent: &Frame) -> Option<PathBuf> {
     let wildcard = format!("{} (*.jpg;*.jpeg;*.png;*.webp)|*.jpg;*.jpeg;*.png;*.webp", t("Pictures"));
     let picker = FileDialog::builder(parent).with_message(&t("Choose a picture")).with_wildcard(&wildcard).with_style(FileDialogStyle::Open | FileDialogStyle::FileMustExist).build();
     (picker.show_modal() == ID_OK).then(|| picker.get_path().map(PathBuf::from)).flatten()
@@ -136,38 +135,11 @@ impl App {
         speech::say(said);
     }
 
-    // ── A playlist's own actions ────────────────────────────────────────
-
-    pub(crate) fn playlist_cover(&mut self) {
-        let Some(p) = self.sections[LIBRARY].view().playlist.clone() else { return speech::say(&t("Choose a playlist first.")) };
-        let Some(path) = pick_picture(&self.frame) else { return };
-        speech::say(&t("Sending the picture."));
-        let name = p.display_name();
-        self.net.send(Command::PlaylistCover { id: p.id, name, path });
-    }
-
-    /// An album from the playlist's songs: made as a draft, then published if you choose.
-    pub(crate) fn make_album(&mut self) {
-        let Some(p) = self.sections[LIBRARY].view().playlist.clone() else { return speech::say(&t("Choose a playlist first.")) };
-        let mut fields = [
-            Field { label: "_Name", value: Value::Text { value: p.name.clone(), multiline: false, max_len: 80 } },
-            Field { label: "_Description", value: Value::Text { value: p.description.clone(), multiline: true, max_len: 0 } },
-            Field::choice("_Kind", ALBUM_KINDS.iter().map(|(_, l)| t(l)).collect(), 0),
-            Field::check("_Publish it now (otherwise it stays a draft on Suno)", false),
-        ];
-        let intro = t("Makes an album on Suno with this playlist's songs. Your plan has to allow albums.");
-        if !form::show(&self.frame, &tf("Make an album from {0}", &[&p.display_name()]), &intro, &t("Make album"), &mut fields) || fields[0].text().is_empty() {
-            return;
-        }
-        let kind = ALBUM_KINDS[fields[2].selected()].0.to_string();
-        self.net.send(Command::MakeAlbum { playlist_id: p.id, name: fields[0].text(), description: fields[1].text(), kind, publish: fields[3].checked() });
-    }
-
     /// The Applications key in a lists box: what can be done with the list chosen there.
     pub(crate) fn lists_context_menu(&mut self) {
         let key = self.section().view().key.clone();
         let creator = self.section().view().creator.is_some();
-        let menu = commands::lists_menu(|action| match action {
+        let mut menu = commands::lists_menu(|action| match action {
             Action::OpenList | Action::Refresh => true,
             Action::NewPlaylist => self.tab() == LIBRARY,
             Action::RenamePlaylist | Action::PlaylistCover | Action::MakeAlbum => matches!(key, ViewKey::Playlist(_)),
@@ -175,7 +147,6 @@ impl App {
             Action::CreatorInfo => creator,
             _ => false,
         });
-        let mut menu = menu;
         Self::clear_menu_pick();
         self.section().selector.popup_menu(&mut menu, None);
         self.run_menu_pick();

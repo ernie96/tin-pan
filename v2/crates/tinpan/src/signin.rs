@@ -10,6 +10,9 @@ use tinpan_core::i18n::t;
 use wxdragon::prelude::*;
 use wxdragon::widgets::{WebView, WebViewBackend};
 
+/// Suno's own sign-in page.
+const SIGN_IN_PAGE: &str = "https://suno.com/sign-in";
+
 /// __client lives on the Clerk domain, __session and ajs_anonymous_id on suno.com. Later sites win a
 /// name clash; this order is the one sign-in worked with in Tin Pan 1.
 pub(crate) const COOKIE_SITES: [&str; 3] = ["https://suno.com", "https://auth.suno.com", "https://clerk.suno.com"];
@@ -85,9 +88,16 @@ impl SignInWindow {
         let alive = Rc::new(std::cell::Cell::new(true));
         let polling = alive.clone();
         let mut needs_navigation = forget_suno;
+        // The browser is still starting when the window opens, so its settings are set from the timer, once.
+        #[cfg(windows)]
+        let mut passwords_allowed = false;
         timer.on_tick(move |_| {
+            #[cfg(windows)]
+            if !passwords_allowed {
+                passwords_allowed = browser::allow_saved_passwords(&state.view);
+            }
             if needs_navigation && !*state.forget_suno.borrow() {
-                state.view.load_url("https://suno.com/sign-in");
+                state.view.load_url(SIGN_IN_PAGE);
                 needs_navigation = false;
                 return;
             }
@@ -104,7 +114,7 @@ impl SignInWindow {
             event.skip(true);
         });
 
-        if !forget_suno { view.load_url("https://suno.com/sign-in"); }
+        if !forget_suno { view.load_url(SIGN_IN_PAGE); }
         frame.show(true);
         view.set_focus();
         Self { frame, timer, alive }
@@ -180,6 +190,24 @@ pub(crate) mod browser {
     fn cookie_manager(view: &WebView) -> Option<ICoreWebView2CookieManager> {
         // SAFETY: plain COM calls on the window's thread.
         unsafe { core(view)?.cast::<ICoreWebView2_2>().ok()?.CookieManager().ok() }
+    }
+
+    /// Lets the sign-in page offer to save passwords and fill them in next time, as Edge does and as Tin Pan 1's
+    /// sign-in window does; both are off by default in WebView2. False while the browser is still starting.
+    pub fn allow_saved_passwords(view: &WebView) -> bool {
+        use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings4;
+        let Some(core) = core(view) else { return false };
+        // SAFETY: plain COM calls on the window's thread.
+        let set = unsafe {
+            core.Settings().and_then(|s| s.cast::<ICoreWebView2Settings4>()).and_then(|s| {
+                s.SetIsPasswordAutosaveEnabled(true)?;
+                s.SetIsGeneralAutofillEnabled(true)
+            })
+        };
+        if let Err(e) = set {
+            log::warn!("Couldn't let the sign-in page save passwords: {e}");
+        }
+        true
     }
 
     /// Restore the browser default for profiles used by earlier Tin Pan versions.

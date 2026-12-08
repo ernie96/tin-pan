@@ -27,27 +27,27 @@ System Settings, Keyboard, Keyboard Shortcuts, Function Keys, "Use F1, F2, etc. 
 
 ## Keys: what's different from Windows
 
-Tin Pan's help and menus are written with Windows keys. On a Mac:
+Tin Pan's help is written with Windows keys; the menus show the Mac keys. On a Mac:
 
-- **Ctrl becomes Cmd.** Wherever help says Ctrl, press Cmd: Cmd+1 for the Library, Cmd+N for Create,
-  Cmd+F1 for all commands, Cmd+Shift+U to like a song. The menus show the Mac keys.
-- **Alt becomes Option.** Option+Return for song information, Option+F for library filters, Option+L for
+- Ctrl becomes Cmd. Wherever help says Ctrl, press Cmd: Cmd+1 for the Library, Cmd+N for Create,
+  Cmd+F1 for all commands, Cmd+Shift+U to like a song.
+- Alt becomes Option. Option+Return for song information, Option+F for library filters, Option+L for
   Download all.
-- **Delete is Cmd+Delete.** A Mac's Delete key is Backspace. Cmd+Delete moves a song to the trash, removes it
+- Delete is Cmd+Delete. A Mac's Delete key is Backspace. Cmd+Delete moves a song to the trash, removes it
   from a playlist, or closes a list in the Lists box, as Delete does on Windows. Fn+Delete (forward delete)
   works too.
-- **Quit is Cmd+Q**, not Alt+F4.
-- **The Applications key** (the menu for a song) doesn't exist on a Mac. Try VoiceOver's VO+Shift+M, or
+- Quit is Cmd+Q, not Alt+F4.
+- The Applications key (the menu for a song) doesn't exist on a Mac. Try VoiceOver's VO+Shift+M, or
   Fn+Shift+F10. Every item in it is also in the menu bar.
-- **The menu bar** is at the top of the screen, as in every Mac app: VO+M, or Ctrl+F2, gets there.
+- The menu bar is at the top of the screen, as in every Mac app: VO+M, or Ctrl+F2, gets there.
 
 Some keys clash with macOS's own:
 
-- **F11** is "Show Desktop" in macOS. To use F11 for volume down, turn off that shortcut in System Settings,
+- F11 is "Show Desktop" in macOS. To use F11 for volume down, turn off that shortcut in System Settings,
   Keyboard, Keyboard Shortcuts, Mission Control.
-- **Cmd+M** (similar songs) may minimize the window instead, since it's every Mac app's Minimize. Similar songs
+- Cmd+M (similar songs) may minimize the window instead, since it's every Mac app's Minimize. Similar songs
   is also in the Song menu, under Related songs.
-- **F7, F8 and F9 without Fn** are the Mac's own media keys. They control whatever app macOS thinks is
+- F7, F8 and F9 without Fn are the Mac's own media keys. They control whatever app macOS thinks is
   playing, which may not be Tin Pan.
 
 ## Speech
@@ -67,9 +67,9 @@ Signing in with an email code, or another account type, should work.
 
 ## What's not there yet on macOS
 
-- **Updates:** Tin Pan can't update itself on macOS yet. Help, Check for updates says when there's a new
-  version, and the new build comes from GitHub as above.
-- **WMA uploads:** WMA files can't be uploaded on a Mac. MP3, M4A, WAV, FLAC, OGG and AAC can.
+- Tin Pan can't update itself on macOS yet. Help, Check for updates says when there's a new version, and
+  the new build comes from GitHub as above.
+- WMA files can't be uploaded on a Mac. MP3, M4A, WAV, FLAC, OGG and AAC can.
 
 Clean-up (Settings, Clean-up) is included and works as on Windows.
 
@@ -84,6 +84,6 @@ cargo build --release -p tinpan
 cargo xtask macos
 ```
 
-The first build compiles wxWidgets and takes a while. The app ends up in `target/release/Tin Pan.app`, and
-the disk image in `target/release/TinPan.dmg`. Clean-up only works if the matching sunscreen file is put in
+The first build compiles the window toolkit and takes a while. The app ends up in `target/release/Tin Pan.app`, and
+the disk image in `target/release/TinPan.dmg`. Clean-up only works if the clean-up tool's file for your Mac is put in
 `target/release` before `cargo xtask macos`, as `.github/workflows/build-macos.yml` does.

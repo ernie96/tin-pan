@@ -16,6 +16,8 @@ mod filters;
 mod form;
 mod help;
 mod instance;
+mod keep_on_suno;
+mod library;
 mod listen;
 mod live;
 mod marks;
@@ -26,11 +28,15 @@ mod personas;
 mod out_of_reach;
 mod outputs;
 mod page_script;
+mod session;
 mod pages;
+mod playback;
 mod queue;
 mod player;
+mod playlists;
 mod settings_page;
 mod signin;
+mod song_commands;
 mod song_more;
 mod song_source;
 mod speech;
@@ -40,22 +46,20 @@ mod updates;
 mod uploads;
 mod views;
 mod voice;
+mod watching;
 mod web_player;
+mod windows;
 
 use std::cell::RefCell;
 use std::collections::{HashSet, VecDeque};
 
-use quiet_list::Select;
-use tinpan_core::api::LibraryQuery;
-use tinpan_core::clip::{SunoClip, format_time};
+use tinpan_core::clip::SunoClip;
 use tinpan_core::config::ConfigStore;
-use tinpan_core::i18n::{plural, t, tf, use_language};
-use tinpan_core::json::FeedPage;
+use tinpan_core::i18n::{t, tf, use_language};
 use tinpan_core::{Error, secrets};
 use wxdragon::prelude::*;
 
 use crate::commands::Action;
-use crate::form::{Field, Value};
 use crate::net::{AccountText, Change, Command, Network, Response};
 use crate::player::Player;
 use crate::signin::SignInWindow;
@@ -65,8 +69,6 @@ use crate::views::{LIBRARY, Section, ViewKey};
 const SEEK_SECONDS: f64 = 10.0;
 pub(crate) const LIST_SEEK_SECONDS: f64 = 5.0;
 const VOLUME_STEP: f32 = 0.1;
-/// Songs kept in memory after playing or fetching ahead, so going back and forth starts at once.
-const KEPT_SONGS: usize = 4;
 
 /// Everything the window keeps. Lives on the window's thread only.
 struct App {
@@ -118,7 +120,7 @@ struct App {
     workspaces: Vec<tinpan_core::api::Workspace>,
     /// The Create window's workspace when it last made songs; None for My Workspace.
     chosen_workspace: Option<String>,
-    watching: create_window::Watching,
+    watching: watching::Watching,
     checking_watched: bool,
     watch_failures: u8,
     /// The open Extend or Cover form's box that a Style boost, Style ideas or rewrite asked for goes into.
@@ -183,6 +185,12 @@ fn with_app_value<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
     })
 }
 
+/// Puts `text` on the clipboard and says `copied`, or that the clipboard couldn't be used.
+fn copy_and_say(text: &str, copied: String) {
+    let done = Clipboard::get().set_text(text);
+    speech::say(&if done { copied } else { t("Couldn't use the clipboard. Try again.") });
+}
+
 fn main() {
     SystemOptions::set_option_by_int("msw.no-manifest-check", 1);
     logging::init();
@@ -192,11 +200,11 @@ fn main() {
     signin::prepare_browser_profile();
     let _ = wxdragon::main(|_| {
         let config = ConfigStore::open();
+        use_language(&config.current.language, &sys_locale::get_locale().unwrap_or_default());
         // One Tin Pan at a time: a second start brings the open one forward and ends.
         let single = match instance::start() {
             instance::Start::First(checker, server) => (checker, server),
             instance::Start::AnotherIsOpen { asked } => {
-                use_language(&config.current.language, &sys_locale::get_locale().unwrap_or_default());
                 let frame = Frame::builder().with_title("Tin Pan").with_size(Size::new(1, 1)).build();
                 if !asked {
                     MessageDialog::builder(&frame, &t("Tin Pan is already running."), "Tin Pan").with_style(MessageDialogStyle::OK | MessageDialogStyle::IconInformation).build().show_modal();
@@ -207,12 +215,11 @@ fn main() {
         };
         // They have to live as long as Tin Pan does.
         std::mem::forget(single);
-        use_language(&config.current.language, &sys_locale::get_locale().unwrap_or_default());
 
         let frame = Frame::builder().with_title("Tin Pan").with_size(Size::new(1000, 720)).build();
         wxdragon::app::set_top_window(&frame);
         frame.set_menu_bar(commands::menu_bar());
-        tool_form::track_active(&frame, None);
+        windows::track_active(&frame, None);
 
         let pages::Layout { notebook, sections, search_box, volume, account, settings } = pages::build(&frame, config.current.audio.default_volume, &config.current);
         speech::init(&notebook);
@@ -268,7 +275,7 @@ fn main() {
         std::mem::forget(timer);
         let watch_timer = Timer::new(&frame);
         watch_timer.on_tick(|_| with_app(App::check_watched));
-        watch_timer.start(create_window::WATCH_EVERY.as_millis() as i32, false);
+        watch_timer.start(watching::WATCH_EVERY.as_millis() as i32, false);
         std::mem::forget(watch_timer);
         let update_timer = updates::startup_timer(&frame);
         let live_timer = Timer::new(&frame);
@@ -426,8 +433,8 @@ impl App {
         match action {
             Action::PlayPause => self.play_pause(),
             Action::Stop => self.stop(),
-            Action::Previous => self.step(-1),
-            Action::Next => self.step(1),
+            Action::Previous => self.step_on(-1, false),
+            Action::Next => self.step_on(1, false),
             Action::Back => {
                 self.seek(-SEEK_SECONDS);
             }
@@ -451,10 +458,7 @@ impl App {
             Action::Lyrics => self.with_song(|app, song| app.net.send(Command::Lyrics { clip: Box::new(song) })),
             Action::Like => self.react(true),
             Action::Dislike => self.react(false),
-            Action::CopyLink => self.with_song(|_, song| {
-                let copied = Clipboard::get().set_text(&song.web_link());
-                speech::say(&if copied { t("Link copied.") } else { t("Couldn't use the clipboard. Try again.") });
-            }),
+            Action::CopyLink => self.with_song(|_, song| copy_and_say(&song.web_link(), t("Link copied."))),
             Action::Trash => self.trash(),
             Action::RemoveFromPlaylist => self.remove_from_playlist(),
             Action::MoveUp => self.move_in_playlist(-1),
@@ -473,10 +477,8 @@ impl App {
             Action::ExportJson => self.export_catalog(true),
             Action::BatchEdit => self.batch_edit_marked(),
             Action::DownloadAll => {
-                if self.signed_in {
+                if self.signed_in_or_say() {
                     self.download_all();
-                } else {
-                    speech::say(&t("Not signed in."));
                 }
             }
             Action::Edit => self.edit_details(),
@@ -509,10 +511,8 @@ impl App {
             Action::SearchNow => self.search(),
             Action::ClearSearch => self.clear_search(),
             Action::Filters => {
-                if self.signed_in {
+                if self.signed_in_or_say() {
                     self.net.send(Command::Workspaces { for_filters: true });
-                } else {
-                    speech::say(&t("Not signed in."));
                 }
             }
             Action::NewPlaylist => self.new_playlist(),
@@ -526,9 +526,9 @@ impl App {
             Action::ToggleOutput => self.toggle_output(),
             Action::CheckForUpdates => self.check_for_updates(true),
             Action::AllCommands => self.all_commands(),
-            Action::SpeakEverything => self.set_speech_level("Everything"),
-            Action::SpeakAskedFor => self.set_speech_level("AskedFor"),
-            Action::SpeakErrorsOnly => self.set_speech_level("ErrorsOnly"),
+            Action::SpeakEverything => self.set_speech_level(speech::EVERYTHING),
+            Action::SpeakAskedFor => self.set_speech_level(speech::ASKED_FOR),
+            Action::SpeakErrorsOnly => self.set_speech_level(speech::ERRORS_ONLY),
             Action::ReportProblem => self.send_report(true),
             Action::SuggestFeature => self.send_report(false),
             Action::Contact => contact::show_contact(&self.frame),
@@ -613,27 +613,9 @@ impl App {
         }
     }
 
-    pub(crate) fn detect_bpm(&mut self) {
-        self.with_song(|app, song| {
-            app.net.send(Command::DetectBpm { clip_id: song.id.clone(), title: song.display_title() });
-        });
-    }
-
-    pub(crate) fn search_community_styles(&mut self) {
-        let mut fields = [form::Field { label: "_Search for", value: form::Value::Text { value: String::new(), multiline: false, max_len: 100 } }];
-        if !form::show(&self.frame, &t("Browse community styles"), &t("Search styles for (e.g. rock, synthwave):"), &t("Search"), &mut fields) {
-            return;
-        }
-        let term = fields[0].text().trim().to_string();
-        if !term.is_empty() {
-            self.net.send(Command::SearchStyles { term });
-        }
-    }
-
     /// F5: the view on screen, from Suno again.
     fn refresh_shown(&mut self) {
-        if !self.signed_in {
-            speech::say(&t("Not signed in."));
+        if !self.signed_in_or_say() {
             return;
         }
         match usize::try_from(self.notebook.selection()).unwrap_or(0) {
@@ -680,7 +662,7 @@ impl App {
                 self.frame.set_title(&title);
                 self.show_sign_in_status(Some(&user_name));
                 self.load_notifications(false);
-                self.load_library(true);
+                self.load_library();
                 self.net.send(Command::Playlists);
                 self.net.send(Command::Account { say: None });
                 self.net.send(Command::Personas);
@@ -743,107 +725,31 @@ impl App {
             Response::Reacted { clip_id, state, asked } => self.reacted(&clip_id, state.as_deref(), asked),
             Response::Trashed { clip_ids, trashed } => self.trashed(&clip_ids, trashed),
             Response::DeletedForever { clip_ids } => self.deleted_forever(&clip_ids),
-            Response::Lyrics { clip, text } => {
-                if text.trim().is_empty() {
-                    speech::say(&t("This song has no lyrics."));
-                } else {
-                    dialogs::show_document(&self.frame, &tf("Lyrics: {0}", &[&clip.display_title()]), &text);
-                }
-            }
+            Response::Lyrics { clip, text } => self.lyrics_loaded(&clip, &text),
             Response::Changed { clip_id, change } => self.changed(&clip_id, change),
-            Response::ShareLink(link) => {
-                let copied = Clipboard::get().set_text(&link);
-                speech::say(&if copied { t("Share link copied.") } else { t("Couldn't use the clipboard. Try again.") });
-            }
+            Response::ShareLink(link) => copy_and_say(&link, t("Share link copied.")),
             Response::Account { info, personalization, say } => self.account_loaded(info, personalization, say),
             Response::Downloaded { clip, through_suno } => self.downloaded(&clip, through_suno),
             Response::DownloadFailed { clip, format, path, error, offer, clean } => self.download_failed(*clip, format, path, &error.to_string(), offer, clean),
             Response::Cleaned { title, result } => self.cleaned(&title, result),
-            Response::BpmDetected { title, bpm } => {
-                match bpm {
-                    Some(val) => speech::say(&tf("{0} is about {1} beats per minute.", &[&title, &val.to_string()])),
-                    None => speech::say(&tf("Suno couldn't determine the tempo for {0}.", &[&title])),
-                }
-            }
-            Response::WatermarkChecked { verdict } => {
-                match verdict {
-                    Ok(tinpan_core::c2pa::WatermarkVerdict::VerifiedSuno) => {
-                        speech::say(&t("Made with Suno: Suno's content credentials are present."));
-                    }
-                    Ok(tinpan_core::c2pa::WatermarkVerdict::NoSunoProvenance) => {
-                        speech::say(&t("No Suno watermark found."));
-                    }
-                    Ok(tinpan_core::c2pa::WatermarkVerdict::Inconclusive) => {
-                        speech::say(&t("Suno's checker could not tell if the song has a watermark."));
-                    }
-                    Err(e) => speech::say_error(&e.to_string()),
-                }
-            }
-            Response::WatermarkStripped { title, removed } => {
-                if removed {
-                    speech::say(&tf("Removed Suno watermark from {0}.", &[&title]));
-                } else {
-                    speech::say(&t("No Suno watermark found in that file."));
-                }
-            }
-            Response::CommunityStyles { term, styles } => {
-                if styles.is_empty() {
-                    speech::say(&tf("No community styles found for {0}.", &[&term]));
-                } else {
-                    let list = styles.join(", ");
-                    speech::say(&tf("Community styles for {0}: {1}", &[&term, &list]));
-                }
-            }
-            Response::BatchMetadataEdited { updated } => {
-                // None changed: the failure that follows says why.
-                if updated > 0 {
-                    let song_word = plural(updated as i64, "{0} song", "{0} songs");
-                    speech::say(&tf("Updated {0}.", &[&song_word]));
-                    self.load_library(true);
-                }
-            }
+            Response::BpmDetected { title, bpm } => self.bpm_detected(&title, bpm),
+            Response::WatermarkChecked { verdict } => self.watermark_checked(verdict),
+            Response::WatermarkStripped { title, removed } => self.watermark_stripped(&title, removed),
+            Response::CommunityStyles { term, styles } => self.community_styles_loaded(&term, &styles),
+            Response::BatchMetadataEdited { updated } => self.batch_metadata_edited(updated),
             Response::Progress(text) => speech::say_quietly(&text),
-            Response::Workspaces { list, for_filters } => {
-                // A list that didn't load keeps the one already here for the making forms.
-                if !list.is_empty() {
-                    self.remember_create_workspace();
-                    self.workspaces = list.clone();
-                    self.fill_create_choices();
-                }
-                if for_filters && filters::edit(&self.frame, &mut self.config.current.library, &list) {
-                    self.save_settings();
-                    self.say_before_count = Some(filters::summary(&self.config.current.library));
-                    self.load_library(true);
-                }
-            }
+            Response::Workspaces { list, for_filters } => self.workspaces_loaded(list, for_filters),
             Response::Playlists(playlists) => self.playlists_loaded(playlists),
             Response::PlaylistSongs { playlist_id, songs, announce } => self.playlist_songs_loaded(&playlist_id, songs, announce),
             Response::Trending { songs, announce } => self.trending_loaded(songs, announce),
-            Response::PlaylistMade(playlist) => {
-                speech::say(&tf("Made playlist {0}.", &[&playlist.display_name()]));
-                self.net.send(Command::Playlists);
-            }
-            Response::PlaylistRenamed => {
-                speech::say(&t("Saved."));
-                self.net.send(Command::Playlists);
-            }
-            Response::PlaylistTrashed { playlist_id, name } => {
-                let section = &mut self.sections[LIBRARY];
-                // The view shown stays the same one, wherever it moved; the deleted one's place goes to your songs.
-                let shown = section.view().key.clone();
-                section.views.retain(|v| v.key != ViewKey::Playlist(playlist_id.clone()));
-                section.shown = section.views.iter().position(|v| v.key == shown).unwrap_or(0);
-                section.show_titles();
-                section.refresh(Select::Start);
-                speech::say(&tf("Moved {0} to trash.", &[&name]));
-            }
+            Response::PlaylistMade(playlist) => self.playlist_made(&playlist),
+            Response::PlaylistRenamed => self.playlist_renamed(),
+            Response::PlaylistTrashed { playlist_id, name } => self.playlist_trashed(playlist_id, &name),
             Response::TrashedPlaylists(list) => self.trashed_playlists_loaded(list),
-            Response::PlaylistRestored { name } => {
-                speech::say(&tf("Restored {0}.", &[&name]));
-                self.net.send(Command::Playlists);
-            }
+            Response::PlaylistRestored { name } => self.playlist_restored(&name),
             Response::ListenStats(stats) => self.listen_stats_loaded(&stats),
             Response::AddedToPlaylist { playlist, clip_ids } => self.added_to_playlist(playlist, &clip_ids),
+            Response::LibraryList { recent, songs, announce } => self.library_list_loaded(if recent { &ViewKey::Recent } else { &ViewKey::Liked }, songs, announce),
             Response::Following { songs, announce } => self.following_loaded(songs, announce),
             Response::Explore { shelves, announce } => self.explore_loaded(shelves, announce),
             Response::Contests { contests, songs, announce } => self.contests_loaded(contests, songs, announce),
@@ -880,804 +786,6 @@ impl App {
             }
             Response::CookiesRotated(_) => {}
         }
-    }
-
-    // ── Signing in ──────────────────────────────────────────────────────
-
-    /// The first start (nothing saved): a welcome that offers to sign in. A sign-in Suno has ended: asks to
-    /// sign in again. No either way says where Sign in is. As in Tin Pan 1.
-    fn offer_sign_in(&mut self, expired: bool) {
-        let yes = if expired {
-            dialogs::confirm(&self.frame, &t("Suno has ended your sign-in, so Tin Pan can't reach your songs. This happens now and then, for example after changing your password. Sign in again now?"), &t("Sign in again"))
-        } else {
-            dialogs::confirm(&self.frame, &t("Welcome to Tin Pan. To browse, play and make songs, sign in to your Suno account. Suno's own sign-in page opens, and closes by itself once you're in. Sign in now?"), &t("Welcome to Tin Pan"))
-        };
-        if yes {
-            self.sign_in();
-        } else {
-            speech::say(&t("Not signed in. You can sign in any time from Settings, Ctrl+5. Press F1 for help."));
-        }
-    }
-
-    /// Opens Suno's sign-in page; the window closes by itself once the sign-in works.
-    fn sign_in(&mut self) {
-        if self.signed_in {
-            speech::say(&t("Already signed in. Sign out first to use another account."));
-            return;
-        }
-        if self.sign_in_window.is_some() {
-            return;
-        }
-        let forget = self.config.current.user.clear_browser_on_next_sign_in;
-        let device_id = self.config.current.user.device_id.clone();
-        let commands = self.net.sender();
-        let try_cookies = move |cookies| {
-            let _ = commands.send(Command::SignIn { cookies, device_id: device_id.clone(), fresh: true });
-        };
-        let closed = || {
-            with_app(|app| {
-                app.sign_in_window = None;
-                if !app.signed_in {
-                    speech::say(&t("Not signed in. You can sign in any time from Settings, Ctrl+5. Press F1 for help."));
-                }
-            });
-        };
-        if !signin::web_pages_work(&t("Signing in needs the Microsoft Edge WebView2 Runtime. Install it from Microsoft, then try again.")) {
-            return;
-        }
-        self.sign_in_window = Some(SignInWindow::open(&self.frame, forget, try_cookies, closed));
-    }
-
-    fn sign_out(&mut self) {
-        if !self.signed_in {
-            speech::say(&t("Not signed in."));
-            return;
-        }
-        self.forget_account();
-        // The next sign-in page starts signed out of Suno, so another account can be used.
-        self.config.current.user.clear_browser_on_next_sign_in = true;
-        self.save_settings();
-        speech::say(&t("Signed out."));
-    }
-
-    /// Suno ended the sign-in while Tin Pan was running: it's forgotten, and you're asked to sign in again at
-    /// once, as in Tin Pan 1.
-    fn sign_in_ended(&mut self) {
-        if !self.signed_in {
-            return;
-        }
-        log::info!("Suno ended the sign-in");
-        self.forget_account();
-        self.offer_sign_in(true);
-    }
-
-    /// Everything that belongs to the signed-in account goes: songs, lists, plan, the saved sign-in.
-    fn forget_account(&mut self) {
-        // Suno's own player forgets the sign-in at once, as in Tin Pan 1.
-        self.player.forget_sign_in();
-        self.playing = None;
-        self.wanted = None;
-        self.web_song = None;
-        self.waiting_for_next = None;
-        self.pages_for_next = 0;
-        self.resume = None;
-        self.autoplay_pending = false;
-        self.kept.clear();
-        self.fetching_ahead.clear();
-        self.signed_in = false;
-        for section in &mut self.sections {
-            // Your playlists, Explore's shelves and the lists opened from songs go; the rest stay, empty until the next sign-in.
-            section.views.retain(|v| !matches!(v.key, ViewKey::Playlist(_) | ViewKey::Shelf(_) | ViewKey::Result(_)));
-            section.shown = 0;
-            for view in &mut section.views {
-                view.songs.clear();
-                view.loaded = false;
-            }
-            section.show_titles();
-        }
-        self.billing = None;
-        self.personalization = None;
-        // The account's personas, the songs being followed and the rest of what was its own go too.
-        self.personas.clear();
-        self.watching.clear();
-        self.checking_watched = false;
-        self.not_interested.clear();
-        self.live_for = None;
-        self.live_cursor = None;
-        self.next_cursor = None;
-        self.has_more = false;
-        self.loading_more = false;
-        self.fill_create_choices();
-        self.refresh_rows(Select::Start);
-        self.net.send(Command::SignOut);
-        secrets::save_sign_in(&mut self.config.current.user, None);
-        self.save_settings();
-        self.frame.set_title("Tin Pan");
-        self.show_sign_in_status(None);
-        self.clear_account_page();
-    }
-
-    // ── The library ─────────────────────────────────────────────────────
-
-    fn load_library(&mut self, quietly: bool) {
-        if !self.signed_in {
-            speech::say(&t("Not signed in."));
-            return;
-        }
-        // Quiet, as in Tin Pan 1: the number of songs that came back is what's said.
-        let _ = quietly;
-        // A fresh first page is coming: no more pages of the old list (or the old search) until it's here.
-        self.has_more = false;
-        self.next_cursor = None;
-        let query = LibraryQuery { search: self.search.clone(), library: self.config.current.library.clone(), ..LibraryQuery::default() };
-        self.net.send(Command::LoadLibrary { query, more: false });
-    }
-
-    /// Enter in the search box: your songs that match, or all of them again when it's empty.
-    fn search(&mut self) {
-        let text = self.search_box.get_value().trim().to_string();
-        self.search = (!text.is_empty()).then_some(text);
-        // The search is of your songs: show them.
-        let section = &mut self.sections[LIBRARY];
-        if section.shown != 0 {
-            section.shown = 0;
-            section.show_titles();
-            section.refresh(Select::Start);
-        }
-        self.load_library(true);
-        self.sections[LIBRARY].list.set_focus();
-    }
-
-    fn has_search(&mut self) -> bool {
-        self.search.is_some() || !self.search_box.get_value().is_empty()
-    }
-
-    fn clear_search(&mut self) {
-        if !self.has_search() {
-            return;
-        }
-        self.search_box.set_value("");
-        self.search = None;
-        self.load_library(true);
-    }
-
-    pub(crate) fn selection_changed(&mut self) {
-        if let Some(bar) = self.frame.get_menu_bar() {
-            let marked = self.selected().is_some_and(|s| self.not_interested.contains(&s.id));
-            commands::relabel(&bar, self.selected().as_ref(), marked);
-        }
-        self.load_more_near_the_end();
-    }
-
-    /// Reaching the last of your songs loads the next page.
-    fn load_more_near_the_end(&mut self) {
-        if self.shown().key != ViewKey::Library {
-            return;
-        }
-        let at_end = self.list().selected_index().is_some_and(|i| i + 1 >= self.shown().songs.len());
-        if at_end && self.has_more && !self.loading_more {
-            self.loading_more = true;
-            let query = LibraryQuery { cursor: self.next_cursor.clone(), search: self.search.clone(), library: self.config.current.library.clone() };
-            self.net.send(Command::LoadLibrary { query, more: true });
-        }
-    }
-
-    fn show_page(&mut self, page: FeedPage, more: bool) {
-        let library = self.library();
-        let before = if more { library.songs.len() } else { 0 };
-        if more {
-            let known: HashSet<String> = library.songs.iter().map(|s| s.id.clone()).collect();
-            library.songs.extend(page.clips.into_iter().filter(|c| !known.contains(&c.id)));
-        } else {
-            library.songs = page.clips;
-        }
-        library.loaded = true;
-        let added = library.songs.len() - before;
-        // A cursor that never ends is caught by a page adding nothing.
-        self.has_more = added > 0 && page.has_more.unwrap_or(page.next_cursor.is_some());
-        self.next_cursor = page.next_cursor;
-        self.loading_more = false;
-        self.sections[LIBRARY].refresh(if more { Select::Keep } else { Select::Start });
-        // Songs Suno is still making are followed until they're ready, as are ones started here.
-        let songs = self.library().songs.clone();
-        self.watch(&songs);
-        // F9 or a song's end was waiting for this page: carry on now, saying nothing about the page.
-        if let Some(ended) = self.waiting_for_next.take() {
-            self.step_on(1, ended);
-            return;
-        }
-        let before_count = if more { String::new() } else { self.say_before_count.take().map(|s| s + " ").unwrap_or_default() };
-        speech::say_quietly(&(before_count + &match (more, added) {
-            (true, 0) => t("End of list."),
-            (true, n) => tf("{0} more.", &[&n]),
-            (false, 0) => match &self.search {
-                Some(search) => tf("No songs match {0}.", &[search]),
-                None => t("No songs."),
-            },
-            (false, n) => match &self.search {
-                Some(search) => tf("{0} matching {1}.", &[&plural(n as i64, "{0} song", "{0} songs"), search]),
-                None => plural(n as i64, "{0} song.", "{0} songs."),
-            },
-        }));
-    }
-
-    /// The song selected in the view on screen.
-    pub(crate) fn selected(&self) -> Option<SunoClip> {
-        let id = self.list().selected()?;
-        self.shown().songs.iter().find(|s| s.id == id).cloned()
-    }
-
-    /// Runs a Song command on the selected song, if there is one.
-    pub(crate) fn with_song(&mut self, f: impl FnOnce(&mut Self, SunoClip)) {
-        match self.selected() {
-            // A contest without a song has nothing for the Song menu to act on.
-            Some(song) if song.id.starts_with(discover::NO_SONG) => speech::say(&tf("{0} has no song to play.", &[&song.display_title()])),
-            Some(song) => f(self, song),
-            None => speech::say(&t("Choose a song first.")),
-        }
-    }
-
-    /// The Applications key in a song list: the Song menu, with a playlist's own Remove and Move first.
-    fn song_context_menu(&mut self) {
-        let marked = self.selected().is_some_and(|s| self.not_interested.contains(&s.id));
-        let in_playlist = matches!(self.shown().key, ViewKey::Playlist(_));
-        let mut menu = commands::song_menu(self.selected().as_ref(), marked, in_playlist);
-        MENU_PICKED.set(None);
-        self.list().popup_menu(&mut menu);
-        self.run_menu_pick();
-    }
-
-    /// Runs the command chosen in a pop-up menu that just closed, if one was.
-    pub(crate) fn run_menu_pick(&mut self) {
-        if let Some(id) = MENU_PICKED.take() {
-            self.menu(id);
-        }
-    }
-
-    pub(crate) fn clear_menu_pick() {
-        MENU_PICKED.set(None);
-    }
-
-    // ── The account ─────────────────────────────────────────────────────
-
-    /// F2 and Shift+F2: always fetched, so the numbers are current, as in Tin Pan 1.
-    fn read_account(&mut self, say: AccountText) {
-        if !self.signed_in {
-            speech::say(&t("Not signed in."));
-            return;
-        }
-        self.net.send(Command::Account { say: Some(say) });
-    }
-
-    fn account_loaded(&mut self, info: Result<Box<tinpan_core::billing::BillingInfo>, Error>, personalization: Option<bool>, say: Option<AccountText>) {
-        match info {
-            Ok(info) => {
-                self.billing = Some(*info);
-                if personalization.is_some() {
-                    self.personalization = personalization;
-                }
-                // The Create window's models and the Account tab come from the plan.
-                self.fill_create_choices();
-                self.show_account_text();
-                // The Cover and Remaster texts say the free ones left.
-                if let Some(b) = &self.billing {
-                    commands::set_plan(commands::PlanLimits { paid: b.is_paid(), free_covers: b.free_covers_left, free_remasters: b.free_remasters_left });
-                }
-                self.selection_changed();
-            }
-            // The last known numbers are said when there are any; otherwise why they didn't load.
-            Err(e) => {
-                log::warn!("Account refresh failed: {e}");
-                if self.billing.is_none() {
-                    if say.is_some() {
-                        speech::say(&e.to_string());
-                    }
-                    return;
-                }
-            }
-        }
-        let (Some(say), Some(billing)) = (say, &self.billing) else { return };
-        speech::say_error(&match say {
-            AccountText::Credits => billing.credits_text(),
-            AccountText::Plan => billing.subscription_text(self.personalization),
-        });
-    }
-
-    // ── Song commands ───────────────────────────────────────────────────
-
-    /// Like (Ctrl+Shift+U) or dislike (Ctrl+Shift+N); again takes it back.
-    fn react(&mut self, like: bool) {
-        self.with_song(|app, song| {
-            let undo = if like { song.is_liked } else { song.is_disliked() };
-            let reaction = if undo { None } else if like { Some("LIKE") } else { Some("DISLIKE") };
-            app.net.send(Command::React { clip_id: song.id, reaction });
-        });
-    }
-
-    fn reacted(&mut self, clip_id: &str, state: Option<&str>, asked: Option<&str>) {
-        let Some(song) = self.find_song(clip_id) else { return };
-        let had = (song.is_liked, song.is_disliked());
-        self.each_copy(clip_id, |s| s.set_reaction(state));
-        let title = song.display_title();
-        speech::say(&match (asked, had) {
-            (Some("LIKE"), _) => tf("Liked {0}.", &[&title]),
-            (Some(_), _) => tf("Disliked {0}.", &[&title]),
-            (None, (true, _)) => tf("Like removed from {0}.", &[&title]),
-            (None, _) => tf("Dislike removed from {0}.", &[&title]),
-        });
-        self.refresh_rows(Select::Keep);
-        self.selection_changed();
-    }
-
-    /// Ctrl+T: the song's title and lyrics, as Suno shows them. The audio stays the same.
-    fn edit_details(&mut self) {
-        self.with_song(|app, song| {
-            let old_lyrics = song.lyrics().unwrap_or("").to_string();
-            let mut fields = [
-                Field { label: "_Title", value: Value::Text { value: song.title.clone().unwrap_or_default(), multiline: false, max_len: 100 } },
-                Field { label: "_Lyrics", value: Value::Text { value: old_lyrics.clone(), multiline: true, max_len: 0 } },
-            ];
-            let title = tf("Edit {0}", &[&song.display_title()]);
-            if !form::show(&app.frame, &title, &t("Changes what Suno shows for this song. The audio stays the same."), &t("Save"), &mut fields) {
-                return;
-            }
-            let new_title = Some(fields[0].text()).filter(|t| *t != song.title.clone().unwrap_or_default());
-            let new_lyrics = Some(fields[1].text()).filter(|l| *l != old_lyrics);
-            if new_title.is_some() || new_lyrics.is_some() {
-                app.net.send(Command::Change { clip_id: song.id, change: Change::Details { title: new_title, lyrics: new_lyrics } });
-            }
-        });
-    }
-
-    fn changed(&mut self, clip_id: &str, change: Change) {
-        let Some(song) = self.find_song(clip_id) else { return };
-        let title = song.display_title();
-        let said = match change {
-            Change::NotInterested(mark) => {
-                if mark {
-                    self.not_interested.insert(clip_id.to_string());
-                } else {
-                    self.not_interested.remove(clip_id);
-                }
-                if mark { tf("Suno will suggest fewer songs like {0}.", &[&title]) } else { tf("Suno may suggest songs like {0} again.", &[&title]) }
-            }
-            Change::Details { title: new_title, lyrics } => {
-                self.each_copy(clip_id, |s| {
-                    if let Some(new_title) = &new_title {
-                        s.title = Some(new_title.clone());
-                    }
-                    if let Some(lyrics) = &lyrics {
-                        s.metadata.get_or_insert_with(Default::default).prompt = Some(lyrics.clone());
-                    }
-                });
-                t("Saved.")
-            }
-            Change::Public(public) => {
-                self.each_copy(clip_id, |s| s.is_public = public);
-                if public { tf("{0} is public.", &[&title]) } else { tf("{0} is private.", &[&title]) }
-            }
-            Change::RemixAllowed(allowed) => {
-                self.each_copy(clip_id, |s| s.metadata.get_or_insert_with(Default::default).can_remix = Some(allowed));
-                if allowed { t("Others may now cover and remix it.") } else { t("Others can no longer cover or remix it.") }
-            }
-        };
-        self.refresh_rows(Select::Keep);
-        self.selection_changed();
-        speech::say(&said);
-    }
-
-    /// Moves the song, or the marked songs, to Suno's trash (asking first). Songs already in the trash are
-    /// restored instead, when every one of them is.
-    fn trash(&mut self) {
-        self.with_songs(|app, songs| {
-            let ids = |songs: &[SunoClip]| songs.iter().map(|s| s.id.clone()).collect::<Vec<_>>();
-            if songs.iter().all(|s| s.is_trashed == Some(true)) {
-                app.net.send(Command::Trash { clip_ids: ids(&songs), trashed: false });
-                return;
-            }
-            let songs: Vec<SunoClip> = songs.into_iter().filter(|s| s.is_trashed != Some(true)).collect();
-            let question = match songs.as_slice() {
-                [one] => tf("Move \"{0}\" to your Suno trash?", &[&one.display_title()]),
-                _ => tf("Move {0} to your Suno trash?", &[&marks::songs_text(&songs)]),
-            };
-            if dialogs::confirm(&app.frame, &question, &t("Move to trash")) {
-                app.net.send(Command::Trash { clip_ids: ids(&songs), trashed: true });
-            }
-        });
-    }
-
-    /// The songs named, as one title or a count, before they leave the lists.
-    fn songs_named(&self, clip_ids: &[String]) -> String {
-        let songs: Vec<SunoClip> = clip_ids.iter().filter_map(|id| self.find_song(id)).collect();
-        marks::songs_text(&songs)
-    }
-
-    fn trashed(&mut self, clip_ids: &[String], trashed: bool) {
-        let named = self.songs_named(clip_ids);
-        if !trashed {
-            for id in clip_ids {
-                self.each_copy(id, |s| s.is_trashed = Some(false));
-            }
-            self.unmark(clip_ids);
-            self.refresh_rows(Select::Keep);
-            speech::say(&tf("Restored {0} from the trash.", &[&named]));
-            return;
-        }
-        self.remove_songs(clip_ids);
-        speech::say(&tf("Moved {0} to trash.", &[&named]));
-    }
-
-    /// Delete forever (Shift+Delete): the song or the marked songs that are in the trash, asking first.
-    fn delete_forever(&mut self) {
-        self.with_songs(|app, songs| {
-            let songs: Vec<SunoClip> = songs.into_iter().filter(|s| s.is_trashed == Some(true)).collect();
-            let question = match songs.as_slice() {
-                [] => {
-                    speech::say(&t("Only songs in the trash can be deleted for good. Move it to the trash first."));
-                    return;
-                }
-                [one] => tf("Delete \"{0}\" for good? This can't be undone.", &[&one.display_title()]),
-                _ => tf("Delete {0} for good? This can't be undone.", &[&marks::songs_text(&songs)]),
-            };
-            if dialogs::confirm(&app.frame, &question, &t("Delete forever")) {
-                app.net.send(Command::DeleteForever { clip_ids: songs.into_iter().map(|s| s.id).collect() });
-            }
-        });
-    }
-
-    fn deleted_forever(&mut self, clip_ids: &[String]) {
-        let named = self.songs_named(clip_ids);
-        self.remove_songs(clip_ids);
-        speech::say(&tf("Deleted {0} for good.", &[&named]));
-    }
-
-    /// Songs gone from Suno (trashed or deleted): out of every list, stopping one that's playing.
-    fn remove_songs(&mut self, clip_ids: &[String]) {
-        if self.playing.as_ref().is_some_and(|p| clip_ids.contains(&p.id)) {
-            self.stop();
-        }
-        for id in clip_ids {
-            self.remove_everywhere(id);
-        }
-        self.unmark(clip_ids);
-        self.refresh_rows(Select::Keep);
-    }
-
-    // ── Playing ─────────────────────────────────────────────────────────
-
-    pub(crate) fn play_selected(&mut self) {
-        if let Some(clip) = self.selected() {
-            if self.shown().key == ViewKey::Queue {
-                // From Up next: the song leaves the queue, and the playing list carries on after it.
-                if self.playing.is_some() && self.resume.is_none() {
-                    self.resume = self.step_from();
-                }
-                self.unqueue(&clip.id);
-            } else {
-                // The view on screen becomes the one F9 and a song's end carry on through.
-                self.playing_from = self.shown().key.clone();
-                self.resume = None;
-            }
-            self.play(clip);
-        }
-    }
-
-    fn play(&mut self, clip: SunoClip) {
-        if clip.id.starts_with(discover::NO_SONG) {
-            speech::say(&tf("{0} has no song to play.", &[&clip.display_title()]));
-            return;
-        }
-        if !clip.can_play() {
-            speech::say(&if clip.has_failed() { t("That song failed to generate.") } else { t("That song isn't ready yet.") });
-            return;
-        }
-        self.player.stop();
-        self.playing = None;
-        self.web_song = None;
-        self.wanted = Some(clip.id.clone());
-        // Settings can have every song play through Suno's own player.
-        if !self.config.current.audio.play_directly {
-            self.play_on_web(clip);
-            return;
-        }
-        if let Some(at) = self.kept.iter().position(|(id, _)| *id == clip.id) {
-            let (_, data) = self.kept.remove(at).unwrap_or_default();
-            self.start_song(clip, data);
-        } else if self.fetching_ahead.contains(&clip.id) {
-            log::info!("{} is on its way already", clip.id);
-        } else {
-            log::info!("Fetching {} to play", clip.id);
-            self.net.send(Command::FetchSong { clip: Box::new(clip), ahead: false });
-        }
-    }
-
-    fn song_arrived(&mut self, clip: SunoClip, data: Vec<u8>, ahead: bool) {
-        if ahead {
-            self.fetching_ahead.remove(&clip.id);
-        }
-        // Only the song asked for last starts; one fetched ahead, or that took longer, is kept for later.
-        if self.wanted.as_deref() == Some(clip.id.as_str()) {
-            self.start_song(clip, data);
-        } else {
-            self.keep(clip.id, data);
-        }
-    }
-
-    fn keep(&mut self, id: String, data: Vec<u8>) {
-        self.kept.retain(|(k, _)| *k != id);
-        self.kept.push_front((id, data));
-        self.kept.truncate(KEPT_SONGS);
-    }
-
-    fn start_song(&mut self, clip: SunoClip, data: Vec<u8>) {
-        self.wanted = None;
-        log::info!("Starting {} ({} KB)", clip.id, data.len() / 1024);
-        // A copy stays, so going back to it starts at once.
-        self.keep(clip.id.clone(), data.clone());
-        match self.player.play(data) {
-            Ok(()) => {
-                // Resume (Ctrl+Shift+F8) starts where the song was.
-                match self.resume_at.take().filter(|(id, _)| *id == clip.id) {
-                    Some((_, seconds)) if seconds > 5.0 => {
-                        self.player.seek_by(seconds);
-                        speech::say(&tf("Resuming {0} at {1}.", &[&clip.display_title(), &format_time(seconds)]));
-                    }
-                    _ => speech::say(&tf("Playing: {0}.", &[&clip.display_title()])),
-                }
-                self.playing = Some(clip);
-                self.show_playing_cue();
-                self.load_live_lyrics(false);
-                self.fetch_next_ahead();
-            }
-            Err(e) => {
-                log::warn!("Playing {} in Tin Pan didn't work ({e}); using Suno's player", clip.id);
-                self.play_on_web(clip);
-            }
-        }
-    }
-
-    /// Fetches the next playable song in the playing view while this one plays, so it starts at once.
-    fn fetch_next_ahead(&mut self) {
-        let Some(next) = self.next_song() else { return };
-        if self.kept.iter().any(|(id, _)| *id == next.id) || !self.fetching_ahead.insert(next.id.clone()) {
-            return;
-        }
-        self.net.send(Command::FetchSong { clip: Box::new(next), ahead: true });
-    }
-
-    fn play_pause(&mut self) {
-        if self.player.is_loaded() {
-            speech::say(&if self.player.toggle_pause() { t("Playing.") } else { t("Paused.") });
-        } else {
-            self.play_selected();
-        }
-    }
-
-    fn stop(&mut self) {
-        // A song still on its way, here or in Suno's player, is called off too, so it can't start later.
-        let pending = self.wanted.take().is_some() | self.web_song.take().is_some();
-        if self.playing.take().is_some() || pending {
-            self.player.stop();
-            self.show_playing_cue();
-            speech::say(&t("Stopped."));
-        }
-    }
-
-    /// Where F7 and F9 start from: the playing song in its view, or the selected song in the view on screen.
-    fn step_from(&self) -> Option<(ViewKey, String)> {
-        match &self.playing {
-            Some(_) if self.resume.is_some() => self.resume.clone(),
-            Some(p) => Some((self.playing_from.clone(), p.id.clone())),
-            None => Some((self.shown().key.clone(), self.list().selected()?)),
-        }
-    }
-
-    /// The next (or previous) playable song in the view the playing song came from. When your songs' next
-    /// one isn't loaded yet, up to 3 more pages are loaded first, as in Tin Pan 1; `ended` says it's because
-    /// a song played to its end, which says "End of library." quietly when there's no more.
-    fn step(&mut self, direction: i32) {
-        self.step_on(direction, false);
-    }
-
-    pub(crate) fn step_on(&mut self, direction: i32, ended: bool) {
-        // Up next comes first; once it's empty the list carries on from where it was.
-        if direction > 0
-            && let Some(clip) = self.take_queued()
-        {
-            if self.resume.is_none() {
-                self.resume = self.step_from();
-            }
-            self.play(clip);
-            return;
-        }
-        let Some((key, from)) = self.step_from() else { return };
-        if direction > 0 && key == ViewKey::Library && self.next_song().is_none() && self.has_more && self.pages_for_next < 3 {
-            self.pages_for_next += 1;
-            self.waiting_for_next = Some(ended);
-            if !self.loading_more {
-                self.loading_more = true;
-                let query = LibraryQuery { cursor: self.next_cursor.clone(), search: self.search.clone(), library: self.config.current.library.clone() };
-                self.net.send(Command::LoadLibrary { query, more: true });
-            }
-            return;
-        }
-        self.pages_for_next = 0;
-        if direction > 0 && ended && self.next_song().is_none() {
-            if self.config.current.audio.autoplay
-                && let Some(seed) = &self.playing
-            {
-                self.autoplay_pending = true;
-                self.net.send(Command::Autoplay { seed_id: seed.id.clone() });
-                return;
-            }
-            self.list_ended();
-            return;
-        }
-        let songs = self.find_view(&key).map(|v| v.songs.clone()).unwrap_or_default();
-        let Some(index) = songs.iter().position(|s| s.id == from) else {
-            // The list was reloaded or closed without the song that ended: nothing to go on to.
-            if ended {
-                self.playing = None;
-                self.resume = None;
-                self.show_playing_cue();
-            }
-            return;
-        };
-        let next = if direction > 0 { songs[index + 1..].iter().find(|s| s.can_play()) } else { songs[..index].iter().rev().find(|s| s.can_play()) };
-        match next.cloned() {
-            Some(clip) => {
-                // The view keeps up when it's on screen.
-                if self.shown().key == key {
-                    self.list().select(Some(&clip.id));
-                }
-                self.playing_from = key;
-                self.resume = None;
-                self.play(clip);
-            }
-            None => speech::say(&match (direction > 0, &key) {
-                (true, ViewKey::Playlist(_)) => t("End of playlist."),
-                (true, _) => t("End of list."),
-                (false, _) => t("First song."),
-            }),
-        }
-    }
-
-    /// The playing list has no more songs: playing stops, and says so quietly.
-    pub(crate) fn list_ended(&mut self) {
-        let key = self.step_from().map(|(key, _)| key);
-        self.playing = None;
-        self.resume = None;
-        self.show_playing_cue();
-        speech::say_quietly(&match key {
-            Some(ViewKey::Library) => t("End of library."),
-            Some(ViewKey::Playlist(_)) => t("End of playlist."),
-            _ => t("End of list."),
-        });
-    }
-
-    /// The song couldn't be fetched to play here: Suno's own player tries, unless the sign-in is the problem.
-    fn song_failed(&mut self, clip: SunoClip, error: Error) {
-        if self.wanted.as_deref() != Some(clip.id.as_str()) {
-            return;
-        }
-        if matches!(error, Error::SignInRequired(_)) {
-            self.wanted = None;
-            self.sign_in_ended();
-            return;
-        }
-        log::warn!("Fetching {} to play didn't work ({error}); using Suno's player", clip.id);
-        self.play_on_web(clip);
-    }
-
-    /// Plays the song through Suno's own player, off screen; it's said once it starts.
-    fn play_on_web(&mut self, clip: SunoClip) {
-        if !signin::web_pages_work(&t("Playing needs the Microsoft Edge WebView2 Runtime. Install it from Microsoft, then try again.")) {
-            self.wanted = None;
-            return;
-        }
-        self.wanted = Some(clip.id.clone());
-        self.player.play_web(&self.frame, &clip.id);
-        self.web_song = Some(clip);
-    }
-
-    /// What Suno's player did: started (said, as a song here is), or couldn't (said why).
-    fn poll_web_player(&mut self) {
-        let Some(event) = self.player.poll_web() else { return };
-        match event {
-            web_player::Event::Started => {
-                let Some(clip) = self.web_song.take() else { return };
-                if self.wanted.as_deref() != Some(clip.id.as_str()) {
-                    return;
-                }
-                self.wanted = None;
-                // Resume (Ctrl+Shift+F8) starts where the song was here too.
-                match self.resume_at.take().filter(|(id, _)| *id == clip.id) {
-                    Some((_, seconds)) if seconds > 5.0 => {
-                        self.player.seek_by(seconds);
-                        speech::say(&tf("Resuming {0} at {1}.", &[&clip.display_title(), &format_time(seconds)]));
-                    }
-                    _ => speech::say(&tf("Playing: {0}.", &[&clip.display_title()])),
-                }
-                self.playing = Some(clip);
-                self.show_playing_cue();
-                self.load_live_lyrics(false);
-            }
-            // The song's end is noticed below, as for songs played here.
-            web_player::Event::Ended => {}
-            web_player::Event::OutputFailed { not_found } => {
-                let name = if self.on_second_output { self.second_output().unwrap_or_default() } else { self.main_output() };
-                speech::say_error(&if not_found {
-                    if cfg!(windows) { tf("{0} isn't connected, so the song plays on the Windows default output.", &[&name]) } else { tf("{0} isn't connected, so the song plays on the default output.", &[&name]) }
-                } else {
-                    if cfg!(windows) { tf("Couldn't switch to {0}, so the song plays on the Windows default output.", &[&name]) } else { tf("Couldn't switch to {0}, so the song plays on the default output.", &[&name]) }
-                });
-            }
-            web_player::Event::Failed { no_button } => {
-                self.wanted = None;
-                self.web_song = None;
-                speech::say_error(&if no_button {
-                    t("Suno's player didn't offer this song. It may be private to another account, or still being made.")
-                } else {
-                    t("Suno's player didn't start this song. Try again.")
-                });
-            }
-        }
-    }
-
-    fn check_song_ended(&mut self) {
-        self.poll_web_player();
-        if self.playing.is_some() && self.wanted.is_none() && !self.player.is_loaded() && self.waiting_for_next.is_none() && !self.autoplay_pending {
-            self.step_on(1, true);
-        }
-    }
-
-    /// The next playable song after the playing one (or the selected one), if it's loaded.
-    fn next_song(&self) -> Option<SunoClip> {
-        if let Some(queued) = self.up_next().iter().find(|s| s.can_play()) {
-            return Some(queued.clone());
-        }
-        let (key, from) = self.step_from()?;
-        let songs = if key == self.playing_from && self.playing.is_some() { self.queue() } else { self.find_view(&key)?.songs.as_slice() };
-        let index = songs.iter().position(|s| s.id == from)?;
-        songs[index + 1..].iter().find(|s| s.can_play()).cloned()
-    }
-
-    /// Moves through the song; false when nothing is playing.
-    pub(crate) fn seek(&mut self, seconds: f64) -> bool {
-        if self.playing.is_none() {
-            return false;
-        }
-        let at = self.player.seek_by(seconds);
-        speech::say(&format_time(at.as_secs_f64()));
-        true
-    }
-
-    fn seek_percent(&mut self, part: f64) {
-        if let Some(total) = self.player.total() {
-            self.seek(total.as_secs_f64() * part);
-        }
-    }
-
-    fn change_volume(&mut self, delta: f32) {
-        self.player.set_volume(self.player.volume() + delta);
-        self.config.current.audio.default_volume = self.player.volume();
-        self.volume.set_value((self.player.volume() * 100.0).round() as i32);
-        self.save_settings();
-        speech::say(&tf("Volume {0:0}.", &[&(self.player.volume() * 100.0).round()]));
-    }
-
-    fn now_playing(&self) {
-        let Some(clip) = &self.playing else {
-            speech::say_error(&t("Nothing playing."));
-            return;
-        };
-        let at = format_time(self.player.position().as_secs_f64());
-        let place = match self.player.total() {
-            Some(total) => tf("{0} of {1}", &[&at, &format_time(total.as_secs_f64())]),
-            None => at,
-        };
-        let line = if self.player.is_paused() { "Paused: {0}, {1}." } else { "Playing: {0}, {1}." };
-        speech::say_error(&tf(line, &[&clip.display_title(), &place]));
     }
 
     fn save_settings(&self) {

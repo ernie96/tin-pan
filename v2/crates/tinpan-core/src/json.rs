@@ -18,7 +18,12 @@ pub struct FeedPage {
 }
 
 pub fn parse(json: &str) -> Result<Value> {
-    serde_json::from_str(json).map_err(|_| Error::api(t("Suno sent a reply this app doesn't understand.")))
+    serde_json::from_str(json).map_err(|_| not_understood())
+}
+
+/// What to say when a reply isn't the JSON it should be.
+pub(crate) fn not_understood() -> Error {
+    Error::api(t("Suno sent a reply this app doesn't understand."))
 }
 
 /// A whole number, also from text ("12"); None for anything else.
@@ -63,6 +68,11 @@ pub fn find_clips_by_id(json: &str) -> Result<Vec<SunoClip>> {
 
 /// Every object that looks like a clip (an id and an audio_url), at any depth, each once.
 pub fn find_clips(json: &str) -> Result<Vec<SunoClip>> {
+    Ok(clips_in(&parse(json)?))
+}
+
+/// The same, in a reply already read.
+pub(crate) fn clips_in(value: &Value) -> Vec<SunoClip> {
     fn walk(value: &Value, found: &mut Vec<SunoClip>, seen: &mut HashSet<String>) {
         match value {
             Value::Object(obj) => {
@@ -81,15 +91,29 @@ pub fn find_clips(json: &str) -> Result<Vec<SunoClip>> {
             _ => {}
         }
     }
-    let root = parse(json)?;
     let (mut found, mut seen) = (Vec::new(), HashSet::new());
-    walk(&root, &mut found, &mut seen);
-    Ok(found)
+    walk(value, &mut found, &mut seen);
+    found
 }
 
 /// A top-level text field, or None (also for replies that aren't JSON, such as error pages).
 pub fn try_read_string(json: &str, name: &str) -> Option<String> {
-    serde_json::from_str::<Value>(json).ok()?.get(name)?.as_str().map(str::to_string)
+    string_in(&serde_json::from_str::<Value>(json).ok()?, name)
+}
+
+/// The same, leaving out an empty one.
+pub(crate) fn non_empty_string(json: &str, name: &str) -> Option<String> {
+    try_read_string(json, name).filter(|s| !s.is_empty())
+}
+
+/// A top-level text field of a reply already read, for reading several from one reply.
+pub(crate) fn string_in(root: &Value, name: &str) -> Option<String> {
+    root.get(name)?.as_str().map(str::to_string)
+}
+
+/// A reply read once for its top-level text fields; one that isn't JSON (an error page) has none.
+pub(crate) fn parse_or_null(json: &str) -> Value {
+    serde_json::from_str(json).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -122,5 +146,9 @@ mod tests {
         assert!(read_feed_page("<html>").is_err());
         assert_eq!(try_read_string("<html>", "x"), None);
         assert_eq!(try_read_string(r#"{"x":"y"}"#, "x").as_deref(), Some("y"));
+        assert_eq!(string_in(&parse_or_null("<html>"), "x"), None);
+        assert_eq!(string_in(&parse_or_null(r#"{"x":"y","n":1}"#), "x").as_deref(), Some("y"));
+        assert_eq!(string_in(&parse_or_null(r#"{"x":"y","n":1}"#), "n"), None);
+        assert_eq!((non_empty_string(r#"{"x":""}"#, "x"), non_empty_string(r#"{"x":"y"}"#, "x")), (None, Some("y".to_string())));
     }
 }

@@ -11,6 +11,11 @@ use live_region::Priority;
 use tinpan_core::i18n::t;
 use wxdragon::prelude::*;
 
+/// The speech levels, as Settings keeps them (Tin Pan 1's values).
+pub const EVERYTHING: &str = "Everything";
+pub const ASKED_FOR: &str = "AskedFor";
+pub const ERRORS_ONLY: &str = "ErrorsOnly";
+
 /// Messages kept for Ctrl+Shift+R, as many as Tin Pan 1 keeps.
 const HISTORY_SIZE: usize = 100;
 
@@ -25,8 +30,8 @@ thread_local! {
 /// The speech level from Settings: Everything, AskedFor or ErrorsOnly, as Tin Pan 1 keeps it.
 pub fn set_level(level: &str) {
     LEVEL.set(match level {
-        "AskedFor" => 1,
-        "ErrorsOnly" => 2,
+        ASKED_FOR => 1,
+        ERRORS_ONLY => 2,
         _ => 0,
     });
 }
@@ -56,7 +61,6 @@ pub fn say_quietly(text: &str) {
     announce(text, Priority::Medium, LEVEL.get() == 0);
 }
 
-/// What speech goes through, for About: the screen reader prism found, as Tin Pan 1 names it.
 /// Whether a Tin Pan window is the one in front (true when that can't be told), so an update offer doesn't
 /// pop up behind the program the user is working in.
 pub fn tin_pan_in_front() -> bool {
@@ -66,6 +70,7 @@ pub fn tin_pan_in_front() -> bool {
     true
 }
 
+/// What speech goes through, for About: the screen reader prism found, as Tin Pan 1 names it.
 pub fn output_name() -> String {
     #[cfg(all(any(windows, target_os = "macos", target_os = "linux"), feature = "background-speech"))]
     if let Some(name) = background::name() {

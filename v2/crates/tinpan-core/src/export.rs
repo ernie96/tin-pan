@@ -7,6 +7,11 @@ use std::path::Path;
 use crate::clip::SunoClip;
 use crate::error::{Error, Result};
 
+/// A file that couldn't be written, or songs that couldn't be turned into JSON: the system's own words for it.
+fn failed(e: impl std::fmt::Display) -> Error {
+    Error::api(e.to_string())
+}
+
 /// Escapes a CSV field according to RFC 4180: wraps in double quotes if it contains commas, quotes or newlines,
 /// and doubles internal double quotes.
 fn escape_csv(val: &str) -> String {
@@ -19,17 +24,17 @@ fn escape_csv(val: &str) -> String {
 
 /// Exports songs to CSV format with a UTF-8 BOM so Excel and spreadsheet apps display international text cleanly.
 pub fn export_csv(songs: &[SunoClip], output_path: &Path) -> Result<()> {
-    let mut file = File::create(output_path).map_err(|e| Error::api(e.to_string()))?;
+    let mut file = File::create(output_path).map_err(failed)?;
 
     // UTF-8 BOM for Microsoft Excel / spreadsheet compatibility
-    file.write_all(b"\xEF\xBB\xBF").map_err(|e| Error::api(e.to_string()))?;
+    file.write_all(b"\xEF\xBB\xBF").map_err(failed)?;
 
     // Headers
     writeln!(
         file,
         "ID,Title,Status,Model,Duration (sec),Style,Lyrics,Plays,Likes,Public,Trashed,Created,Audio URL"
     )
-    .map_err(|e| Error::api(e.to_string()))?;
+    .map_err(failed)?;
 
     for song in songs {
         let id = escape_csv(&song.id);
@@ -55,7 +60,7 @@ pub fn export_csv(songs: &[SunoClip], output_path: &Path) -> Result<()> {
             file,
             "{id},{title},{status},{model},{dur},{style},{lyrics},{plays},{likes},{public},{trashed},{created},{audio_url}"
         )
-        .map_err(|e| Error::api(e.to_string()))?;
+        .map_err(failed)?;
     }
 
     Ok(())
@@ -63,9 +68,9 @@ pub fn export_csv(songs: &[SunoClip], output_path: &Path) -> Result<()> {
 
 /// Exports songs as a formatted, human-readable JSON array.
 pub fn export_json(songs: &[SunoClip], output_path: &Path) -> Result<()> {
-    let text = serde_json::to_string_pretty(songs).map_err(|e| Error::api(e.to_string()))?;
-    let mut file = File::create(output_path).map_err(|e| Error::api(e.to_string()))?;
-    file.write_all(text.as_bytes()).map_err(|e| Error::api(e.to_string()))?;
+    let text = serde_json::to_string_pretty(songs).map_err(failed)?;
+    let mut file = File::create(output_path).map_err(failed)?;
+    file.write_all(text.as_bytes()).map_err(failed)?;
     Ok(())
 }
 

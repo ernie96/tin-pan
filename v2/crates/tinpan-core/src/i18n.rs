@@ -11,15 +11,6 @@ use std::sync::RwLock;
 const TRANSLATIONS: &str = include_str!("../../../../TinPan/Localization/translations.json");
 const TRANSLATED: [&str; 3] = ["ro", "uk", "es"];
 
-/// Code, the language's own name, and its English name.
-pub const LANGUAGES: [(&str, &str, &str); 5] = [
-    ("", "Automatic (system language)", "Automatic (system language)"),
-    ("en", "English", "English"),
-    ("ro", "Română", "Romanian"),
-    ("uk", "Українська", "Ukrainian"),
-    ("es", "Español", "Spanish"),
-];
-
 fn table() -> &'static HashMap<String, Vec<String>> {
     static TABLE: OnceLock<HashMap<String, Vec<String>>> = OnceLock::new();
     TABLE.get_or_init(|| serde_json::from_str(TRANSLATIONS).unwrap_or_default())

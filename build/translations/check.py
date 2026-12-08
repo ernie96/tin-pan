@@ -71,7 +71,7 @@ def v2_keys():
     table = re.compile(r'\bentry\(G::\w+,\s*' + RUST_TEXT)
     picked = re.compile(r'(?:=> |submenu = Some\()' + RUST_TEXT + r'[,)]')
     # Form fields and their buttons and pickers, translated where the form shows them.
-    fields = re.compile(r'(?:\bField::(?:check|heading|choice|number)\(|\blabel: |\bbutton: |\bpicker_title: |\bfiles: Some\(\()' + RUST_TEXT)
+    fields = re.compile(r'(?:\bField::(?:check|heading|choice)\(|\blabel: |\bbutton: |\bpicker_title: |\bfiles: Some\(\()' + RUST_TEXT)
     # Texts kept in tables and translated where they're shown: ("False", "Hide songs I disliked") and the like.
     pairs = re.compile(r'\((?:"[^"]*"|[A-Z_]+),\s*' + RUST_TEXT + r'\)')
     for path, text in v2_sources():
@@ -80,7 +80,7 @@ def v2_keys():
         keys += [rust_unescape(m.group(1)) for m in table.finditer(text)]
         if path.endswith(('commands.rs', 'filters.rs')):
             keys += [rust_unescape(m.group(1)) for m in picked.finditer(text)]
-        if path.endswith(('filters.rs', 'settings.rs', 'main.rs', 'downloads.rs', 'views.rs', 'discover.rs', 'editing.rs', 'uploads.rs', 'help.rs', 'personas.rs', 'listen.rs', 'voice.rs', 'marks.rs')):
+        if path.endswith(('filters.rs', 'settings.rs', 'main.rs', 'downloads.rs', 'views.rs', 'discover.rs', 'editing.rs', 'uploads.rs', 'help.rs', 'personas.rs', 'listen.rs', 'voice.rs', 'marks.rs', 'song_commands.rs', 'playlists.rs')):
             keys += [rust_unescape(m.group(1)) for m in fields.finditer(text)]
         if path.endswith('filters.rs'):
             keys += [rust_unescape(m.group(1)) for m in pairs.finditer(text)]
@@ -106,7 +106,7 @@ def v2_keys():
             keys += [rust_unescape(m.group(2)) for m in CREATE_SLIDER_BOX.finditer(text)]
     # Words for the screen reader's ears only: Suno's own values and the like are left out, except the
     # single words Tin Pan 2 says after a song in a list.
-    row_words = {'marked'}
+    row_words = {'marked', 'sounds'}
     return [k for k in keys if k in row_words or (re.search('[a-z]', k) and not re.fullmatch(r'[a-z_]+', k))]
 
 

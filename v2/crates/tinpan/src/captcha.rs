@@ -15,6 +15,9 @@ use wxdragon::widgets::WebView;
 
 use crate::speech;
 
+/// The page Suno's captcha widget is rendered on.
+const CREATE_PAGE: &str = "https://suno.com/create";
+
 const HCAPTCHA_SITE_KEY: &str = "d65453de-3f1a-4aac-9366-a0f06e52b2ce";
 const TURNSTILE_SITE_KEY: &str = "0x4AAAAAADI7xDNyj-3LcIbi";
 /// Listen for Credits' own Turnstile key (provider 3).
@@ -59,10 +62,11 @@ pub fn solve(parent: &Frame, provider: i32, done: impl FnOnce(Result<(String, i3
         .with_parent(parent)
         .with_title(&t("Suno check"))
         .with_size(Size::new(520, 640))
-        .with_position(Point::new(-20_000, -20_000))
+        .with_position(Point::new(crate::web_player::OFF_SCREEN, crate::web_player::OFF_SCREEN))
         .with_style(FrameStyle::Default | FrameStyle::NoTaskbar)
         .build();
     let view = WebView::builder(&frame).build();
+    crate::keep_on_suno::guard(&view, "captcha");
     let sizer = BoxSizer::builder(Orientation::Vertical).build();
     sizer.add(&view, 1, SizerFlag::Expand, 0);
     frame.set_sizer(sizer, true);
@@ -70,7 +74,7 @@ pub fn solve(parent: &Frame, provider: i32, done: impl FnOnce(Result<(String, i3
     crate::out_of_reach::set(&frame, true);
     frame.show(true);
     // The window took focus to be shown; give it back to the window you were in.
-    crate::tool_form::back_to_active(parent);
+    crate::windows::back_to_active(parent);
 
     let check = Rc::new(RefCell::new(Check { frame, view, parent: *parent, provider, visible: false, step: Step::Loading, since: Instant::now(), reloads: 0, done: Some(Box::new(done)) }));
     let timer = Rc::new(Timer::new(&check.borrow().frame));
@@ -94,7 +98,7 @@ pub fn solve(parent: &Frame, provider: i32, done: impl FnOnce(Result<(String, i3
         }
         event.skip(true);
     });
-    check.borrow().view.load_url("https://suno.com/create");
+    check.borrow().view.load_url(CREATE_PAGE);
     // The timer lives as long as its window.
     std::mem::forget(timer);
 }
@@ -200,7 +204,7 @@ impl Check {
         self.frame.raise();
         self.view.set_focus();
         speech::say(&t("Suno wants you to confirm you're a person. A Suno check window is open; press the check box in it if there is one."));
-        self.view.load_url("https://suno.com/create");
+        self.view.load_url(CREATE_PAGE);
         self.reloads = 0;
         self.next(Step::Loading);
         false
@@ -209,7 +213,7 @@ impl Check {
     fn finish(&mut self, result: Result<(String, i32), String>) -> bool {
         // Focus goes back only if the check window had it.
         if self.visible {
-            crate::tool_form::back_to_active(&self.parent);
+            crate::windows::back_to_active(&self.parent);
         }
         if let Some(done) = self.done.take() {
             done(result);

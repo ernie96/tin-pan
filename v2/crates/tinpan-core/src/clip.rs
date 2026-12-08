@@ -147,7 +147,7 @@ impl SunoClip {
     }
 
     pub fn web_link(&self) -> String {
-        format!("https://suno.com/song/{}", self.id)
+        format!("{}/song/{}", crate::api::SITE, self.id)
     }
 
     /// What a screen reader says for this song in a list: title, length, then anything unusual.
@@ -293,27 +293,6 @@ impl SunoClip {
             lines.push(lyrics.to_string());
         }
         lines.join("\n")
-    }
-
-}
-
-/// Lyrics from timed words, as Tin Pan 1 joins them: a space after each word unless it already ends in
-/// one or a line break.
-pub fn join_words(words: &[crate::lyrics::AlignedWord]) -> String {
-    let mut text = String::new();
-    for word in words.iter().map(|w| &w.word) {
-        text.push_str(word);
-        if word.chars().last().is_some_and(|c| !c.is_whitespace()) {
-            text.push(' ');
-        }
-    }
-    text.trim().to_string()
-}
-
-impl SunoClip {
-    /// The song's stored lyrics (custom mode), if it has any.
-    pub fn lyrics(&self) -> Option<&str> {
-        self.metadata.as_ref().and_then(|m| m.prompt.as_deref()).map(str::trim).filter(|l| !l.is_empty())
     }
 }
 

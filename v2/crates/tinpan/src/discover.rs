@@ -88,7 +88,7 @@ impl App {
                     all.push(song.clone());
                 }
             }
-            let mut view = View::new(ViewKey::Shelf(shelf.title.clone()), tf("{0}, {1} songs", &[&shelf.title, &shelf.songs.len()]));
+            let mut view = View::new(ViewKey::Shelf(shelf.title.clone()), format!("{}, {}", shelf.title, plural(shelf.songs.len() as i64, "{0} song", "{0} songs")));
             view.songs = shelf.songs;
             view.loaded = true;
             section.views.insert(at + i, view);
@@ -167,8 +167,7 @@ impl App {
 
     /// Discover menu, Find a creator: by handle or link.
     pub(crate) fn find_creator(&mut self) {
-        if !self.signed_in {
-            speech::say(&t("Not signed in."));
+        if !self.signed_in_or_say() {
             return;
         }
         let mut fields = [form::Field { label: "_Handle: the name after suno.com/@, or the whole link", value: form::Value::Text { value: String::new(), multiline: false, max_len: 200 } }];
@@ -183,8 +182,7 @@ impl App {
 
     /// Discover menu, Search Suno: everyone's public songs, as Suno's own search finds them.
     pub(crate) fn search_suno(&mut self) {
-        if !self.signed_in {
-            speech::say(&t("Not signed in."));
+        if !self.signed_in_or_say() {
             return;
         }
         let mut fields = [form::Field { label: "_Search for", value: form::Value::Text { value: String::new(), multiline: false, max_len: 256 } }];
@@ -200,8 +198,7 @@ impl App {
 
     /// Discover menu, Open a Suno link: a song someone shared. A link on the clipboard is already filled in.
     pub(crate) fn open_link(&mut self) {
-        if !self.signed_in {
-            speech::say(&t("Not signed in."));
+        if !self.signed_in_or_say() {
             return;
         }
         let copied = Clipboard::get().get_text().filter(|text| read_song_link(text).is_some()).unwrap_or_default();

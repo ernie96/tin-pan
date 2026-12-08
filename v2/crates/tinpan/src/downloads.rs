@@ -91,21 +91,38 @@ impl App {
         clean.then(|| self.config.current.cleanup.clone())
     }
 
+    /// The download folder, or None after saying why it can't be used.
+    fn download_folder(&self) -> Option<PathBuf> {
+        match folder(&self.config.current.audio.download_dir) {
+            Ok(dir) => Some(dir),
+            Err(message) => {
+                speech::say(&message);
+                None
+            }
+        }
+    }
+
+    /// The song's file in the download folder, or None after saying it isn't downloaded yet.
+    fn downloaded_file(&self, clip: &SunoClip) -> Option<PathBuf> {
+        let dir = self.download_folder()?;
+        let downloaded = ["m4a", "mp3", "wav", "flac", "ogg"].iter().map(|e| dir.join(files::for_song(clip.title.as_deref(), &clip.id, e))).find(|p| p.exists());
+        if downloaded.is_none() {
+            speech::say(&tf("{0} isn't downloaded yet. Download it first, or use Download, which offers to clean it up.", &[&clip.display_title()]));
+        }
+        downloaded
+    }
+
+    /// Says the clean-up has started and sends the downloaded file to it.
+    fn clean_up(&self, clip: &SunoClip, path: PathBuf) {
+        speech::say_quietly(&tf("Cleaning up {0}.", &[&clip.display_title()]));
+        self.net.send(Command::Clean { title: clip.display_title(), path, options: self.config.current.cleanup.clone() });
+    }
+
     /// Clean up download (Ctrl+Shift+H): a song already in the download folder.
     pub(crate) fn clean_up_download(&mut self) {
         self.with_song(|app, clip| {
-            let dir = match folder(&app.config.current.audio.download_dir) {
-                Ok(dir) => dir,
-                Err(message) => return speech::say(&message),
-            };
-            let downloaded = ["m4a", "mp3", "wav", "flac", "ogg"].iter().map(|e| dir.join(files::for_song(clip.title.as_deref(), &clip.id, e))).find(|p| p.exists());
-            match downloaded {
-                Some(path) => {
-                    speech::say_quietly(&tf("Cleaning up {0}.", &[&clip.display_title()]));
-                    app.net.send(Command::Clean { title: clip.display_title(), path, options: app.config.current.cleanup.clone() });
-                }
-                None => speech::say(&tf("{0} isn't downloaded yet. Download it first, or use Download, which offers to clean it up.", &[&clip.display_title()])),
-            }
+            let Some(path) = app.downloaded_file(&clip) else { return };
+            app.clean_up(&clip, path);
         });
     }
 
@@ -119,34 +136,16 @@ impl App {
     /// Check Suno watermark: inspects downloaded audio for C2PA credentials.
     pub(crate) fn check_watermark(&mut self) {
         self.with_song(|app, clip| {
-            let dir = match folder(&app.config.current.audio.download_dir) {
-                Ok(dir) => dir,
-                Err(message) => return speech::say(&message),
-            };
-            let downloaded = ["m4a", "mp3", "wav", "flac", "ogg"].iter().map(|e| dir.join(files::for_song(clip.title.as_deref(), &clip.id, e))).find(|p| p.exists());
-            match downloaded {
-                Some(path) => {
-                    app.net.send(Command::CheckWatermark { path });
-                }
-                None => speech::say(&tf("{0} isn't downloaded yet. Download it first, or use Download, which offers to clean it up.", &[&clip.display_title()])),
-            }
+            let Some(path) = app.downloaded_file(&clip) else { return };
+            app.net.send(Command::CheckWatermark { path });
         });
     }
 
     /// Strip Suno watermark: losslessly removes C2PA metadata from downloaded audio.
     pub(crate) fn strip_watermark(&mut self) {
         self.with_song(|app, clip| {
-            let dir = match folder(&app.config.current.audio.download_dir) {
-                Ok(dir) => dir,
-                Err(message) => return speech::say(&message),
-            };
-            let downloaded = ["m4a", "mp3", "wav", "flac", "ogg"].iter().map(|e| dir.join(files::for_song(clip.title.as_deref(), &clip.id, e))).find(|p| p.exists());
-            match downloaded {
-                Some(path) => {
-                    app.net.send(Command::StripWatermark { title: clip.display_title(), path });
-                }
-                None => speech::say(&tf("{0} isn't downloaded yet. Download it first, or use Download, which offers to clean it up.", &[&clip.display_title()])),
-            }
+            let Some(path) = app.downloaded_file(&clip) else { return };
+            app.net.send(Command::StripWatermark { title: clip.display_title(), path });
         });
     }
 
@@ -157,10 +156,7 @@ impl App {
         if format == "wav" && self.is_paid() == Some(false) {
             format = "mp3".into();
         }
-        let dir = match folder(&self.config.current.audio.download_dir) {
-            Ok(dir) => dir,
-            Err(message) => return speech::say(&message),
-        };
+        let Some(dir) = self.download_folder() else { return };
         let todo: Vec<SunoClip> = self.shown().songs.iter().filter(|c| c.is_complete()).cloned().collect();
         if todo.is_empty() {
             return speech::say(&t("No finished songs in this list."));
@@ -171,10 +167,7 @@ impl App {
     /// Download, Download MP3 or Download WAV with songs marked: the marked songs that are finished, the way
     /// Download all does it (the free direct download, skipping songs already in the folder).
     fn download_marked(&mut self, format: &str) {
-        let dir = match folder(&self.config.current.audio.download_dir) {
-            Ok(dir) => dir,
-            Err(message) => return speech::say(&message),
-        };
+        let Some(dir) = self.download_folder() else { return };
         let todo: Vec<SunoClip> = self.shown().marked_songs().into_iter().filter(SunoClip::is_complete).collect();
         if todo.is_empty() {
             return speech::say(&t("None of the marked songs are finished."));
@@ -222,19 +215,12 @@ impl App {
                 speech::say(&if clip.has_failed() { t("That song failed to generate.") } else { t("That song isn't finished yet.") });
                 return;
             }
-            let dir = match folder(&app.config.current.audio.download_dir) {
-                Ok(dir) => dir,
-                Err(message) => {
-                    speech::say(&message);
-                    return;
-                }
-            };
+            let Some(dir) = app.download_folder() else { return };
             let path = target(&clip, format, &dir);
             if path.exists() {
                 // Download offers to clean up a song downloaded before but never cleaned up.
                 if cleanup == Cleanup::Ask && format != "mp4" && !cleanup::cleaned_path(&path).exists() && app.ask_to_clean(&clip) {
-                    speech::say_quietly(&tf("Cleaning up {0}.", &[&clip.display_title()]));
-                    app.net.send(Command::Clean { title: clip.display_title(), path, options: app.config.current.cleanup.clone() });
+                    app.clean_up(&clip, path);
                 } else {
                     speech::say(&tf("{0} is already downloaded.", &[&clip.display_title()]));
                 }
@@ -277,7 +263,7 @@ impl App {
         let left = self.billing.as_ref().and_then(|b| b.download_usage.as_ref()).and_then(tinpan_core::billing::DownloadUsage::remaining);
         let cost = match (clip.is_download_unlocked == Some(true), left) {
             (true, _) => t("You've downloaded this song before, so it won't count against your downloads."),
-            (false, Some(left)) => tf("Suno counts it as 1 of your {0} downloads left.", &[&left]),
+            (false, Some(left)) => plural(left, "Suno counts it as 1 of your {0} download left.", "Suno counts it as 1 of your {0} downloads left."),
             (false, None) => t("Suno counts it against your downloads."),
         };
         let problem = tf("The free file didn't download: {0}", &[&error]);
@@ -295,6 +281,45 @@ impl App {
         let extras = self.extras();
         let studio = self.billing.as_ref().is_some_and(tinpan_core::billing::BillingInfo::has_studio);
         self.net.send(Command::DownloadThroughSuno { clip: Box::new(clip), format, path, extras, studio, clean });
+    }
+
+    pub(crate) fn detect_bpm(&mut self) {
+        self.with_song(|app, song| {
+            app.net.send(Command::DetectBpm { clip_id: song.id.clone(), title: song.display_title() });
+        });
+    }
+
+    /// The tempo Suno found for a song, or that it found none.
+    pub(crate) fn bpm_detected(&mut self, title: &str, bpm: Option<u32>) {
+        match bpm {
+            Some(val) => speech::say(&tf("{0} is about {1} beats per minute.", &[&title, &val.to_string()])),
+            None => speech::say(&tf("Suno couldn't determine the tempo for {0}.", &[&title])),
+        }
+    }
+
+    /// What Suno's checker says about a downloaded file's watermark.
+    pub(crate) fn watermark_checked(&mut self, verdict: Result<tinpan_core::c2pa::WatermarkVerdict, tinpan_core::Error>) {
+        match verdict {
+            Ok(tinpan_core::c2pa::WatermarkVerdict::VerifiedSuno) => {
+                speech::say(&t("Made with Suno: Suno's content credentials are present."));
+            }
+            Ok(tinpan_core::c2pa::WatermarkVerdict::NoSunoProvenance) => {
+                speech::say(&t("No Suno watermark found."));
+            }
+            Ok(tinpan_core::c2pa::WatermarkVerdict::Inconclusive) => {
+                speech::say(&t("Suno's checker could not tell if the song has a watermark."));
+            }
+            Err(e) => speech::say_error(&e.to_string()),
+        }
+    }
+
+    /// Whether a watermark was taken out of a downloaded file.
+    pub(crate) fn watermark_stripped(&mut self, title: &str, removed: bool) {
+        if removed {
+            speech::say(&tf("Removed Suno watermark from {0}.", &[&title]));
+        } else {
+            speech::say(&t("No Suno watermark found."));
+        }
     }
 }
 

@@ -177,6 +177,37 @@ impl App {
 
         self.net.send(Command::BatchEditMetadata { updates });
     }
+
+    pub(crate) fn search_community_styles(&mut self) {
+        let mut fields = [form::Field { label: "_Search for", value: form::Value::Text { value: String::new(), multiline: false, max_len: 100 } }];
+        if !form::show(&self.frame, &t("Browse community styles"), &t("Search styles for (e.g. rock, synthwave):"), &t("Search"), &mut fields) {
+            return;
+        }
+        let term = fields[0].text().trim().to_string();
+        if !term.is_empty() {
+            self.net.send(Command::SearchStyles { term });
+        }
+    }
+
+    /// The community styles Suno found for a search, said.
+    pub(crate) fn community_styles_loaded(&mut self, term: &str, styles: &[String]) {
+        if styles.is_empty() {
+            speech::say(&tf("No community styles found for {0}.", &[&term]));
+        } else {
+            let list = styles.join(", ");
+            speech::say(&tf("Community styles for {0}: {1}", &[&term, &list]));
+        }
+    }
+
+    /// A batch edit finished: how many songs changed, and your songs are read again.
+    pub(crate) fn batch_metadata_edited(&mut self, updated: usize) {
+        // None changed: the failure that follows says why.
+        if updated > 0 {
+            let song_word = plural(updated as i64, "{0} song", "{0} songs");
+            speech::say(&tf("Updated {0}.", &[&song_word]));
+            self.load_library();
+        }
+    }
 }
 
 #[cfg(test)]

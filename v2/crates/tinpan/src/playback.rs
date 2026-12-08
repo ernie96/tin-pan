@@ -1,0 +1,340 @@
+//! Playing: starting a song, stepping to the next and previous, Suno's own player as a fallback, seeking and volume.
+
+use tinpan_core::Error;
+use tinpan_core::clip::{SunoClip, format_time};
+use tinpan_core::i18n::{t, tf};
+
+use crate::net::Command;
+use crate::views::ViewKey;
+use crate::{App, discover, signin, speech, web_player};
+
+/// Songs kept in memory after playing or fetching ahead, so going back and forth starts at once.
+const KEPT_SONGS: usize = 4;
+/// Resume picks a song up where it was only when that's later than this; otherwise it starts as usual.
+const RESUME_AFTER_SECONDS: f64 = 5.0;
+
+impl App {
+    pub(crate) fn play_selected(&mut self) {
+        if let Some(clip) = self.selected() {
+            if self.shown().key == ViewKey::Queue {
+                // From Up next: the song leaves the queue, and the playing list carries on after it.
+                if self.playing.is_some() && self.resume.is_none() {
+                    self.resume = self.step_from();
+                }
+                self.unqueue(&clip.id);
+            } else {
+                // The view on screen becomes the one F9 and a song's end carry on through.
+                self.playing_from = self.shown().key.clone();
+                self.resume = None;
+            }
+            self.play(clip);
+        }
+    }
+
+    pub(crate) fn play(&mut self, clip: SunoClip) {
+        if clip.id.starts_with(discover::NO_SONG) {
+            speech::say(&tf("{0} has no song to play.", &[&clip.display_title()]));
+            return;
+        }
+        if !clip.can_play() {
+            speech::say(&if clip.has_failed() { t("That song failed to generate.") } else { t("That song isn't finished yet.") });
+            return;
+        }
+        self.player.stop();
+        self.playing = None;
+        self.web_song = None;
+        self.wanted = Some(clip.id.clone());
+        // Settings can have every song play through Suno's own player.
+        if !self.config.current.audio.play_directly {
+            self.play_on_web(clip);
+            return;
+        }
+        if let Some(at) = self.kept.iter().position(|(id, _)| *id == clip.id) {
+            let (_, data) = self.kept.remove(at).unwrap_or_default();
+            self.start_song(clip, data);
+        } else if self.fetching_ahead.contains(&clip.id) {
+            log::info!("{} is on its way already", clip.id);
+        } else {
+            log::info!("Fetching {} to play", clip.id);
+            self.net.send(Command::FetchSong { clip: Box::new(clip), ahead: false });
+        }
+    }
+
+    pub(crate) fn song_arrived(&mut self, clip: SunoClip, data: Vec<u8>, ahead: bool) {
+        if ahead {
+            self.fetching_ahead.remove(&clip.id);
+        }
+        // Only the song asked for last starts; one fetched ahead, or that took longer, is kept for later.
+        if self.wanted.as_deref() == Some(clip.id.as_str()) {
+            self.start_song(clip, data);
+        } else {
+            self.keep(clip.id, data);
+        }
+    }
+
+    pub(crate) fn keep(&mut self, id: String, data: Vec<u8>) {
+        self.kept.retain(|(k, _)| *k != id);
+        self.kept.push_front((id, data));
+        self.kept.truncate(KEPT_SONGS);
+    }
+
+    pub(crate) fn start_song(&mut self, clip: SunoClip, data: Vec<u8>) {
+        self.wanted = None;
+        log::info!("Starting {} ({} KB)", clip.id, data.len() / 1024);
+        // A copy stays, so going back to it starts at once.
+        self.keep(clip.id.clone(), data.clone());
+        match self.player.play(data) {
+            Ok(()) => {
+                self.song_started(clip);
+                self.fetch_next_ahead();
+            }
+            Err(e) => {
+                log::warn!("Playing {} in Tin Pan didn't work ({e}); using Suno's player", clip.id);
+                self.play_on_web(clip);
+            }
+        }
+    }
+
+    /// The song has started, here or on Suno's own player: it's said and shown as the one playing. Resume
+    /// (Ctrl+Shift+F8) starts where the song was.
+    pub(crate) fn song_started(&mut self, clip: SunoClip) {
+        match self.resume_at.take().filter(|(id, _)| *id == clip.id) {
+            Some((_, seconds)) if seconds > RESUME_AFTER_SECONDS => {
+                self.player.seek_by(seconds);
+                speech::say(&tf("Resuming {0} at {1}.", &[&clip.display_title(), &format_time(seconds)]));
+            }
+            _ => speech::say(&tf("Playing: {0}.", &[&clip.display_title()])),
+        }
+        self.playing = Some(clip);
+        self.show_playing_cue();
+        self.load_live_lyrics(false);
+    }
+
+    /// Fetches the next playable song in the playing view while this one plays, so it starts at once.
+    pub(crate) fn fetch_next_ahead(&mut self) {
+        let Some(next) = self.next_song() else { return };
+        if self.kept.iter().any(|(id, _)| *id == next.id) || !self.fetching_ahead.insert(next.id.clone()) {
+            return;
+        }
+        self.net.send(Command::FetchSong { clip: Box::new(next), ahead: true });
+    }
+
+    pub(crate) fn play_pause(&mut self) {
+        if self.player.is_loaded() {
+            speech::say(&if self.player.toggle_pause() { t("Playing.") } else { t("Paused.") });
+        } else {
+            self.play_selected();
+        }
+    }
+
+    pub(crate) fn stop(&mut self) {
+        // A song still on its way, here or in Suno's player, is called off too, so it can't start later.
+        let pending = self.wanted.take().is_some() | self.web_song.take().is_some();
+        if self.playing.take().is_some() || pending {
+            self.player.stop();
+            self.show_playing_cue();
+            speech::say(&t("Stopped."));
+        }
+    }
+
+    /// Where F7 and F9 start from: the playing song in its view, or the selected song in the view on screen.
+    pub(crate) fn step_from(&self) -> Option<(ViewKey, String)> {
+        match &self.playing {
+            Some(_) if self.resume.is_some() => self.resume.clone(),
+            Some(p) => Some((self.playing_from.clone(), p.id.clone())),
+            None => Some((self.shown().key.clone(), self.list().selected()?)),
+        }
+    }
+
+    /// The next (or previous) playable song in the view the playing song came from. When your songs' next
+    /// one isn't loaded yet, up to 3 more pages are loaded first, as in Tin Pan 1; `ended` says it's because
+    /// a song played to its end, which says "End of library." quietly when there's no more.
+    pub(crate) fn step_on(&mut self, direction: i32, ended: bool) {
+        // Up next comes first; once it's empty the list carries on from where it was.
+        if direction > 0
+            && let Some(clip) = self.take_queued()
+        {
+            if self.resume.is_none() {
+                self.resume = self.step_from();
+            }
+            self.play(clip);
+            return;
+        }
+        let Some((key, from)) = self.step_from() else { return };
+        if direction > 0 && key == ViewKey::Library && self.next_song().is_none() && self.has_more && self.pages_for_next < 3 {
+            self.pages_for_next += 1;
+            self.waiting_for_next = Some(ended);
+            if !self.loading_more {
+                self.load_next_page();
+            }
+            return;
+        }
+        self.pages_for_next = 0;
+        if direction > 0 && ended && self.next_song().is_none() {
+            if self.config.current.audio.autoplay
+                && let Some(seed) = &self.playing
+            {
+                self.autoplay_pending = true;
+                self.net.send(Command::Autoplay { seed_id: seed.id.clone() });
+                return;
+            }
+            self.list_ended();
+            return;
+        }
+        let songs = self.find_view(&key).map(|v| v.songs.clone()).unwrap_or_default();
+        let Some(index) = songs.iter().position(|s| s.id == from) else {
+            // The list was reloaded or closed without the song that ended: nothing to go on to.
+            if ended {
+                self.playing = None;
+                self.resume = None;
+                self.show_playing_cue();
+            }
+            return;
+        };
+        let next = if direction > 0 { songs[index + 1..].iter().find(|s| s.can_play()) } else { songs[..index].iter().rev().find(|s| s.can_play()) };
+        match next.cloned() {
+            Some(clip) => {
+                // The view keeps up when it's on screen.
+                if self.shown().key == key {
+                    self.list().select(Some(&clip.id));
+                }
+                self.playing_from = key;
+                self.resume = None;
+                self.play(clip);
+            }
+            None => speech::say(&match (direction > 0, &key) {
+                (true, ViewKey::Playlist(_)) => t("End of playlist."),
+                (true, _) => t("End of list."),
+                (false, _) => t("First song."),
+            }),
+        }
+    }
+
+    /// The playing list has no more songs: playing stops, and says so quietly.
+    pub(crate) fn list_ended(&mut self) {
+        let key = self.step_from().map(|(key, _)| key);
+        self.playing = None;
+        self.resume = None;
+        self.show_playing_cue();
+        speech::say_quietly(&match key {
+            Some(ViewKey::Library) => t("End of library."),
+            Some(ViewKey::Playlist(_)) => t("End of playlist."),
+            _ => t("End of list."),
+        });
+    }
+
+    /// The song couldn't be fetched to play here: Suno's own player tries, unless the sign-in is the problem.
+    pub(crate) fn song_failed(&mut self, clip: SunoClip, error: Error) {
+        if self.wanted.as_deref() != Some(clip.id.as_str()) {
+            return;
+        }
+        if matches!(error, Error::SignInRequired(_)) {
+            self.wanted = None;
+            self.sign_in_ended();
+            return;
+        }
+        log::warn!("Fetching {} to play didn't work ({error}); using Suno's player", clip.id);
+        self.play_on_web(clip);
+    }
+
+    /// Plays the song through Suno's own player, off screen; it's said once it starts.
+    pub(crate) fn play_on_web(&mut self, clip: SunoClip) {
+        if !signin::web_pages_work(&t("Playing needs the Microsoft Edge WebView2 Runtime. Install it from Microsoft, then try again.")) {
+            self.wanted = None;
+            return;
+        }
+        self.wanted = Some(clip.id.clone());
+        self.player.play_web(&self.frame, &clip.id);
+        self.web_song = Some(clip);
+    }
+
+    /// What Suno's player did: started (said, as a song here is), or couldn't (said why).
+    pub(crate) fn poll_web_player(&mut self) {
+        let Some(event) = self.player.poll_web() else { return };
+        match event {
+            web_player::Event::Started => {
+                let Some(clip) = self.web_song.take() else { return };
+                if self.wanted.as_deref() != Some(clip.id.as_str()) {
+                    return;
+                }
+                self.wanted = None;
+                self.song_started(clip);
+            }
+            // The song's end is noticed below, as for songs played here.
+            web_player::Event::Ended => {}
+            web_player::Event::OutputFailed { not_found } => {
+                let name = if self.on_second_output { self.second_output().unwrap_or_default() } else { self.main_output() };
+                speech::say_error(&if not_found {
+                    if cfg!(windows) { tf("{0} isn't connected, so the song plays on the Windows default output.", &[&name]) } else { tf("{0} isn't connected, so the song plays on the default output.", &[&name]) }
+                } else {
+                    if cfg!(windows) { tf("Couldn't switch to {0}, so the song plays on the Windows default output.", &[&name]) } else { tf("Couldn't switch to {0}, so the song plays on the default output.", &[&name]) }
+                });
+            }
+            web_player::Event::Failed { no_button } => {
+                self.wanted = None;
+                self.web_song = None;
+                speech::say_error(&if no_button {
+                    t("Suno's player didn't offer this song. It may be private to another account, or still being made.")
+                } else {
+                    t("Suno's player didn't start this song. Try again.")
+                });
+            }
+        }
+    }
+
+    pub(crate) fn check_song_ended(&mut self) {
+        self.poll_web_player();
+        if self.playing.is_some() && self.wanted.is_none() && !self.player.is_loaded() && self.waiting_for_next.is_none() && !self.autoplay_pending {
+            self.step_on(1, true);
+        }
+    }
+
+    /// The next playable song after the playing one (or the selected one), if it's loaded.
+    pub(crate) fn next_song(&self) -> Option<SunoClip> {
+        if let Some(queued) = self.up_next().iter().find(|s| s.can_play()) {
+            return Some(queued.clone());
+        }
+        let (key, from) = self.step_from()?;
+        let songs = if key == self.playing_from && self.playing.is_some() { self.queue() } else { self.find_view(&key)?.songs.as_slice() };
+        let index = songs.iter().position(|s| s.id == from)?;
+        songs[index + 1..].iter().find(|s| s.can_play()).cloned()
+    }
+
+    /// Moves through the song; false when nothing is playing.
+    pub(crate) fn seek(&mut self, seconds: f64) -> bool {
+        if self.playing.is_none() {
+            return false;
+        }
+        let at = self.player.seek_by(seconds);
+        speech::say(&format_time(at.as_secs_f64()));
+        true
+    }
+
+    pub(crate) fn seek_percent(&mut self, part: f64) {
+        if let Some(total) = self.player.total() {
+            self.seek(total.as_secs_f64() * part);
+        }
+    }
+
+    pub(crate) fn change_volume(&mut self, delta: f32) {
+        self.player.set_volume(self.player.volume() + delta);
+        self.config.current.audio.default_volume = self.player.volume();
+        self.volume.set_value((self.player.volume() * 100.0).round() as i32);
+        self.save_settings();
+        speech::say(&tf("Volume {0:0}.", &[&(self.player.volume() * 100.0).round()]));
+    }
+
+    pub(crate) fn now_playing(&self) {
+        let Some(clip) = &self.playing else {
+            speech::say_error(&t("Nothing playing."));
+            return;
+        };
+        let at = format_time(self.player.position().as_secs_f64());
+        let place = match self.player.total() {
+            Some(total) => tf("{0} of {1}", &[&at, &format_time(total.as_secs_f64())]),
+            None => at,
+        };
+        let line = if self.player.is_paused() { "Paused: {0}, {1}." } else { "Playing: {0}, {1}." };
+        speech::say_error(&tf(line, &[&clip.display_title(), &place]));
+    }
+}

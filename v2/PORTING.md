@@ -14,7 +14,7 @@ Built from Tin Pan 1's code itself (every `[RelayCommand]`, every Suno call in `
   - check.py also reads Tin Pan 2's code, command table, forms and filters, keeps 2.0's texts, and checks 2.0's menus for access-key clashes.
   - Logs, Suno API values and license texts stay in English.
 - **Behaviour.** Keep working behaviour (downloads, sign-in, playback) unless asked to change it, and add no prompts or gates nobody asked for.
-- **Suno's API.** Go by Tin Pan 1's code first (it works), then the reference projects listed in `TinPan/README.md`.
+- **Suno's API.** Go by Tin Pan 1's code first (it works), then the reference projects listed in the root `AGENTS.md` (its Suno API bullet).
 - **Lists.** Only the list that started a song moves on when it ends. F7, F9 and the media keys follow the list that's playing.
 - **Releases.** Commit, tag, push or release only when asked.
 - **Credits.** Never name other projects in READMEs or the changelog; credits go in the notices file.
@@ -76,7 +76,7 @@ Built from Tin Pan 1's code itself (every `[RelayCommand]`, every Suno call in `
 - [x] Next song fetched ahead; the last four kept.
 - [x] Volume kept between songs and runs.
 - [x] Media keys: Play/Pause, Stop, Previous, Next, while Tin Pan is in front (as 1.x).
-- [x] Suno's hidden player as the fallback when a song won't play in the app (the file can't be fetched or decoded), and for every song with Settings, "Play songs in Tin Pan itself" off (web_player.rs): the song's page on suno.com off screen, its Play button pressed, its audio element driven; pause, seeking, volume, resume, live lyrics and the song's end work as for songs played here. It plays on the chosen output (the page is let see the outputs' names, never record), says once when it can't, and forgets its Suno sign-in at Sign out.
+- [x] Suno's hidden player as the fallback when a song won't play in the app (the file can't be fetched or decoded), and for every song with Settings, "Play songs in Tin Pan itself" off (web_player.rs): the song's page on suno.com off screen, its Play button pressed, its audio element driven; pause, seeking, volume, resume, live lyrics and the song's end work as for songs played here. Since 2.6.0 the page gets no microphone permission, so it can't see the outputs' names: it plays on the default output and Tin Pan says so when another one is chosen. It forgets its Suno sign-in at Sign out.
 - [x] Audio output and second output (Playback menu and Settings), Ctrl+Shift+F12 even mid-song, with Tin Pan 1's saved names; says when one can't be used and plays on the default (1.8.0).
 - [x] Resume where you left off, Ctrl+Shift+F8, also after closing Tin Pan (saved every 5 seconds, from the start when it was near the end).
 - [x] The playback keys also work in the Create window and the forms that stay open.
@@ -113,8 +113,8 @@ Built from Tin Pan 1's code itself (every `[RelayCommand]`, every Suno call in `
 
 - [x] Description or custom lyrics, style, styles to exclude, voice, weirdness, style influence, persona (yours, or a typed ID, with its task and source song), model (your plan's, last one remembered), Max mode, title, instrumental. Stays open; Escape or Close hides it and keeps the fields; F5 reloads models and personas.
 - [x] Write lyrics from a topic, Use these lyrics, Change my lyrics (cowrite), Style boost, Style ideas, Lyrics drafts (Enter: use, save into, rename, delete; save the Lyrics box as a new draft).
-- [x] Weirdness and Style influence are sliders (0 to 100), each with "Let Suno choose" after it, ticked until the slider moves. Cover's audio influence will be one too.
-- [x] Captcha (Turnstile or hCaptcha) in a web view off screen (captcha.rs), with the "Suno check" window coming on screen when a box must be ticked. Not tried against Suno yet.
+- [x] Weirdness and Style influence are sliders (0 to 100), each with "Let Suno choose" after it, ticked until the slider moves. Cover's audio influence is one too (making.rs).
+- [x] Captcha (Turnstile or hCaptcha) in a web view off screen (captcha.rs), with the "Suno check" window coming on screen when a box must be ticked. 2.6.0 fixed failures seen with Suno's real check on some computers ("turnstile is not defined").
 - [x] Lengths checked against the model's limits before sending.
 - [x] F6 between the main window, the Create window and the forms that stay open (View menu, Next window).
 
@@ -147,7 +147,7 @@ Now views in the Library tab (each playlist is one of its lists), not a page of 
 - [x] Language (takes effect at the next start).
 - [x] Speech: how much Tin Pan says (Everything; what I ask for and errors; only errors). Errors are always said.
 - [x] Speech: the playing-song cue; Live lyrics.
-- [x] Audio output: output, quick switch output. (Play songs in Tin Pan itself has no place here: 2.0 always does.)
+- [x] Audio output: output, quick switch output, and the "Play songs in Tin Pan itself" check box (with it off, every song goes through Suno's player, as under Playing).
 - [x] Updates: check at startup.
 - [x] Downloads: folder (Browse), format, extra files.
 - [x] Clean-up: all of sunscreen's steps, with sliders for its values (the widening amount in tenths), the reference song, and Use the recommended clean-up steps.
@@ -162,7 +162,7 @@ Now views in the Library tab (each playlist is one of its lists), not a page of 
 - [x] Check for updates, and a quiet check 10 seconds after startup; updates itself with signed downloads (1.2.0), Tin Pan 1's way (update.rs, updates.rs), so 1.x installs 2.x: TinPan.exe with the same Ed25519 .sig, the same helper, Tin Pan 1's texts. From ship-shape: the relaunched app comes to the front, and a watchdog ends Tin Pan if closing stalls. Checked: a file signed by build/Signer verifies in 2.0 (ignored test, run with --ignored).
   - .github/workflows/release-v2.yml publishes v2.* tags as TinPan.exe; release.yml now takes only v1.* tags. Versions with a "-" are pre-releases, which neither version offers.
 - [~] Updates on Linux, when Tin Pan runs as an AppImage (TinPan.AppImage with its .sig, waiting in the user's cache folder, swapped in by ship-shape's kind of shell helper, then started again). Releases include TinPan.AppImage and its .sig since 2.0.2, but no update has been seen to install on Linux yet. macOS opens the release page; waiting for the main window before the startup check isn't done. (Two Tin Pans can't run at once now, so there's no other one to wait for.)
-- [x] Licenses and notices (NOTICE.md, v2/THIRD_PARTY_NOTICES.md, sunscreen's license, the GPL); About Tin Pan (version, attribution and dedication, account, plan, where settings and the log are). About also says what speech goes through (the screen reader prism found, or Windows speech).
+- [x] Licenses and notices (NOTICE.md, v2/THIRD_PARTY_NOTICES.md, sunscreen's license, the GPL); About Tin Pan (version, attribution and dedication, account, plan, where settings and the log are). About also says what speech goes through (the screen reader prismer found, or Windows speech).
 
 ## Speech (1.x ScreenReaderService)
 
@@ -205,21 +205,54 @@ Then (2026-11-02) the whole of Tin Pan 1 was read again, file by file, for behav
 Left different on purpose: forms don't wait while five starts are pending (1.x's MaxAtOnce); a sixth gets Suno's own refusal.
 Not checked by hand: all of the above; none of it has been tried with NVDA yet.
 
-## Suno calls (ISunoApiService) still to port
-
-Notifications (v3 then v2), personas, generating, the captcha check, remaster, concat, stems, speed, reverse, crop, fade, writing and cowriting lyrics, style boost and ideas, lyrics drafts, aligned lyrics v3, credits, existing stems, show remixes, pictures, video, albums, custom models, mashup, uploads.
-
 ## SunoToolkit lightweight features
 
-- BPM / Tempo Detection: GET /api/gen/{clip_id}/downbeats/ in Suno Studio API, calculating beats-per-minute from downbeat timestamps and median intervals.
-- C2PA Watermark Detection & Lossless Stripper: POST /api/c2pa/detect check, and local lossless removal of ID3 GEOB JUMBF frames, MP4/M4A c2pa boxes, and WAV c2pa/jumb chunks without audio re-encoding.
-- Community Style Search: POST /api/unified/search/omnisearch hybrid query aggregating tag occurrences and returning top matching style suggestions.
-- Library Catalog Export: RFC 4180 compliant CSV export with Excel UTF-8 BOM, and formatted JSON export of library or playlist songs.
-- Multi-Take Batch Generation: Create window option for 1..5 takes (2..10 songs) with optional parameter stepping across takes (varying weirdness or style influence).
-- Bulk Metadata Editing: Song menu action to edit marked songs in batch (prefix titles, append style tags, set visibility) via POST /api/gen/{id}/set_metadata/.
+All in since 2.4.0.
+
+- [x] BPM / Tempo Detection: GET /api/gen/{clip_id}/downbeats/ in Suno Studio API, calculating beats-per-minute from downbeat timestamps and median intervals (`downbeats_bpm` in tinpan-core).
+- [x] C2PA Watermark Detection & Lossless Stripper: POST /api/c2pa/detect check, and local lossless removal of ID3 GEOB JUMBF frames, MP4/M4A c2pa boxes, and WAV c2pa/jumb chunks without audio re-encoding (c2pa.rs, downloads.rs).
+- [x] Community Style Search: POST /api/unified/search/omnisearch hybrid query aggregating tag occurrences and returning top matching style suggestions (`search_community_styles` in tinpan-core).
+- [x] Library Catalog Export: RFC 4180 compliant CSV export with Excel UTF-8 BOM, and formatted JSON export of library or playlist songs (export.rs, views.rs).
+- [x] Multi-Take Batch Generation: Create window option for 1, 2, 3 or 5 takes (two songs each) with optional parameter stepping across takes (varying weirdness or style influence; create_window.rs).
+- [x] Bulk Metadata Editing: Song menu action to edit marked songs in batch (prefix titles, append style tags, set visibility; marks.rs). Since 2.5.0 visibility goes the same way as Make public.
 
 ## Lyrics obfuscation (suno-lyrics-obfuscator)
 
-- Unicode transformations in Create, Cover, Extend, and Inspire windows/forms to preserve lyric structure and prevent automated moderation or copyright filter blocks.
-- Choice options: None (original lyrics, default), Zero-width characters (U+200B, U+200C, U+200D), Word joiner (U+2060), Soft hyphens (U+00AD), Combined (zero-width and soft hyphens), and Cyrillic homoglyphs.
-- Automatically preserves structural tags (e.g. `[Verse 1]`, `[Chorus]`, `(Hook)`) while transforming words within lyric lines.
+- [x] Unicode transformations (obfuscate.rs) in the Create window (create_window.rs) and the Cover, Extend (making.rs) and Use as inspiration (editing.rs) forms, for lyrics Suno's filter turns down. Remaster has no lyrics box and no such choice.
+- [x] Choice options: None (original lyrics, default), Zero-width characters (U+200B, U+200C, U+200D), Word joiner (U+2060), Soft hyphens (U+00AD), Combined (zero-width and soft hyphens), and Cyrillic homoglyphs.
+- [x] Structural tags (e.g. `[Verse 1]`, `[Chorus]`, `(Hook)`) are left as they are; only the words in lyric lines change.
+
+## Added since 2.0
+
+From `CHANGELOG.md`, 2.0.2 to 2.9.0. New features only; fixes are in the changelog.
+
+- [x] 2.0.2: test builds for macOS (TinPan.dmg) and Linux (TinPan.AppImage), with reports saying which system they came from (help.rs `system_description`). Neither has been tried with a screen reader.
+- [x] 2.0.3: Open a Suno link (Ctrl+G, Discover menu): a pasted or copied suno.com link opens as a list in the Discover tab (link.rs, discover.rs).
+- [x] 2.1.0: Help, Contact the author, and Help, Donate, also on the update offer (contact.rs, updates.rs).
+- [x] 2.1.0: the update offer's text can be read line by line (updates.rs).
+- [x] 2.1.0: Search Suno (Ctrl+Shift+E, Discover menu; discover.rs).
+- [x] 2.1.0: Up next: Add to queue (Ctrl+Shift+A) and Play next, as a list in the Discover tab (queue.rs).
+- [x] 2.1.0: Settings, "When a list ends, keep playing songs Suno picks" (settings_page.rs, queue.rs).
+- [x] 2.1.0: Account, Listen for credits (listen.rs in both crates).
+- [x] 2.1.0: Library, Make a voice from your singing (voice.rs in both crates).
+- [x] 2.1.1: Settings fields have no Alt letters (settings_page.rs).
+- [x] 2.1.1: custom models shared with you in the Create window's model list (core create.rs).
+- [x] 2.1.1: says how long to wait when Suno's sign-in service is busy, and asks to sign in again when Suno no longer accepts the sign-in (clerk.rs).
+- [x] 2.2.0: marking several songs (Ctrl+Space, Shift+Up and Shift+Down, Ctrl+A) and acting on all of them (marks.rs).
+- [x] 2.3.0: update check every 6 hours while open, asked only when nothing else is going on (periodic.rs, updates.rs).
+- [x] 2.3.0: "Message about Tin Pan" from the author, shown once (core update.rs, updates.rs).
+- [x] 2.3.0: Library menu, Make speech and Make sounds (extras.rs, core create.rs).
+- [x] 2.3.0: Discover menu, Listen history, Your hooks and Hooks you liked (extras.rs).
+- [x] 2.3.0: Library menu, Playlists in the trash (extras.rs).
+- [x] 2.3.0: Account menu, Listen for credits stats (extras.rs, core listen.rs).
+- [x] 2.4.0: Takes and Vary across takes; lyrics obfuscation; Browse community styles; Export catalog to CSV or JSON; Song tempo (BPM); Batch edit marked songs; Check and Strip Suno watermark. See the two sections above.
+- [x] 2.4.0: Premier upload in Upload a song (uploads.rs, upload.rs). See Uploading.
+- [x] 2.5.0: Voice choice (any, male, female) in the Cover, Extend (making.rs) and Use as inspiration (editing.rs) forms.
+- [x] 2.5.0: with your own lyrics, the Create window's Voice goes to Suno as its own setting, not as words in the style (core create.rs).
+- [x] 2.6.0: Workspace choice in the Create window and the Cover, Extend, Remaster, Use as inspiration, Make speech and Make sounds forms (making.rs `workspace_lines`, create_window.rs, editing.rs, extras.rs).
+- [x] 2.6.0: Suno's player no longer gets microphone permission, so a song played that way goes to the default output, and Tin Pan says so (web_player.rs).
+- [x] 2.7.0: live lyrics can read the lines Suno doesn't time, Shift+F4 and Settings (lyrics.rs `with_untimed_lines`, live.rs).
+- [x] 2.7.1: clean-up uses sunscreen 0.8.0 (cleanup.rs).
+- [x] 2.8.0: Song information and Details say the weirdness, style influence, audio influence, excluded styles and key (clip.rs).
+- [x] 2.9.0: the Mac build is one app for Intel and Apple silicon (`.github/workflows/build-macos.yml`, xtask). Not run on an Intel Mac.
+- [x] 2.9.0: background speech only through a running screen reader, never the system voice; one started later is found within a minute; Linda is recognised next to Orca on Linux (speech.rs). The Linux part hasn't been run on a real desktop.

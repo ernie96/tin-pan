@@ -8,13 +8,8 @@ use std::rc::Rc;
 use tinpan_core::i18n::{t, tf};
 use wxdragon::prelude::*;
 
-// Number, Check, Heading and Path were the old Settings window's; Settings is a tab now. They stay for the
-// number and time forms still to port (Change speed, Crop, Fade), which Tin Pan 1 checks the same way.
-#[allow(dead_code)]
 pub enum Value {
     Text { value: String, multiline: bool, max_len: usize },
-    /// A number, or a time in seconds that may be typed as minutes:seconds. Empty is None when allowed.
-    Number { value: Option<f64>, min: f64, max: f64, allow_empty: bool, is_time: bool },
     Choice { items: Vec<String>, selected: usize },
     Check { value: bool },
     /// A section's title (the label), with no control.
@@ -30,7 +25,6 @@ pub struct Field {
     pub value: Value,
 }
 
-#[allow(dead_code)]
 impl Field {
     pub fn choice(label: &'static str, items: Vec<String>, selected: usize) -> Self {
         Self { label, value: Value::Choice { items, selected } }
@@ -51,10 +45,6 @@ impl Field {
         Self { label, value: Value::Heading }
     }
 
-    pub fn number(label: &'static str, value: f64, min: f64, max: f64) -> Self {
-        Self { label, value: Value::Number { value: Some(value), min, max, allow_empty: false, is_time: false } }
-    }
-
     /// The text of a text or path field.
     pub fn text(&self) -> String {
         match &self.value {
@@ -65,13 +55,6 @@ impl Field {
 
     pub fn checked(&self) -> bool {
         matches!(self.value, Value::Check { value: true })
-    }
-
-    pub fn number_value(&self) -> Option<f64> {
-        match self.value {
-            Value::Number { value, .. } => value,
-            _ => None,
-        }
     }
 
     fn spoken_label(&self) -> String {
@@ -167,12 +150,6 @@ pub fn show(parent: &impl WxWidget, title: &str, intro: &str, ok_text: &str, fie
                         sizer.add(&text, 0, SizerFlag::Expand | SizerFlag::Left | SizerFlag::Right | SizerFlag::Top, 12);
                         Control::Text(text)
                     }
-                    Value::Number { value, is_time, .. } => {
-                        let shown = value.map(|v| if *is_time { minutes_seconds(v) } else { trim_number(v) }).unwrap_or_default();
-                        let text = TextCtrl::builder(&panel).with_value(&shown).with_size(Size::new(160, -1)).build();
-                        sizer.add(&text, 0, SizerFlag::Left | SizerFlag::Right | SizerFlag::Top, 12);
-                        Control::Text(text)
-                    }
                     Value::Check { .. } | Value::Heading | Value::Path { .. } => unreachable!(),
                 }
             }
@@ -239,7 +216,6 @@ pub fn show(parent: &impl WxWidget, title: &str, intro: &str, ok_text: &str, fie
         for (field, control) in fields.iter_mut().zip(controls.iter()) {
             match (&mut field.value, control) {
                 (Value::Text { value, .. } | Value::Path { value, .. }, Control::Text(c)) => *value = c.get_value().trim().to_string(),
-                (Value::Number { value, is_time, .. }, Control::Text(c)) => *value = parse_number(c.get_value().trim(), *is_time),
                 (Value::Choice { selected, .. }, Control::Choice(c)) => *selected = c.get_selection().unwrap_or(0) as usize,
                 (Value::Check { value }, Control::Check(c)) => *value = c.get_value(),
                 _ => {}
@@ -250,18 +226,16 @@ pub fn show(parent: &impl WxWidget, title: &str, intro: &str, ok_text: &str, fie
     accepted
 }
 
-/// What a text or number box must hold, from its field.
+/// What a text box must hold, from its field.
 enum Check {
     None,
     Length(usize),
-    Number { min: f64, max: f64, allow_empty: bool, is_time: bool },
 }
 
 impl Check {
     fn of(value: &Value) -> Self {
         match value {
             Value::Text { max_len, .. } if *max_len > 0 => Check::Length(*max_len),
-            Value::Number { min, max, allow_empty, is_time, .. } => Check::Number { min: *min, max: *max, allow_empty: *allow_empty, is_time: *is_time },
             _ => Check::None,
         }
     }
@@ -274,22 +248,6 @@ impl Check {
             Check::Length(max) => {
                 let length = text.chars().count();
                 (length > max).then(|| tf("{0} is {1} characters. The limit is {2}.", &[&label, &length, &max]))
-            }
-            Check::Number { min, max, allow_empty, is_time } => {
-                if text.is_empty() {
-                    return (!allow_empty).then(|| tf("{0} is needed.", &[&label]));
-                }
-                let Some(value) = parse_number(text, is_time) else {
-                    return Some(if is_time { tf("{0}: type seconds, or minutes and seconds like 2:30.", &[&label]) } else { tf("{0} must be a number.", &[&label]) });
-                };
-                if value < min || value > max {
-                    return Some(if is_time {
-                        tf("{0} must be between {1} and {2}.", &[&label, &minutes_seconds(min), &minutes_seconds(max)])
-                    } else {
-                        tf("{0} must be from {1} to {2}.", &[&label, &trim_number(min), &trim_number(max)])
-                    });
-                }
-                None
             }
         }
     }
@@ -308,13 +266,8 @@ pub fn parse_number(text: &str, is_time: bool) -> Option<f64> {
     text.replace(',', ".").parse().ok().filter(|v: &f64| v.is_finite())
 }
 
-/// Total minutes, so an hour reads 60:00 rather than 0:00.
-fn minutes_seconds(seconds: f64) -> String {
-    let total = seconds.max(0.0).round() as u64;
-    format!("{}:{:02}", total / 60, total % 60)
-}
-
-fn trim_number(v: f64) -> String {
+/// 1.5 as "1.5" and 2.0 as "2".
+pub(crate) fn trim_number(v: f64) -> String {
     let text = format!("{v:.2}");
     text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
@@ -329,16 +282,11 @@ mod tests {
         assert_eq!(parse_number("1,5", false), Some(1.5));
         assert_eq!(parse_number("1:75", true), None);
         assert_eq!(parse_number("abc", false), None);
-        assert_eq!((minutes_seconds(3600.0), trim_number(2.50)), ("60:00".into(), "2.5".into()));
+        assert_eq!(trim_number(2.50), "2.5");
     }
 
     #[test]
     fn problems_are_named_in_tin_pan_1s_words() {
-        let number = Check::Number { min: 0.0, max: 100.0, allow_empty: false, is_time: false };
-        assert_eq!(number.problem("Weirdness", ""), Some("Weirdness is needed.".into()));
-        assert_eq!(number.problem("Weirdness", "x"), Some("Weirdness must be a number.".into()));
-        assert_eq!(number.problem("Weirdness", "120"), Some("Weirdness must be from 0 to 100.".into()));
-        assert_eq!(number.problem("Weirdness", "50"), None);
         assert_eq!(Check::Length(3).problem("Title", "long"), Some("Title is 4 characters. The limit is 3.".into()));
     }
 }

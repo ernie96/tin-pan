@@ -20,7 +20,7 @@ impl SunoCookies {
         jar
     }
 
-    pub fn get(&self, name: &str) -> Option<&str> {
+    fn get(&self, name: &str) -> Option<&str> {
         self.values.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
     }
 
@@ -49,7 +49,7 @@ impl SunoCookies {
         }
     }
 
-    pub fn merge(&mut self, header: Option<&str>) {
+    fn merge(&mut self, header: Option<&str>) {
         let Some(header) = header else { return };
         for part in header.split(';') {
             if let Some((name, value)) = part.split_once('=')

@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use tinpan_core::i18n::{t, tf};
+use tinpan_core::i18n::{plural, t, tf};
 use tinpan_core::listen::{Answer, BACKGROUNDS, CREATOR_TYPES, GENRES, LANGUAGES, OTHER, Profile, SETUPS, Task, letter};
 use wxdragon::prelude::*;
 
@@ -126,7 +126,8 @@ fn rate(parent: &Frame, task: &Task, songs: Vec<Vec<u8>>, volume: f32, device: &
     let mut intro = vec![task.question.clone(), task.instructions.clone()];
     intro.push(tf("Listen to each song for at least {0} seconds, answer the questions, then Send rating.", &[&task.min_listen_seconds]));
     if let Some(credits) = task.credits {
-        intro.push(tf("This one earns {0} credits.", &[&credits]));
+        // A whole number of credits takes its noun form; a fraction keeps the plain wording.
+        intro.push(if credits.fract() == 0.0 { plural(credits as i64, "This one earns {0} credit.", "This one earns {0} credits.") } else { tf("This one earns {0} credits.", &[&credits]) });
     }
     let about = TextCtrl::builder(&panel)
         .with_value(&intro.into_iter().filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\r\n\r\n").replace('\n', "\r\n").replace("\r\r\n", "\r\n"))
@@ -328,8 +329,7 @@ fn pick(items: &[(&str, &'static str)], current: &str) -> (Vec<String>, usize) {
 impl App {
     /// Account menu, Listen for Credits.
     pub(crate) fn listen_for_credits(&mut self) {
-        if !self.signed_in {
-            speech::say(&t("Not signed in."));
+        if !self.signed_in_or_say() {
             return;
         }
         speech::say(&t("Getting a song to rate."));

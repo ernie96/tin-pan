@@ -111,14 +111,20 @@ impl DownloadUsage {
 
 impl BillingInfo {
     pub fn read(json: &str) -> crate::Result<Self> {
-        serde_json::from_str(json).map_err(|_| crate::Error::api(t("Suno sent a reply this app doesn't understand.")))
+        serde_json::from_str(json).map_err(|_| crate::json::not_understood())
+    }
+
+    /// The plan's key and name, trimmed and in lower case, for looking words up in them; empty when Suno names none.
+    fn plan_words(&self) -> (String, String) {
+        let key = self.plan.as_ref().and_then(|p| p.plan_key.as_deref()).unwrap_or("").trim().to_lowercase();
+        let name = self.plan.as_ref().and_then(|p| p.name.as_deref()).unwrap_or("").trim().to_lowercase();
+        (key, name)
     }
 
     /// True for paid plans, false for the free plan, None when the reply doesn't say. WAV needs a paid plan.
     /// A reply that names no plan is the free plan when there's no active subscription either.
     pub fn is_paid(&self) -> Option<bool> {
-        let key = self.plan.as_ref().and_then(|p| p.plan_key.as_deref()).unwrap_or("").trim().to_lowercase();
-        let name = self.plan.as_ref().and_then(|p| p.name.as_deref()).unwrap_or("").trim().to_lowercase();
+        let (key, name) = self.plan_words();
         if key.is_empty() && name.is_empty() {
             return if self.is_active { None } else { Some(false) };
         }
@@ -132,8 +138,7 @@ impl BillingInfo {
 
     /// Premier plan accounts have access to Studio export and Premier uploading.
     pub fn is_premier(&self) -> bool {
-        let key = self.plan.as_ref().and_then(|p| p.plan_key.as_deref()).unwrap_or("").trim().to_lowercase();
-        let name = self.plan.as_ref().and_then(|p| p.name.as_deref()).unwrap_or("").trim().to_lowercase();
+        let (key, name) = self.plan_words();
         key.contains("premier") || name.contains("premier")
     }
 

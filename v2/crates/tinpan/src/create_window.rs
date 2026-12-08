@@ -3,27 +3,17 @@
 //! what you typed until Tin Pan closes. Starting songs, the captcha and following them until they're ready
 //! are App methods at the end.
 
-use std::collections::HashMap;
-use std::time::{Duration, Instant};
-
-use quiet_list::Select;
-use tinpan_core::clip::SunoClip;
 use tinpan_core::create::{self, GenerateRequest, LyricsDraft, Mode, Persona, SunoModel};
 use tinpan_core::i18n::{plural, t, tf};
 use wxdragon::prelude::*;
 
 use crate::form::wx_label;
 use crate::net::Command;
-use crate::{App, captcha, dialogs, form, speech, with_app};
-
-/// Songs Suno is still making are checked this often, and given up on after this long, as in Tin Pan 1.
-pub const WATCH_EVERY: Duration = Duration::from_secs(5);
-const GIVE_UP_AFTER: Duration = Duration::from_secs(10 * 60);
-const FAILURES_IN_A_ROW: u8 = 5;
+use crate::{App, dialogs, form, speech, with_app};
 
 #[derive(Clone, Copy)]
 pub struct CreateWindow {
-    dialog: Dialog,
+    pub(crate) dialog: Dialog,
     model: Choice,
     style: TextCtrl,
     exclude: TextCtrl,
@@ -39,7 +29,7 @@ pub struct CreateWindow {
     takes: Choice,
     vary_takes: Choice,
     workspace: Choice,
-    description: TextCtrl,
+    pub(crate) description: TextCtrl,
     title: TextCtrl,
     lyrics: TextCtrl,
     lyrics_obfuscate: Choice,
@@ -182,7 +172,7 @@ impl CreateWindow {
         outer.add(&close, 0, SizerFlag::AlignRight | SizerFlag::All, 10);
         dialog.set_sizer(outer, true);
         dialog.set_escape_id(ID_CANCEL);
-        crate::tool_form::track_active(&dialog, Some(dialog));
+        crate::windows::track_active(&dialog, Some(dialog));
         // Closing only hides it, so what you typed is still there next time.
         close.on_click(move |_| dialog.show(false));
         dialog.on_close(move |event| {
@@ -198,8 +188,11 @@ impl CreateWindow {
                 (WXK_F1, false) => speech::say(&t("Create a song. Set the model, style and voice, then describe a song or use your own lyrics. Tab moves between fields. F5 reloads the models. F8 plays or pauses from here. The window stays open until you press Escape.")),
                 (WXK_F5, false) => with_app(App::refresh_create_choices),
                 (WXK_F6, false) => with_app(|app| app.next_window_from(Some(window_handle), key.shift_down())),
-                _ => match crate::commands::playback_key(code, key.control_down(), key.shift_down(), key.alt_down()) {
-                    // The playback keys work here too, so you can listen to what you made.
+                _ => match crate::commands::playback_key(code, key.control_down(), key.shift_down(), key.alt_down())
+                    .or_else(|| crate::commands::main_key(code, key.control_down(), key.shift_down(), key.alt_down()))
+                {
+                    // The playback keys work here too, so you can listen to what you made, and the main window's
+                    // other keys that Tin Pan 1 took here.
                     Some(action) => with_app(|app| app.run_from_button(action)),
                     None => {
                         event.skip(true);
@@ -248,8 +241,7 @@ impl CreateWindow {
 impl App {
     /// Ctrl+N: the Create window, opened where it was left.
     pub(crate) fn open_create(&mut self) {
-        if !self.signed_in {
-            speech::say(&t("Not signed in."));
+        if !self.signed_in_or_say() {
             return;
         }
         let window = *self.create.get_or_insert_with(|| CreateWindow::build(&self.frame));
@@ -271,14 +263,10 @@ impl App {
         speech::say_quietly(&t("Refreshing."));
     }
 
-    fn usable_models(&self) -> Vec<SunoModel> {
-        self.billing.as_ref().map(|b| create::usable(&b.models)).unwrap_or_default()
-    }
-
     /// The model and persona lists, from the plan and your personas as last loaded; the choices stay where they were.
     pub(crate) fn fill_create_choices(&mut self) {
         let Some(window) = self.create else { return };
-        let models = self.usable_models();
+        let models = self.plan_models();
         if !models.is_empty() {
             let keep = window.model.get_selection().and_then(|i| models.get(i as usize)).map(|m| m.external_key.clone());
             let names: Vec<String> = models.iter().map(SunoModel::display_name).collect();
@@ -286,9 +274,7 @@ impl App {
             CreateWindow::set_items(&window.model, &names, at);
         }
         let keep = window.persona.get_selection().unwrap_or(0) as usize;
-        let mut names = vec![t("No persona")];
-        names.extend(self.personas.iter().map(|p| p.name.clone()));
-        CreateWindow::set_items(&window.persona, &names, keep);
+        CreateWindow::set_items(&window.persona, &self.persona_items().0, keep);
         // The workspace stays the one you chose, by id, when the list loads again.
         let (names, ids) = self.workspace_items();
         let chosen = self.chosen_workspace.as_deref().and_then(|id| ids.iter().position(|i| i == id)).unwrap_or(0);
@@ -309,14 +295,13 @@ impl App {
 
     /// Builds the request from the window; None (having said why) when something's off.
     fn build_request(&mut self, window: &CreateWindow, mode: Mode) -> Option<(GenerateRequest, Option<bool>)> {
-        let models = self.usable_models();
+        let models = self.plan_models();
         let Some(model) = window.model.get_selection().and_then(|i| models.get(i as usize)).cloned() else {
             speech::say(&t("Models haven't loaded yet. Press F5 to refresh, then try again."));
             return None;
         };
-        let percent = |slider: &Slider, suno_chooses: &CheckBox| (!suno_chooses.get_value()).then(|| f64::from(slider.get_value()));
-        let weirdness = percent(&window.weirdness, &window.suno_weirdness);
-        let influence = percent(&window.influence, &window.suno_influence);
+        let weirdness = crate::tool_form::percent(&window.weirdness, &window.suno_weirdness);
+        let influence = crate::tool_form::percent(&window.influence, &window.suno_influence);
         let simple = mode == Mode::Simple;
         let instrumental = window.instrumental.get_value();
         // With your own lyrics the voice goes as Suno's own setting; a described song takes it as style words.
@@ -329,9 +314,7 @@ impl App {
         request.prompt = if simple || instrumental {
             String::new()
         } else {
-            let raw = window.lyrics.get_value().trim().to_string();
-            let obf_mode = tinpan_core::obfuscate::ObfuscationMode::from_index(window.lyrics_obfuscate.get_selection().unwrap_or(0) as usize);
-            tinpan_core::obfuscate::obfuscate_lyrics(&raw, obf_mode, true)
+            crate::tool_form::obfuscated(window.lyrics.get_value().trim(), &window.lyrics_obfuscate)
         };
         request.description = simple.then(|| window.description.get_value().trim().to_string());
         request.title = if simple { String::new() } else { window.title.get_value().trim().to_string() };
@@ -362,8 +345,7 @@ impl App {
     /// Create from description, or Create with my lyrics.
     pub(crate) fn start_songs(&mut self, mode: Mode) {
         let Some(window) = self.create else { return };
-        if !self.signed_in {
-            speech::say(&t("Not signed in."));
+        if !self.signed_in_or_say() {
             return;
         }
         match mode {
@@ -388,7 +370,7 @@ impl App {
         };
         let vary = window.vary_takes.get_selection().unwrap_or(0);
         if takes_count > 1 {
-            speech::say(&tf("Starting {0} takes ({1} songs).", &[&takes_count.to_string(), &(takes_count * 2).to_string()]));
+            speech::say(&tf("Starting {0} ({1}).", &[&plural(takes_count as i64, "{0} take", "{0} takes"), &plural(takes_count as i64 * 2, "{0} song", "{0} songs")]));
             for i in 0..takes_count {
                 let mut req = request.clone();
                 let step = i as f64 / (takes_count - 1) as f64;
@@ -403,90 +385,6 @@ impl App {
         } else {
             speech::say(&t("Sending to Suno."));
             self.net.send(Command::Generate { request: Box::new(request), model_takes_voice: takes_voice, job: false });
-        }
-    }
-
-    /// Suno wants a captcha first: it's passed in a web view here, then the request goes again with its token.
-    pub(crate) fn captcha_needed(&mut self, mut request: GenerateRequest, provider: i32, model_takes_voice: Option<bool>, job: bool) {
-        log::info!("Captcha required (provider {provider})");
-        captcha::solve(&self.frame, provider, move |result| match result {
-            Ok((token, used)) => with_app(|app| {
-                request.token = Some(token);
-                request.token_provider = Some(used);
-                app.net.send(Command::Generate { request: Box::new(request), model_takes_voice, job });
-            }),
-            Err(why) => speech::say(&why),
-        });
-    }
-
-    /// Suno started the songs: they go to the top of your songs and are followed until they're ready.
-    pub(crate) fn songs_started(&mut self, clips: Vec<SunoClip>, job: bool) {
-        let count = clips.len();
-        self.upsert_songs(&clips);
-        self.watch(&clips);
-        speech::say_quietly(&match (job, count) {
-            (true, 0) => t("Suno accepted it. New songs will show up when you refresh."),
-            (true, 1) => t("Started. You'll hear when it's ready."),
-            (true, _) => t("Started. You'll hear when they're ready."),
-            (false, 1) => t("Making 1 song. You'll hear when it's ready."),
-            (false, _) => tf("Making {0} songs. You'll hear when they're ready.", &[&count]),
-        });
-        self.net.send(Command::Account { say: None });
-    }
-
-    /// New songs go at the top of your songs; ones already shown are brought up to date wherever they are.
-    pub(crate) fn upsert_songs(&mut self, clips: &[SunoClip]) {
-        for clip in clips.iter().rev() {
-            if self.find_song(&clip.id).is_some() {
-                self.each_copy(&clip.id, |s| *s = clip.clone());
-            } else {
-                self.library().songs.insert(0, clip.clone());
-            }
-        }
-        self.refresh_rows(Select::Keep);
-    }
-
-    /// Follows songs Suno is still making ("streaming" can play, but only "complete" is the finished song).
-    pub(crate) fn watch(&mut self, clips: &[SunoClip]) {
-        for clip in clips.iter().filter(|c| c.status.as_deref() != Some("complete") && !c.has_failed()) {
-            self.watching.entry(clip.id.clone()).or_insert_with(Instant::now);
-        }
-    }
-
-    /// Every few seconds: how the songs being made are doing.
-    pub(crate) fn check_watched(&mut self) {
-        self.track_resume();
-        self.watching.retain(|_, since| since.elapsed() < GIVE_UP_AFTER);
-        if self.watching.is_empty() || !self.signed_in || self.checking_watched {
-            return;
-        }
-        self.checking_watched = true;
-        self.net.send(Command::CheckSongs { ids: self.watching.keys().cloned().collect() });
-    }
-
-    pub(crate) fn watched_checked(&mut self, result: Result<Vec<SunoClip>, tinpan_core::Error>) {
-        self.checking_watched = false;
-        let clips = match result {
-            Ok(clips) => {
-                self.watch_failures = 0;
-                clips
-            }
-            Err(e) => {
-                log::warn!("Checking on new songs failed: {e}");
-                self.watch_failures += 1;
-                if matches!(e, tinpan_core::Error::SignInRequired(_)) || self.watch_failures >= FAILURES_IN_A_ROW {
-                    self.watching.clear();
-                }
-                return;
-            }
-        };
-        self.upsert_songs(&clips);
-        let finished: Vec<&SunoClip> = clips.iter().filter(|c| c.status.as_deref() == Some("complete") || c.has_failed()).collect();
-        for clip in &finished {
-            self.watching.remove(&clip.id);
-        }
-        if !finished.is_empty() {
-            speech::say_quietly(&finished_text(&finished));
         }
     }
 
@@ -525,39 +423,6 @@ impl App {
 }
 
 impl App {
-    /// The Create window, if it's open.
-    pub(crate) fn shown_create(&self) -> Option<CreateWindow> {
-        self.create.filter(|w| w.dialog.is_shown())
-    }
-
-    /// F6 and Shift+F6: on to the next of Tin Pan's open windows (the main one, Create, the forms that stay
-    /// open), or back, as in Tin Pan 1. `from` is the window it was pressed in; None is the main window.
-    pub(crate) fn next_window_from(&mut self, from: Option<*mut std::ffi::c_void>, back: bool) {
-        let mut ring: Vec<Option<Dialog>> = vec![None];
-        ring.extend(self.shown_create().map(|w| Some(w.dialog)));
-        ring.extend(crate::tool_form::open_forms().into_iter().filter(|d| d.is_shown()).map(Some));
-        if ring.len() < 2 {
-            speech::say(&t("No other window is open."));
-            return;
-        }
-        let at = from.and_then(|h| ring.iter().position(|w| w.is_some_and(|d| d.get_handle() == h))).unwrap_or(0);
-        let next = (at + if back { ring.len() - 1 } else { 1 }) % ring.len();
-        match ring[next] {
-            None => {
-                self.frame.raise();
-                self.list().set_focus();
-            }
-            Some(dialog) => {
-                dialog.raise();
-                dialog.set_focus();
-                // The Create window starts on the description, as when it opens.
-                if let Some(create) = self.create.filter(|w| w.dialog.get_handle() == dialog.get_handle()) {
-                    create.description.set_focus();
-                }
-            }
-        }
-    }
-
     pub(crate) fn boost_style(&mut self) {
         let Some(window) = self.shown_create() else { return };
         let style = window.style.get_value().trim().to_string();
@@ -709,62 +574,5 @@ impl App {
         }
         window.lyrics.set_focus();
         speech::say(&tf("Lyrics from {0} are in the Lyrics box.", &[&draft.spoken_text()]));
-    }
-}
-
-/// "Ready: A, B." and, for songs that failed, how many and Suno's reasons, each once; as Tin Pan 1 says it.
-pub fn finished_text(clips: &[&SunoClip]) -> String {
-    let mut ready: Vec<String> = Vec::new();
-    for clip in clips.iter().filter(|c| !c.has_failed()) {
-        let title = clip.display_title();
-        if !ready.contains(&title) {
-            ready.push(title);
-        }
-    }
-    let failed: Vec<&&SunoClip> = clips.iter().filter(|c| c.has_failed()).collect();
-    let mut parts = Vec::new();
-    if !ready.is_empty() {
-        parts.push(tf("Ready: {0}.", &[&ready.join(", ")]));
-    }
-    for clip in &failed {
-        let m = clip.metadata.as_ref();
-        log::warn!(
-            "Song {} failed: task {}, error_type {}, error_message {}",
-            clip.id,
-            m.and_then(|m| m.task.as_deref()).unwrap_or("none"),
-            m.and_then(|m| m.error_type.as_deref()).unwrap_or("none"),
-            m.and_then(|m| m.error_message.as_deref()).unwrap_or("none")
-        );
-    }
-    if !failed.is_empty() {
-        let mut reasons: Vec<String> = Vec::new();
-        for reason in failed.iter().filter_map(|c| c.failure_reason()) {
-            let reason = format!("{}.", reason.trim_end_matches('.'));
-            if !reasons.contains(&reason) {
-                reasons.push(reason);
-            }
-        }
-        let why = if reasons.is_empty() { t("Suno gave no reason.") } else { reasons.join(" ") };
-        parts.push(format!("{} {why}", plural(failed.len() as i64, "{0} song failed.", "{0} songs failed.")));
-    }
-    parts.join(" ")
-}
-
-/// Songs being made, and since when.
-pub type Watching = HashMap<String, Instant>;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn song(id: &str, title: &str, status: &str) -> SunoClip {
-        SunoClip { id: id.into(), title: Some(title.into()), status: Some(status.into()), ..SunoClip::default() }
-    }
-
-    #[test]
-    fn finished_songs_are_said_once_each() {
-        let (a, b, c) = (song("1", "Rain", "complete"), song("2", "Rain", "complete"), song("3", "Sun", "error"));
-        let text = finished_text(&[&a, &b, &c]);
-        assert!(text.starts_with("Ready: Rain. 1 song failed."), "{text}");
     }
 }

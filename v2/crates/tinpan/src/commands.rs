@@ -472,6 +472,29 @@ pub fn playback_key(code: i32, ctrl: bool, shift: bool, alt: bool) -> Option<Act
     COMMANDS.iter().find(|e| e.group == G::Playback && e.keys == keys).map(|e| e.action)
 }
 
+/// The main window's other keys that Tin Pan 1 also took in the Create window and the forms that stay open:
+/// F2, Shift+F2, F5, Ctrl+N, Ctrl+R, Ctrl+Shift+R, Ctrl+Shift+B and Ctrl+Shift+F. Not the ones that move around
+/// the main window (Ctrl+1 to Ctrl+5, Ctrl+F), nor F1 and F6, which those windows answer themselves.
+pub fn main_key(code: i32, ctrl: bool, shift: bool, alt: bool) -> Option<Action> {
+    const TAKEN: [Action; 8] = [A::Credits, A::PlanText, A::Refresh, A::NewSong, A::Repeat, A::History, A::ReportProblem, A::SuggestFeature];
+    if alt {
+        return None;
+    }
+    let name = match code {
+        WXK_F2 => "F2",
+        WXK_F5 => "F5",
+        _ => match u8::try_from(code).ok().filter(|_| ctrl) {
+            Some(b'N') => "N",
+            Some(b'R') => "R",
+            Some(b'B') => "B",
+            Some(b'F') => "F",
+            _ => return None,
+        },
+    };
+    let keys = format!("{}{}{name}", if ctrl { "Ctrl+" } else { "" }, if shift { "Shift+" } else { "" });
+    COMMANDS.iter().find(|e| e.keys == keys && TAKEN.contains(&e.action)).map(|e| e.action)
+}
+
 /// Ctrl+F1's list: every command as "Group, submenu: text, keys", in the menus' order.
 pub fn command_lines() -> Vec<(Action, String)> {
     COMMANDS
@@ -488,7 +511,7 @@ pub fn command_lines() -> Vec<(Action, String)> {
 /// Tin Pan 1's "_" access key as wxWidgets' "&" (a real "&" doubled), with the keys after a tab.
 fn menu_text(label: &str, keys: &str, shortcut: bool) -> String {
     // Labels come in English or already translated; either way t() gives the shown text.
-    let text = t(label).replace('&', "&&").replacen('_', "&", 1);
+    let text = crate::form::wx_label(label);
     match (keys.is_empty(), shortcut) {
         (true, _) => text,
         // A tab makes the keys a shortcut; list-only keys are only named, so they don't fire elsewhere.
@@ -607,6 +630,26 @@ mod tests {
         assert_eq!(playback_key(WXK_MEDIA_NEXT_TRACK, false, false, false), Some(A::Next));
         assert_eq!(playback_key(WXK_F5, false, false, false), None);
         assert_eq!(command_lines().len(), COMMANDS.iter().filter(|e| !matches!(e.group, G::PlaylistSong | G::Lists)).count());
+    }
+
+    #[test]
+    fn the_main_windows_other_keys_reach_their_commands_outside_it() {
+        let key = |letter: char| letter as i32;
+        assert_eq!(main_key(WXK_F2, false, false, false), Some(A::Credits));
+        assert_eq!(main_key(WXK_F2, false, true, false), Some(A::PlanText));
+        assert_eq!(main_key(WXK_F5, false, false, false), Some(A::Refresh));
+        assert_eq!(main_key(key('N'), true, false, false), Some(A::NewSong));
+        assert_eq!(main_key(key('R'), true, false, false), Some(A::Repeat));
+        assert_eq!(main_key(key('R'), true, true, false), Some(A::History));
+        assert_eq!(main_key(key('B'), true, true, false), Some(A::ReportProblem));
+        assert_eq!(main_key(key('F'), true, true, false), Some(A::SuggestFeature));
+        // Typing, Ctrl+F (search in the main window) and Alt letters stay where they are.
+        assert_eq!(main_key(key('N'), false, false, false), None);
+        assert_eq!(main_key(key('R'), false, true, false), None);
+        assert_eq!(main_key(key('F'), true, false, false), None);
+        assert_eq!(main_key(key('N'), true, false, true), None);
+        assert_eq!(main_key(WXK_F2, true, false, false), None);
+        assert_eq!(main_key(WXK_F1, true, false, false), None);
     }
 
     #[test]

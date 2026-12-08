@@ -105,7 +105,6 @@ fn views_and_songs(page: &Panel, tab: usize, views: Vec<View>) -> (Section, BoxS
 
     let section = Section { views, shown: 0, selector, list };
     section.show_titles();
-    let _ = tab;
     (section, body)
 }
 
@@ -217,7 +216,7 @@ pub fn build(frame: &Frame, volume_now: f32, config: &tinpan_core::config::AppCo
     let filters = command_button(&library, &wx_label("_Filters..."), Action::Filters);
     let upload = command_button(&library, &wx_label("_Upload..."), Action::UploadSong);
     let download_all = command_button(&library, &wx_label("Download a_ll..."), Action::DownloadAll);
-    let (library_section, library_body) = views_and_songs(&library, LIBRARY, vec![View::new(ViewKey::Library, t("Songs"))]);
+    let (library_section, library_body) = views_and_songs(&library, LIBRARY, vec![View::new(ViewKey::Library, t("Songs")), View::new(ViewKey::Liked, t("Liked songs")), View::new(ViewKey::Recent, t("Listen history"))]);
 
     let buttons = BoxSizer::builder(Orientation::Horizontal).build();
     for button in [&new_song, &upload, &refresh, &filters, &download_all] {

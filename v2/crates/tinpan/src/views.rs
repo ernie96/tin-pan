@@ -13,7 +13,7 @@ use tinpan_core::playlist::Playlist;
 use wxdragon::prelude::*;
 
 use crate::net::Command;
-use crate::{App, dialogs, form, speech};
+use crate::{App, speech};
 
 pub const LIBRARY: usize = 0;
 pub const DISCOVER: usize = 1;
@@ -25,6 +25,10 @@ pub const SETTINGS: usize = 3;
 pub enum ViewKey {
     /// Your songs, with the search and the filters.
     Library,
+    /// The songs you liked, yours and other people's; in the Library tab, after your songs.
+    Liked,
+    /// The songs you played on Suno, newest first; in the Library tab, after the liked ones.
+    Recent,
     Playlist(String),
     Trending,
     Following,
@@ -65,12 +69,20 @@ pub struct View {
 }
 
 impl View {
+    /// A playlist's count and title, after its songs changed.
+    pub fn recount(&mut self) {
+        if let Some(p) = self.playlist.as_mut() {
+            p.song_count = Some(self.songs.len() as i64);
+            self.title = p.spoken_text();
+        }
+    }
+
     pub fn new(key: ViewKey, title: String) -> Self {
         let with_creator = !matches!(key, ViewKey::Library | ViewKey::Playlist(_));
         Self { key, title, songs: Vec::new(), loaded: false, with_creator, playlist: None, labels: HashMap::new(), creator: None, marked: HashSet::new() }
     }
 
-    fn for_playlist(playlist: Playlist) -> Self {
+    pub fn for_playlist(playlist: Playlist) -> Self {
         let mut view = Self::new(ViewKey::Playlist(playlist.id.clone()), playlist.spoken_text());
         view.playlist = Some(playlist);
         view
@@ -230,8 +242,10 @@ impl App {
             return;
         }
         match self.sections[tab].view().key.clone() {
-            ViewKey::Library => self.load_library(!announce),
+            ViewKey::Library => self.load_library(),
             ViewKey::Playlist(id) => self.net.send(Command::PlaylistSongs { playlist_id: id, announce }),
+            ViewKey::Liked => self.net.send(Command::LikedSongs { announce }),
+            ViewKey::Recent => self.net.send(Command::RecentSongs { announce }),
             ViewKey::Trending => self.net.send(Command::Trending { announce }),
             ViewKey::Following => self.net.send(Command::Following { announce }),
             ViewKey::Explore | ViewKey::Shelf(_) => self.net.send(Command::Explore { announce }),
@@ -270,55 +284,24 @@ impl App {
             (ViewKey::Following, 0) => t("Nothing new from the people you follow."),
             (ViewKey::Explore | ViewKey::Shelf(_), 0) => t("Explore has nothing to show right now."),
             (ViewKey::Contests, 0) => t("Suno has no contests right now."),
+            (ViewKey::Liked, 0) => t("You have no liked songs."),
+            (ViewKey::Recent, 0) => t("Your listen history is empty."),
             (_, 0) => tf("{0} is empty.", &[&view.title_name()]),
             (_, n) => format!("{}, {}", view.title_name(), plural(n as i64, "{0} song.", "{0} songs.")),
         }
     }
 
-    // ── Playlists ───────────────────────────────────────────────────────
-
-    /// Your playlists came: each becomes a view in the Library tab, after your songs; the one shown stays.
-    pub(crate) fn playlists_loaded(&mut self, playlists: Vec<Playlist>) {
-        let section = &mut self.sections[LIBRARY];
-        let shown_key = section.view().key.clone();
-        let mut views: Vec<View> = std::mem::take(&mut section.views);
-        let library = views.remove(0);
-        let mut old: Vec<View> = views;
-        let mut fresh = vec![library];
-        for playlist in playlists {
-            // A playlist already loaded keeps its songs.
-            let view = match old.iter().position(|v| v.key == ViewKey::Playlist(playlist.id.clone())) {
-                Some(at) => {
-                    let mut kept = old.remove(at);
-                    kept.title = playlist.spoken_text();
-                    kept.playlist = Some(playlist);
-                    kept
-                }
-                None => View::for_playlist(playlist),
-            };
-            fresh.push(view);
-        }
-        section.views = fresh;
-        section.shown = section.views.iter().position(|v| v.key == shown_key).unwrap_or(0);
-        section.show_titles();
-        section.refresh(Select::Keep);
-    }
-
-    pub(crate) fn playlist_songs_loaded(&mut self, playlist_id: &str, songs: Vec<SunoClip>, announce: bool) {
-        let key = ViewKey::Playlist(playlist_id.to_string());
-        let Some(view) = self.find_view_mut(&key) else { return };
+    /// The Library's liked songs or listen history came: shown if that list is the chosen one, and said when
+    /// it was asked for.
+    pub(crate) fn library_list_loaded(&mut self, key: &ViewKey, songs: Vec<SunoClip>, announce: bool) {
+        let Some(view) = self.find_view_mut(key) else { return };
         view.songs = songs;
         view.loaded = true;
-        if let Some(p) = view.playlist.as_mut() {
-            p.song_count = Some(view.songs.len() as i64);
-            view.title = p.spoken_text();
-        }
-        let text = announce.then(|| self.find_view(&key).map(|v| self.view_count_text(v))).flatten();
-        self.sections[LIBRARY].show_titles();
-        if self.sections[LIBRARY].view().key == key {
+        let text = self.find_view(key).map(|v| self.view_count_text(v));
+        if self.sections[LIBRARY].view().key == *key {
             self.sections[LIBRARY].refresh(Select::Start);
         }
-        if let Some(text) = text {
+        if announce && let Some(text) = text {
             speech::say(&text);
         }
     }
@@ -332,124 +315,6 @@ impl App {
         if announce && let Some(text) = text {
             speech::say(&text);
         }
-    }
-
-    /// The playlist on screen in the Library tab, if a playlist is.
-    fn chosen_playlist(&self) -> Option<Playlist> {
-        self.shown().playlist.clone()
-    }
-
-    pub(crate) fn new_playlist(&mut self) {
-        let mut fields = [form::Field { label: "_Name", value: form::Value::Text { value: String::new(), multiline: false, max_len: 100 } }];
-        if form::show(&self.frame, &t("New playlist"), "", &t("Make playlist"), &mut fields) && !fields[0].text().is_empty() {
-            self.net.send(Command::NewPlaylist { name: fields[0].text() });
-        }
-    }
-
-    pub(crate) fn rename_playlist(&mut self) {
-        let Some(p) = self.chosen_playlist() else { return speech::say(&t("Choose a playlist first.")) };
-        let mut fields = [
-            form::Field { label: "_Name", value: form::Value::Text { value: p.name.clone(), multiline: false, max_len: 100 } },
-            form::Field { label: "_Description", value: form::Value::Text { value: p.description.clone(), multiline: true, max_len: 0 } },
-        ];
-        if form::show(&self.frame, &tf("Rename {0}", &[&p.display_name()]), "", &t("Save"), &mut fields) && !fields[0].text().is_empty() {
-            self.net.send(Command::RenamePlaylist { playlist_id: p.id, name: fields[0].text(), description: fields[1].text() });
-        }
-    }
-
-    pub(crate) fn delete_playlist(&mut self) {
-        let Some(p) = self.chosen_playlist() else { return speech::say(&t("Choose a playlist first.")) };
-        let question = tf("Move the playlist \"{0}\" to the trash? The songs in it stay in your library.", &[&p.display_name()]);
-        if dialogs::confirm(&self.frame, &question, &t("Delete playlist")) {
-            let name = p.display_name();
-            self.net.send(Command::TrashPlaylist { playlist_id: p.id, name });
-        }
-    }
-
-    /// Ctrl+P: the selected song, or the marked songs, into one of your playlists or a new one, as in Tin Pan 1.
-    pub(crate) fn add_to_playlist(&mut self) {
-        self.with_songs(|app, songs| {
-            let playlists: Vec<Playlist> = app.sections[LIBRARY].views.iter().filter_map(|v| v.playlist.clone()).collect();
-            let mut choices = vec![t("New playlist")];
-            choices.extend(playlists.iter().map(Playlist::spoken_text));
-            let mut fields = [
-                form::Field::choice("_Playlist", choices, usize::from(!playlists.is_empty())),
-                form::Field { label: "Name for a _new playlist", value: form::Value::Text { value: String::new(), multiline: false, max_len: 100 } },
-            ];
-            let title = tf("Add {0} to a playlist", &[&crate::marks::songs_text(&songs)]);
-            if !form::show(&app.frame, &title, &t("Pick a playlist, or New playlist and give it a name."), &t("Add"), &mut fields) {
-                return;
-            }
-            let target = fields[0].selected().checked_sub(1).and_then(|i| playlists.get(i)).cloned();
-            let new_name = fields[1].text();
-            if target.is_none() && new_name.is_empty() {
-                speech::say(&t("Give the new playlist a name."));
-                return;
-            }
-            app.net.send(Command::AddToPlaylist { playlist: target, new_name, clip_ids: songs.into_iter().map(|s| s.id).collect() });
-        });
-    }
-
-    pub(crate) fn added_to_playlist(&mut self, playlist: Playlist, clip_ids: &[String]) {
-        if clip_ids.len() == 1 {
-            speech::say(&tf("Added to {0}.", &[&playlist.display_name()]));
-        } else {
-            speech::say(&tf("Added {0} to {1}.", &[&plural(clip_ids.len() as i64, "{0} song", "{0} songs"), &playlist.display_name()]));
-        }
-        self.unmark(clip_ids);
-        // Its songs load again next time it's shown; the list of playlists says the new count.
-        if let Some(view) = self.find_view_mut(&ViewKey::Playlist(playlist.id.clone())) {
-            view.loaded = false;
-        }
-        self.net.send(Command::Playlists);
-    }
-
-    /// Delete in a playlist's songs: the song, or the marked songs, out of the playlist (they stay in your library).
-    pub(crate) fn remove_from_playlist(&mut self) {
-        let Some(p) = self.chosen_playlist() else { return };
-        self.with_songs(|app, songs| {
-            app.net.send(Command::RemoveFromPlaylist { playlist_id: p.id, clip_ids: songs.into_iter().map(|s| s.id).collect() });
-        });
-    }
-
-    pub(crate) fn removed_from_playlist(&mut self, playlist_id: &str, clip_ids: &[String]) {
-        let key = ViewKey::Playlist(playlist_id.to_string());
-        let Some(view) = self.find_view_mut(&key) else { return };
-        let gone: Vec<SunoClip> = view.songs.iter().filter(|s| clip_ids.contains(&s.id)).cloned().collect();
-        let title = crate::marks::songs_text(&gone);
-        view.songs.retain(|s| !clip_ids.contains(&s.id));
-        for id in clip_ids {
-            view.marked.remove(id);
-        }
-        let name = view.title_name();
-        if let Some(p) = view.playlist.as_mut() {
-            p.song_count = Some(view.songs.len() as i64);
-            view.title = p.spoken_text();
-        }
-        self.sections[LIBRARY].show_titles();
-        self.sections[LIBRARY].refresh(Select::Keep);
-        speech::say(&tf("Removed {0} from {1}.", &[&title, &name]));
-    }
-
-    /// Ctrl+Up and Ctrl+Down in a playlist's songs. The song moves here at once, so pressing again goes on from
-    /// its new place; Suno is told each move, and the playlist is read again if it refuses one.
-    pub(crate) fn move_in_playlist(&mut self, delta: i64) {
-        let (Some(p), Some(song)) = (self.chosen_playlist(), self.selected()) else { return };
-        let key = ViewKey::Playlist(p.id.clone());
-        let Some(view) = self.find_view_mut(&key) else { return };
-        let Some(from) = view.songs.iter().position(|s| s.id == song.id) else { return };
-        let to = from as i64 + delta;
-        if to < 0 || to >= view.songs.len() as i64 {
-            speech::say(&if delta < 0 { t("Already first.") } else { t("Already last.") });
-            return;
-        }
-        let to = to as usize;
-        let moving = view.songs.remove(from);
-        view.songs.insert(to, moving);
-        let count = view.songs.len();
-        self.sections[LIBRARY].refresh(Select::Keep);
-        speech::say(&tf("{0} of {1}.", &[&(to + 1), &count]));
-        self.net.send(Command::MovePlaylistSong { playlist_id: p.id, clip_id: song.id, from, to });
     }
 
     /// Exports marked songs or the songs in the current view to CSV or JSON format.

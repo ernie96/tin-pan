@@ -17,15 +17,6 @@ pub enum ObfuscationMode {
 }
 
 impl ObfuscationMode {
-    pub const ALL: [Self; 6] = [
-        Self::None,
-        Self::ZeroWidth,
-        Self::WordJoiner,
-        Self::SoftHyphen,
-        Self::Combined,
-        Self::Homoglyph,
-    ];
-
     pub fn from_index(index: usize) -> Self {
         match index {
             1 => Self::ZeroWidth,
@@ -34,17 +25,6 @@ impl ObfuscationMode {
             4 => Self::Combined,
             5 => Self::Homoglyph,
             _ => Self::None,
-        }
-    }
-
-    pub fn to_index(self) -> usize {
-        match self {
-            Self::None => 0,
-            Self::ZeroWidth => 1,
-            Self::WordJoiner => 2,
-            Self::SoftHyphen => 3,
-            Self::Combined => 4,
-            Self::Homoglyph => 5,
         }
     }
 }
@@ -65,14 +45,14 @@ const SOFT_HYPHEN: char = '\u{00AD}';
 const WORD_JOINER: char = '\u{2060}';
 
 /// Strips zero-width characters, soft hyphens and word joiners.
-pub fn clean_special_characters(text: &str) -> String {
+fn clean_special_characters(text: &str) -> String {
     text.chars()
         .filter(|&c| !matches!(c, '\u{200B}' | '\u{200C}' | '\u{200D}' | '\u{00AD}' | '\u{2060}'))
         .collect()
 }
 
 /// Checks if a line is a structural tag like [Verse 1], [Chorus], (Hook), etc.
-pub fn is_structural_tag(line: &str) -> bool {
+fn is_structural_tag(line: &str) -> bool {
     let trimmed = line.trim();
     (trimmed.starts_with('[') && trimmed.ends_with(']') && trimmed.len() >= 2)
         || (trimmed.starts_with('(') && trimmed.ends_with(')') && trimmed.len() >= 2)

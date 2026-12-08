@@ -22,7 +22,7 @@ pub const SPEECH_LEVELS: [(&str, &str); 3] = [
 ];
 /// Language codes, each named in its own words and, when it isn't the one in use, the current language's too.
 const LANGUAGES: [(&str, &str, &str); 5] = [
-    ("", "Automatic (Windows language)", "Automatic (Windows language)"),
+    ("", "Automatic (system language)", "Automatic (system language)"),
     ("en", "English", "English"),
     ("ro", "Română", "Romanian"),
     ("uk", "Українська", "Ukrainian"),
@@ -33,6 +33,8 @@ const LANGUAGES: [(&str, &str, &str); 5] = [
 pub struct SettingsPage {
     pub panel: ScrolledWindow,
     status: TextCtrl,
+    sign_in: Button,
+    sign_out: Button,
     language: Choice,
     speech_level: Choice,
     playing_cue: Choice,
@@ -61,6 +63,8 @@ pub struct SettingsPage {
     excite_db: Slider,
     matching: CheckBox,
     reference: TextCtrl,
+    choose_reference: Button,
+    clear_reference: Button,
     master: CheckBox,
     master_lufs: Slider,
 }
@@ -118,10 +122,11 @@ impl Builder {
         slider
     }
 
-    fn button(&self, row: &BoxSizer, text: &str, run: fn(&mut App)) {
+    fn button(&self, row: &BoxSizer, text: &str, run: fn(&mut App)) -> Button {
         let button = Button::builder(&self.panel).with_label(&wx_label(text)).build();
         button.on_click(move |_| with_app(run));
         row.add(&button, 0, SizerFlag::Left | SizerFlag::AlignCenterVertical, 8);
+        button
     }
 }
 
@@ -136,11 +141,14 @@ pub fn build(notebook: &Notebook, config: &AppConfig) -> SettingsPage {
     let status = TextCtrl::builder(&panel).with_value(&t("Not signed in.")).with_style(TextCtrlStyle::ReadOnly).build();
     b.sizer.add(&status, 0, SizerFlag::Expand | SizerFlag::Left | SizerFlag::Right | SizerFlag::Top, 8);
     let account_row = BoxSizer::builder(Orientation::Horizontal).build();
-    for (label, action) in [("Sign in", Action::SignIn), ("Sign out", Action::SignOut)] {
+    let [sign_in, sign_out] = [("Sign in", Action::SignIn), ("Sign out", Action::SignOut)].map(|(label, action)| {
         let button = Button::builder(&panel).with_label(&wx_label(label)).build();
         button.on_click(move |_| with_app(|app| app.run_from_button(action)));
         account_row.add(&button, 0, SizerFlag::Right, 8);
-    }
+        button
+    });
+    // Nobody is signed in yet; show_sign_in_status turns it on.
+    sign_out.enable(false);
     b.sizer.add_sizer(&account_row, 0, SizerFlag::Left | SizerFlag::Top, 8);
 
     b.group("Language");
@@ -204,8 +212,8 @@ pub fn build(notebook: &Notebook, config: &AppConfig) -> SettingsPage {
     let reference_row = BoxSizer::builder(Orientation::Horizontal).build();
     let reference = TextCtrl::builder(&panel).with_value(&c.match_reference).with_style(TextCtrlStyle::ReadOnly).build();
     reference_row.add(&reference, 1, SizerFlag::Expand, 0);
-    b.button(&reference_row, "Choose reference...", App::choose_match_reference);
-    b.button(&reference_row, "Clear", App::clear_match_reference);
+    let choose_reference = b.button(&reference_row, "Choose reference...", App::choose_match_reference);
+    let clear_reference = b.button(&reference_row, "Clear", App::clear_match_reference);
     b.sizer.add_sizer(&reference_row, 0, SizerFlag::Expand | SizerFlag::Left | SizerFlag::Right | SizerFlag::Top, 4);
     let master = b.check("Master the loudness", c.master);
     let master_lufs = b.slider("Loudness target, LUFS (-14 is the streaming standard, -9 is loud like a single)", c.master_lufs, -23, -6);
@@ -214,9 +222,11 @@ pub fn build(notebook: &Notebook, config: &AppConfig) -> SettingsPage {
     b.sizer.add_sizer(&recommended_row, 0, SizerFlag::Top | SizerFlag::Bottom, 12);
 
     panel.set_sizer(b.sizer, true);
-    SettingsPage {
+    let page = SettingsPage {
         panel,
         status,
+        sign_in,
+        sign_out,
         language,
         speech_level,
         playing_cue,
@@ -245,14 +255,41 @@ pub fn build(notebook: &Notebook, config: &AppConfig) -> SettingsPage {
         excite_db,
         matching,
         reference,
+        choose_reference,
+        clear_reference,
         master,
         master_lufs,
-    }
+    };
+    page.show_what_applies();
+    page
 }
 
 impl SettingsPage {
     pub fn focus(&self) {
         self.language.set_focus();
+    }
+
+    /// As in Tin Pan 1, a clean-up step's value can only be set while its step is ticked, and the reference song
+    /// only while tone matching is. A control that is off is skipped by Tab. Each is turned off by a tick box
+    /// or a button elsewhere, so the focus is never on one as it goes off.
+    fn show_what_applies(&self) {
+        self.smooth_ms.enable(self.smooth.get_value());
+        self.widen_tenths.enable(self.widen.get_value());
+        self.excite_db.enable(self.excite.get_value());
+        self.master_lufs.enable(self.master.get_value());
+        let matching = self.matching.get_value();
+        self.reference.enable(matching);
+        self.choose_reference.enable(matching);
+        self.clear_reference.enable(matching);
+    }
+
+    /// Sign out is only there to press while signed in. Pressing it signs out, so the focus moves to Sign in
+    /// before Sign out goes off.
+    fn show_signed_in(&self, signed_in: bool) {
+        if !signed_in && self.sign_out.has_focus() {
+            self.sign_in.set_focus();
+        }
+        self.sign_out.enable(signed_in);
     }
 
     /// The clean-up controls, from these options (after Use the recommended clean-up steps).
@@ -269,6 +306,7 @@ impl SettingsPage {
         self.reference.set_value(&c.match_reference);
         self.master.set_value(c.master);
         self.master_lufs.set_value(c.master_lufs.round() as i32);
+        self.show_what_applies();
     }
 }
 
@@ -314,6 +352,7 @@ impl App {
         c.match_reference = p.reference.get_value();
         c.master = p.master.get_value();
         c.master_lufs = f64::from(p.master_lufs.get_value());
+        p.show_what_applies();
         self.save_settings();
         if cue_changed {
             self.show_playing_cue();
@@ -356,9 +395,9 @@ impl App {
     /// The two output lists, from the outputs connected now.
     pub(crate) fn settings_show_outputs(&mut self) {
         let p = self.settings;
-        let (main_names, main_lines, main_at) = crate::outputs::choices(false, Some(&self.main_output()));
+        let (main_names, main_lines, main_at) = crate::outputs::choices(false, Some(&self.main_output()), false);
         let second = self.second_output();
-        let (second_names, second_lines, second_at) = crate::outputs::choices(true, second.as_deref());
+        let (second_names, second_lines, second_at) = crate::outputs::choices(true, second.as_deref(), false);
         for (choice, lines, at) in [(p.main_output, &main_lines, main_at), (p.second_output, &second_lines, second_at)] {
             choice.clear();
             for line in lines {
@@ -377,6 +416,7 @@ impl App {
             None => t("Not signed in."),
         };
         self.settings.status.set_value(&text);
+        self.settings.show_signed_in(user_name.is_some());
     }
 
     pub(crate) fn browse_download_folder(&mut self) {

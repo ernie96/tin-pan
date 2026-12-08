@@ -1,8 +1,8 @@
 # Tin Pan on Linux
 
-Tin Pan for Linux is an early test version, built on GitHub as an AppImage for 64-bit PCs (x86_64). Nobody
-has tried it with Orca or Linda yet, so expect rough edges, and please report what you find: Ctrl+Shift+B reports a
-problem and Ctrl+Shift+F suggests a feature (both in the Help menu too). Reports go privately to Tin Pan's
+Tin Pan for Linux is an early test version, built on GitHub as an AppImage for 64-bit PCs (x86_64). It is
+written to speak through Orca or Linda, but nobody has run it with either on a real Linux desktop yet, so
+expect rough edges, and please report what you find: Ctrl+Shift+B reports a problem and Ctrl+Shift+F suggests a feature (both in the Help menu too). Reports go privately to Tin Pan's
 author and say they come from Linux, which distribution, desktop and display server (Wayland or X11), and
 what speech goes through; a problem report can include Tin Pan's log, with your user name taken out.
 
@@ -45,7 +45,8 @@ bar, or you can free the key in your desktop's keyboard settings. Keys to watch 
 
 ## Speech
 
-Tin Pan speaks through Orca or through Linda (NVDA for Linux). While Tin Pan is the active window, its
+Tin Pan is written to speak through Orca or through Linda (NVDA for Linux). This section says how that is
+meant to work; none of it has been tried on a real desktop yet. While Tin Pan is the active window, its
 messages are announcements your screen reader reads in its own voice. When you switch away, it still speaks:
 - with a recent Orca, or with Linda, through the screen reader itself (Linda answers Orca's way of being
   spoken to);
@@ -64,13 +65,13 @@ sign-in is saved in your keyring.
 Signing in with Google may be refused ("this browser or app may not be secure"). If it is, please report it.
 Signing in with an email code, or another account type, should work.
 
-## What's not there yet on Linux
+## Not finished or not tested on Linux
 
-- **Updates:** Tin Pan updates itself when it runs as an AppImage, from the AppImage and its signature on
-  the Releases page. Nobody has seen that work on a real Linux desktop yet; if it fails, download the new
-  AppImage by hand.
-- **WMA uploads:** WMA files can't be uploaded on Linux. MP3, M4A, WAV, FLAC, OGG and AAC can.
-- **ARM computers** (a Raspberry Pi, say) aren't built yet.
+- Tin Pan updates itself when it runs as an AppImage, from the AppImage and its signature on the Releases
+  page. Nobody has seen that work on a real Linux desktop yet; if it fails, download the new AppImage by
+  hand.
+- WMA files can't be uploaded on Linux. MP3, M4A, WAV, FLAC, OGG and AAC can.
+- There is no build for ARM computers (a Raspberry Pi, say) yet.
 
 Clean-up (Settings, Clean-up) is included in the AppImage and works as on Windows.
 
@@ -85,6 +86,6 @@ cd v2
 cargo build --release -p tinpan
 ```
 
-Install Rust from rustup.rs first. The first build compiles wxWidgets and takes a while. The program is
+Install Rust from rustup.rs first. The first build compiles the window toolkit and takes a while. The program is
 `target/release/tinpan`. For an AppImage, see `packaging/linux/make-appimage.sh`, which
 `.github/workflows/build-linux.yml` runs.

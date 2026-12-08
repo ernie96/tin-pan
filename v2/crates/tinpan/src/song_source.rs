@@ -206,70 +206,6 @@ pub fn decode_to_wav(input: &std::path::Path, output: &std::path::Path) -> Resul
     writer.finalize().map_err(|e| e.to_string())
 }
 
-/// Slices an audio file into sequential 16-bit PCM WAV parts of approximately `slice_seconds` each.
-/// If the final part would be less than 1 second long and earlier parts exist, it merges into the preceding part.
-#[allow(dead_code)]
-pub fn slice_audio(input: &std::path::Path, slice_seconds: f64, output_dir: &std::path::Path) -> Result<Vec<(std::path::PathBuf, f64)>, String> {
-    let ext = input.extension().and_then(|e| e.to_str());
-    let source = SongSource::new_with_hint(std::fs::read(input).map_err(|e| e.to_string())?, ext)?;
-    let channels = source.channels().get();
-    let sample_rate = source.sample_rate().get();
-    let frames_per_slice = (slice_seconds * sample_rate as f64).round() as usize;
-    let samples_per_slice = frames_per_slice * channels as usize;
-    let min_samples_for_last = (1.0 * sample_rate as f64).round() as usize * channels as usize;
-
-    let spec = hound::WavSpec {
-        channels,
-        sample_rate,
-        bits_per_sample: 16,
-        sample_format: hound::SampleFormat::Int,
-    };
-    std::fs::create_dir_all(output_dir).map_err(|e| e.to_string())?;
-
-    let mut slices = Vec::new();
-    let mut part_number = 1;
-    let mut current_samples = Vec::with_capacity(samples_per_slice);
-
-    for sample in source {
-        current_samples.push(sample);
-        if current_samples.len() >= samples_per_slice {
-            let part_path = output_dir.join(format!("part_{part_number:03}.wav"));
-            write_wav_slice(&part_path, spec, &current_samples)?;
-            let dur = current_samples.len() as f64 / (channels as f64 * sample_rate as f64);
-            slices.push((part_path, dur));
-            part_number += 1;
-            current_samples.clear();
-        }
-    }
-
-    if !current_samples.is_empty() {
-        if !slices.is_empty() && current_samples.len() < min_samples_for_last {
-            let (last_path, _) = slices.pop().unwrap();
-            let mut all_samples = Vec::new();
-            if let Ok(mut reader) = hound::WavReader::open(&last_path) {
-                for s in reader.samples::<i16>().flatten() {
-                    all_samples.push(s as f32 / 32767.0);
-                }
-            }
-            all_samples.extend(current_samples);
-            write_wav_slice(&last_path, spec, &all_samples)?;
-            let dur = all_samples.len() as f64 / (channels as f64 * sample_rate as f64);
-            slices.push((last_path, dur));
-        } else {
-            let part_path = output_dir.join(format!("part_{part_number:03}.wav"));
-            write_wav_slice(&part_path, spec, &current_samples)?;
-            let dur = current_samples.len() as f64 / (channels as f64 * sample_rate as f64);
-            slices.push((part_path, dur));
-        }
-    }
-
-    if slices.is_empty() {
-        return Err("No audio frames found in file.".into());
-    }
-
-    Ok(slices)
-}
-
 fn write_wav_slice(path: &std::path::Path, spec: hound::WavSpec, samples: &[f32]) -> Result<(), String> {
     let mut writer = hound::WavWriter::create(path, spec).map_err(|e| e.to_string())?;
     const FULL: f32 = 32767.0;
@@ -376,44 +312,6 @@ mod tests {
         assert!(reader.duration() > 48_000 * 10, "at least 10 seconds");
         assert!(copy.exists(), "the download is kept, as the default says");
         let _ = std::fs::remove_dir_all(work);
-    }
-
-    #[test]
-    fn slices_audio_into_parts_of_given_duration() {
-        let temp_dir = std::env::temp_dir().join(format!("tinpan-slice-test-{}", std::process::id()));
-        std::fs::create_dir_all(&temp_dir).unwrap();
-        let input_wav = temp_dir.join("test_input.wav");
-        let spec = hound::WavSpec {
-            channels: 2,
-            sample_rate: 44100,
-            bits_per_sample: 16,
-            sample_format: hound::SampleFormat::Int,
-        };
-        // 12 seconds of stereo audio (12 * 44100 = 529200 frames)
-        {
-            let mut writer = hound::WavWriter::create(&input_wav, spec).unwrap();
-            for i in 0..529200 {
-                let sample = ((i as f32 * 0.05).sin() * 10000.0) as i16;
-                writer.write_sample(sample).unwrap();
-                writer.write_sample(sample).unwrap();
-            }
-            writer.finalize().unwrap();
-        }
-
-        let out_dir = temp_dir.join("slices");
-        let slices = slice_audio(&input_wav, 5.0, &out_dir).unwrap();
-        assert_eq!(slices.len(), 3, "12 seconds sliced into 5s chunks yields 3 parts");
-        assert!((slices[0].1 - 5.0).abs() < 0.01, "Part 1 should be ~5.0s, was {}", slices[0].1);
-        assert!((slices[1].1 - 5.0).abs() < 0.01, "Part 2 should be ~5.0s, was {}", slices[1].1);
-        assert!((slices[2].1 - 2.0).abs() < 0.01, "Part 3 should be ~2.0s, was {}", slices[2].1);
-        for (path, _) in &slices {
-            assert!(path.exists());
-            let r = hound::WavReader::open(path).unwrap();
-            assert_eq!(r.spec().channels, 2);
-            assert_eq!(r.spec().sample_rate, 44100);
-        }
-
-        let _ = std::fs::remove_dir_all(temp_dir);
     }
 
     #[test]

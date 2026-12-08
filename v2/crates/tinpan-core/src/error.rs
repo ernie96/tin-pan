@@ -13,10 +13,6 @@ pub enum Error {
 
     #[error("{0}")]
     Io(String),
-
-    /// The caller cancelled the work (moved on to another song, closed a window).
-    #[error("cancelled")]
-    Cancelled,
 }
 
 impl Error {

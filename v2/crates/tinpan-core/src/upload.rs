@@ -11,7 +11,7 @@ use reqwest::Method;
 use reqwest::blocking::{Client, multipart};
 use serde_json::{Value, json};
 
-use crate::api::SunoApi;
+use crate::api::{SunoApi, escape};
 use crate::error::{Error, Result};
 use crate::i18n::{t, tf};
 use crate::json as sj;
@@ -20,10 +20,10 @@ use crate::json as sj;
 pub const EXTENSIONS: [&str; 6] = ["mp3", "m4a", "wav", "flac", "ogg", "aac"];
 
 /// The only storage host an upload may go to.
-pub const STORAGE_HOST: &str = "suno-uploads.s3.amazonaws.com";
+const STORAGE_HOST: &str = "suno-uploads.s3.amazonaws.com";
 
 /// A bound on what Tin Pan will push through a chosen file (not a Suno limit).
-pub const MAX_BYTES: u64 = 500 * 1024 * 1024;
+const MAX_BYTES: u64 = 500 * 1024 * 1024;
 
 const REQUIRED_FIELDS: [&str; 4] = ["AWSAccessKeyId", "key", "policy", "signature"];
 const PROCESSING_LIMIT: Duration = Duration::from_secs(5 * 60);
@@ -66,7 +66,7 @@ impl std::error::Error for PartUploadError {}
 
 /// Checks whether an upload status, error type or error message indicates content rejection
 /// (copyright, moderation, duplicate, existing recording, catalog match).
-pub fn is_upload_rejected(status: Option<&str>, error_type: Option<&str>, error_message: Option<&str>) -> bool {
+fn is_upload_rejected(status: Option<&str>, error_type: Option<&str>, error_message: Option<&str>) -> bool {
     let combined = format!(
         "{} {} {}",
         status.unwrap_or_default(),
@@ -78,16 +78,16 @@ pub fn is_upload_rejected(status: Option<&str>, error_type: Option<&str>, error_
 }
 
 /// Only an https address on Suno's storage host, with no port, user or fragment.
-pub fn is_storage(url: &str) -> bool {
+fn is_storage(url: &str) -> bool {
     let Some(rest) = url.strip_prefix("https://") else { return false };
     let host = rest.split(['/', '?']).next().unwrap_or("");
     host.eq_ignore_ascii_case(STORAGE_HOST) && !url.contains('#')
 }
 
 /// Checks the initializer's reply: an id, an allowed storage address, and every signed field.
-pub fn read_ticket(json: &str) -> Result<Ticket> {
+fn read_ticket(json: &str) -> Result<Ticket> {
     let broken = || Error::api(t("Suno didn't start the upload properly. Try again."));
-    let root: Value = serde_json::from_str(json).map_err(|_| Error::api(t("Suno sent a reply this app doesn't understand.")))?;
+    let root = sj::parse(json)?;
     let id = root.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()).ok_or_else(broken)?.to_string();
     let url = root.get("url").and_then(Value::as_str).ok_or_else(broken)?.to_string();
     if !is_storage(&url) {
@@ -121,6 +121,35 @@ fn checked_file(path: &Path) -> Result<(String, String, String)> {
     Ok((stem, extension, file_name))
 }
 
+/// A step of an audio upload: "" for how it's going, "upload-finish/" or "initialize-clip/".
+fn upload_path(upload_id: &str, step: &str) -> String {
+    format!("/api/uploads/audio/{}/{step}", escape(upload_id))
+}
+
+fn finish_body(file_name: &str, upload_type: &str) -> Value {
+    json!({ "agreed_to_vip_upload_terms": false, "upload_filename": file_name, "upload_type": upload_type })
+}
+
+/// What an uploaded song is finished with: its title, the accepted upload terms, and its lyrics if it has any.
+fn upload_metadata_body(title: &str, lyrics: &str) -> Value {
+    let mut body = json!({ "title": title, "is_audio_upload_tos_accepted": true });
+    if !lyrics.trim().is_empty() {
+        body["lyrics"] = json!(lyrics);
+    }
+    body
+}
+
+/// The new song's id from initialize-clip's reply: its clip_id, or the clip it answered with.
+fn made_clip_id(reply: &str) -> Result<String> {
+    sj::non_empty_string(reply, "clip_id")
+        .or_else(|| sj::find_clips_by_id(reply).ok().and_then(|c| c.into_iter().next()).map(|c| c.id))
+        .ok_or_else(|| Error::api(t("Suno processed the upload but didn't make a song from it. Refresh the library to check.")))
+}
+
+fn upload_failed() -> Error {
+    Error::api(t("The upload didn't go through. Check your internet connection and try again."))
+}
+
 impl SunoApi {
     fn start_upload(&self, extension: &str, upload_type: &str) -> Result<Ticket> {
         match self.send(Method::POST, "/api/uploads/audio/", Some(&json!({ "extension": extension, "is_stem_mix": false, "upload_type": upload_type }))) {
@@ -130,29 +159,31 @@ impl SunoApi {
         }
     }
 
+    /// Tells Suno the file is in its storage.
+    fn finish_upload(&self, upload_id: &str, file_name: &str, upload_type: &str) -> Result<String> {
+        self.send(Method::POST, &upload_path(upload_id, "upload-finish/"), Some(&finish_body(file_name, upload_type)))
+    }
+
+    /// Has Suno make a song of an upload it has checked; its reply names the song.
+    fn initialize_clip(&self, upload_id: &str) -> Result<String> {
+        self.send(Method::POST, &upload_path(upload_id, "initialize-clip/"), Some(&json!({ "user_reviewed_tags": true })))
+    }
+
     /// Sends a song file and makes a song of it; the new song's id. `stage` hears when Suno starts checking it.
     pub fn upload_song(&self, storage: &Client, path: &Path, title: &str, lyrics: &str, stage: &dyn Fn(Stage)) -> Result<String> {
         let (stem, extension, file_name) = checked_file(path)?;
         stage(Stage::Sending);
         let upload_id = self.send_with_retry(storage, path, &file_name, &extension, "file_upload")?;
-        let finish = json!({ "agreed_to_vip_upload_terms": false, "upload_filename": file_name, "upload_type": "file_upload" });
-        self.send(Method::POST, &format!("/api/uploads/audio/{}/upload-finish/", crate::api::escape(&upload_id)), Some(&finish))?;
+        self.finish_upload(&upload_id, &file_name, "file_upload")?;
         stage(Stage::Checking);
         let (processed_title, image) = self.wait_for_processing(&upload_id)?;
-        let reply = self.send(Method::POST, &format!("/api/uploads/audio/{}/initialize-clip/", crate::api::escape(&upload_id)), Some(&json!({ "user_reviewed_tags": true })))?;
-        let clip_id = sj::try_read_string(&reply, "clip_id")
-            .filter(|c| !c.is_empty())
-            .or_else(|| sj::find_clips_by_id(&reply).ok().and_then(|c| c.into_iter().next()).map(|c| c.id))
-            .ok_or_else(|| Error::api(t("Suno processed the upload but didn't make a song from it. Refresh the library to check.")))?;
+        let clip_id = made_clip_id(&self.initialize_clip(&upload_id)?)?;
         let name = if title.trim().is_empty() { processed_title.unwrap_or(stem) } else { title.trim().to_string() };
-        let mut body = json!({ "title": name, "is_audio_upload_tos_accepted": true });
-        if !lyrics.trim().is_empty() {
-            body["lyrics"] = json!(lyrics);
-        }
+        let mut body = upload_metadata_body(&name, lyrics);
         if let Some(image) = image.filter(|i| !i.trim().is_empty()) {
             body["image_url"] = json!(image);
         }
-        self.send(Method::POST, &format!("/api/gen/{}/set_metadata/", crate::api::escape(&clip_id)), Some(&body))?;
+        self.post_metadata(&clip_id, &body)?;
         log::info!("Uploaded {file_name} as clip {clip_id}");
         Ok(clip_id)
     }
@@ -162,18 +193,9 @@ impl SunoApi {
     pub(crate) fn upload_recording(&self, storage: &Client, path: &Path, upload_type: &str) -> Result<String> {
         let (_, extension, file_name) = checked_file(path)?;
         let upload_id = self.send_with_retry(storage, path, &file_name, &extension, upload_type)?;
-        let finish = json!({ "agreed_to_vip_upload_terms": false, "upload_filename": file_name, "upload_type": upload_type });
-        self.send(Method::POST, &format!("/api/uploads/audio/{}/upload-finish/", crate::api::escape(&upload_id)), Some(&finish))?;
+        self.finish_upload(&upload_id, &file_name, upload_type)?;
         self.wait_for_processing(&upload_id)?;
         Ok(upload_id)
-    }
-
-    pub fn upload_part(&self, storage: &Client, path: &Path, file_name: &str) -> Result<String> {
-        self.upload_part_slice(storage, path, file_name).map_err(|e| match e {
-            PartUploadError::Error(err) => err,
-            PartUploadError::Rejected(reason) => Error::api(crate::i18n::tf("Suno turned down a part of the song: {0}", &[&reason])),
-            PartUploadError::RateLimited(_) => Error::api(t("Suno says too many requests. Wait a minute and try again.")),
-        })
     }
 
     /// Sends a single WAV slice of a track and initializes it as an upload clip, returning granular error classification.
@@ -188,19 +210,17 @@ impl SunoApi {
             }
         };
 
-        if let Err(transient) = post_to_storage(storage, &ticket, path, file_name) {
-            log::warn!("Storage POST failed (transient={transient}), trying one more time with fresh ticket");
-            let ticket2 = self.start_upload("wav", "studio_file_upload").map_err(PartUploadError::Error)?;
-            post_to_storage(storage, &ticket2, path, file_name).map_err(|_| PartUploadError::Error(Error::api(t("The upload didn't go through. Check your internet connection and try again."))))?;
-        }
-
-        let upload_id = ticket.id;
-        let finish = json!({
-            "agreed_to_vip_upload_terms": false,
-            "upload_filename": file_name,
-            "upload_type": "studio_file_upload"
-        });
-        if let Err(e) = self.send(Method::POST, &format!("/api/uploads/audio/{}/upload-finish/", crate::api::escape(&upload_id)), Some(&finish)) {
+        // The upload to finish is the one that got the file: the second ticket's when the first one failed.
+        let upload_id = match post_to_storage(storage, &ticket, path, file_name) {
+            Ok(()) => ticket.id,
+            Err(transient) => {
+                log::warn!("Storage POST failed (transient={transient}), trying one more time with fresh ticket");
+                let ticket2 = self.start_upload("wav", "studio_file_upload").map_err(PartUploadError::Error)?;
+                post_to_storage(storage, &ticket2, path, file_name).map_err(|_| PartUploadError::Error(upload_failed()))?;
+                ticket2.id
+            }
+        };
+        if let Err(e) = self.finish_upload(&upload_id, file_name, "studio_file_upload") {
             if e.status() == Some(429) || e.to_string().contains("too many requests") {
                 return Err(PartUploadError::RateLimited(Duration::from_secs(15)));
             }
@@ -209,8 +229,8 @@ impl SunoApi {
 
         let until = Instant::now() + Duration::from_secs(3 * 60);
         loop {
-            let reply = match self.send(Method::GET, &format!("/api/uploads/audio/{}/", crate::api::escape(&upload_id)), None) {
-                Ok(r) => r,
+            let reply = match self.send(Method::GET, &upload_path(&upload_id, ""), None) {
+                Ok(r) => sj::parse_or_null(&r),
                 Err(e) => {
                     // Asked to wait: waits, but never past the deadline below.
                     if e.status() == Some(429) && Instant::now() < until {
@@ -221,9 +241,9 @@ impl SunoApi {
                 }
             };
 
-            let status = sj::try_read_string(&reply, "status");
-            let err_type = sj::try_read_string(&reply, "error_type");
-            let err_msg = sj::try_read_string(&reply, "error_message");
+            let status = sj::string_in(&reply, "status");
+            let err_type = sj::string_in(&reply, "error_type");
+            let err_msg = sj::string_in(&reply, "error_message");
 
             if status.as_deref() == Some("complete") {
                 break;
@@ -244,7 +264,7 @@ impl SunoApi {
             thread::sleep(Duration::from_secs(3));
         }
 
-        let init_reply = match self.send(Method::POST, &format!("/api/uploads/audio/{}/initialize-clip/", crate::api::escape(&upload_id)), Some(&json!({ "user_reviewed_tags": true }))) {
+        let init_reply = match self.initialize_clip(&upload_id) {
             Ok(r) => r,
             Err(e) => {
                 if e.status() == Some(429) {
@@ -254,19 +274,13 @@ impl SunoApi {
             }
         };
 
-        let clip_id = sj::try_read_string(&init_reply, "clip_id")
-            .filter(|c| !c.is_empty())
-            .or_else(|| sj::find_clips_by_id(&init_reply).ok().and_then(|c| c.into_iter().next()).map(|c| c.id))
-            .ok_or_else(|| PartUploadError::Error(Error::api(t("Suno processed the upload but didn't make a song from it. Refresh the library to check."))))?;
-
-        Ok(clip_id)
+        made_clip_id(&init_reply).map_err(PartUploadError::Error)
     }
 
     /// Assembles uploaded part clips in Suno Studio, exports the full song, and returns the rendered clip's ID.
     pub fn assemble_and_render_studio_song(
         &self,
         title: &str,
-        _lyrics: &str,
         parts: &[(String, f64)],
         on_progress: &dyn Fn(&str),
     ) -> Result<String> {
@@ -274,7 +288,7 @@ impl SunoApi {
             return Err(Error::api(t("Suno couldn't render the song in Studio.")));
         }
         let seed_clip_id = &parts[0].0;
-        on_progress(&t("Arranging song in Suno Studio..."));
+        on_progress(&t("Arranging the song in Suno Studio."));
 
         // 1. Create or load the Studio project for the seed clip
         let proj_reply = self.send(
@@ -291,8 +305,7 @@ impl SunoApi {
             &format!("/api/studio/project/{}", crate::api::escape(&project_id)),
             None,
         )?;
-        let root: Value = serde_json::from_str(&get_reply)
-            .map_err(|_| Error::api(t("Suno sent a reply this app doesn't understand.")))?;
+        let root = sj::parse(&get_reply)?;
         let mut state = root.get("state").and_then(Value::as_object)
             .ok_or_else(|| Error::api(t("Suno returned a Studio project without arrangement state.")))?
             .clone();
@@ -441,8 +454,7 @@ impl SunoApi {
             &format!("/api/studio/project/{}", crate::api::escape(&project_id)),
             None,
         )?;
-        let fresh_root: Value = serde_json::from_str(&fresh_reply)
-            .map_err(|_| Error::api(t("Suno sent a reply this app doesn't understand.")))?;
+        let fresh_root = sj::parse(&fresh_reply)?;
         let fresh_version_id = fresh_root.get("latest_version_id").and_then(Value::as_str).map(|s| s.to_string());
         let fresh_state = fresh_root.get("state").cloned().unwrap_or(Value::Object(state));
 
@@ -485,11 +497,7 @@ impl SunoApi {
 
     /// Sets the final metadata (title, lyrics, terms acceptance) on a clip.
     pub fn set_metadata(&self, clip_id: &str, title: &str, lyrics: &str) -> Result<()> {
-        let mut body = json!({ "title": title, "is_audio_upload_tos_accepted": true });
-        if !lyrics.trim().is_empty() {
-            body["lyrics"] = json!(lyrics);
-        }
-        self.send(Method::POST, &format!("/api/gen/{}/set_metadata/", crate::api::escape(clip_id)), Some(&body)).map(drop)
+        self.post_metadata(clip_id, &upload_metadata_body(title, lyrics))
     }
 
     /// A signed ticket can't be replayed, so a dropped connection or a storage error gets one more try with a fresh one.
@@ -506,18 +514,18 @@ impl SunoApi {
                 }
             }
         }
-        Err(Error::api(t("The upload didn't go through. Check your internet connection and try again.")))
+        Err(upload_failed())
     }
 
     /// Suno's title and cover for the upload once it's checked, or why it failed.
     fn wait_for_processing(&self, upload_id: &str) -> Result<(Option<String>, Option<String>)> {
         let until = Instant::now() + PROCESSING_LIMIT;
         loop {
-            let reply = self.send(Method::GET, &format!("/api/uploads/audio/{}/", crate::api::escape(upload_id)), None)?;
-            match sj::try_read_string(&reply, "status").as_deref() {
-                Some("complete") => return Ok((sj::try_read_string(&reply, "title"), sj::try_read_string(&reply, "image_url"))),
+            let reply = sj::parse_or_null(&self.send(Method::GET, &upload_path(upload_id, ""), None)?);
+            match sj::string_in(&reply, "status").as_deref() {
+                Some("complete") => return Ok((sj::string_in(&reply, "title"), sj::string_in(&reply, "image_url"))),
                 Some("error") => {
-                    return Err(Error::api(match sj::try_read_string(&reply, "error_message").filter(|m| !m.trim().is_empty()) {
+                    return Err(Error::api(match sj::string_in(&reply, "error_message").filter(|m| !m.trim().is_empty()) {
                         Some(why) => tf("Suno couldn't process the upload: {0}", &[&why.trim()]),
                         None => t("Suno couldn't process the upload."),
                     }));
@@ -533,7 +541,7 @@ impl SunoApi {
 }
 
 /// The picture types Suno takes for covers.
-pub const PICTURE_EXTENSIONS: [&str; 4] = ["jpg", "jpeg", "png", "webp"];
+const PICTURE_EXTENSIONS: [&str; 4] = ["jpg", "jpeg", "png", "webp"];
 
 impl SunoApi {
     /// Sends a picture for a cover; its upload's id once Suno approves it.
@@ -550,7 +558,7 @@ impl SunoApi {
         let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         if post_to_storage(storage, &ticket, path, &name).is_err() {
             log::warn!("Picture storage POST failed");
-            return Err(Error::api(t("The upload didn't go through. Check your internet connection and try again.")));
+            return Err(upload_failed());
         }
         let reply = self.send(Method::POST, &format!("/api/uploads/image/{}/upload-finish/", crate::api::escape(&ticket.id)), Some(&json!({})))?;
         if sj::try_read_string(&reply, "moderation_status").is_some_and(|s| s != "approved") {
@@ -595,6 +603,31 @@ mod tests {
         assert!(read_ticket(&good.replace(r#""policy":"p","#, "")).is_err());
         assert!(!is_storage("http://suno-uploads.s3.amazonaws.com/"));
         assert!(!is_storage("https://suno-uploads.s3.amazonaws.com.evil.com/"));
+    }
+
+    #[test]
+    fn upload_steps_keep_suno_s_paths_and_bodies() {
+        assert_eq!(upload_path("u-1", ""), "/api/uploads/audio/u-1/");
+        assert_eq!(upload_path("u-1", "upload-finish/"), "/api/uploads/audio/u-1/upload-finish/");
+        assert_eq!(upload_path("u 1", "initialize-clip/"), "/api/uploads/audio/u%201/initialize-clip/");
+        assert_eq!(
+            finish_body("Song.mp3", "file_upload").to_string(),
+            r#"{"agreed_to_vip_upload_terms":false,"upload_filename":"Song.mp3","upload_type":"file_upload"}"#
+        );
+        assert_eq!(
+            finish_body("Part 1.wav", "studio_file_upload").to_string(),
+            r#"{"agreed_to_vip_upload_terms":false,"upload_filename":"Part 1.wav","upload_type":"studio_file_upload"}"#
+        );
+        assert_eq!(upload_metadata_body("Song", " \n").to_string(), r#"{"is_audio_upload_tos_accepted":true,"title":"Song"}"#);
+        assert_eq!(upload_metadata_body("Song", " la ").to_string(), r#"{"is_audio_upload_tos_accepted":true,"lyrics":" la ","title":"Song"}"#);
+    }
+
+    #[test]
+    fn the_new_song_s_id_is_read_from_either_reply_shape() {
+        assert_eq!(made_clip_id(r#"{"clip_id":"c1"}"#).unwrap(), "c1");
+        assert_eq!(made_clip_id(r#"{"clip_id":"","id":"c2","audio_url":""}"#).unwrap(), "c2");
+        assert_eq!(made_clip_id(r#"{"clips":[{"id":"c3"}]}"#).unwrap(), "c3");
+        assert!(made_clip_id("{}").is_err() && made_clip_id("<html>").is_err());
     }
 
     #[test]

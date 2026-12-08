@@ -1,0 +1,293 @@
+//! The network thread's uploads: a song as one file, or in parts put together in Suno Studio (premier).
+
+use std::path::{Path, PathBuf};
+use std::thread;
+
+use tinpan_core::Error;
+use tinpan_core::api::SunoApi;
+use tinpan_core::clip::SunoClip;
+use tinpan_core::i18n::{plural, t, tf};
+
+use super::Response;
+
+/// Uploads a song, whole or in parts (premier), and removes its work folder afterwards.
+pub(super) fn upload_song(api: &SunoApi, path: PathBuf, title: String, lyrics: String, limits: Option<tinpan_core::billing::UploadLimits>, premier: bool, report: &dyn Fn(Response)) -> Vec<Response> {
+    let work = std::env::temp_dir().join("TinPanUpload").join(uuid_like());
+    let uploaded = if premier {
+        upload_premier(api, &path, &title, &lyrics, &work, &report)
+    } else {
+        let stage = |stage: tinpan_core::upload::Stage| {
+            if stage == tinpan_core::upload::Stage::Checking {
+                report(Response::Progress(tf("Suno is checking {0}. This can take a minute or two.", &[&title])));
+            }
+        };
+        let ready = uploadable(&path, &work, limits);
+        ready.and_then(|file| api.upload_song(&tinpan_core::update::client(), &file, &title, &lyrics, &stage)).and_then(|id| {
+            api.clips(&[id.as_str()])?.into_iter().find(|c| c.id == id).ok_or_else(|| Error::api(t("Suno processed the upload but didn't make a song from it. Refresh the library to check.")))
+        })
+    };
+    if work.exists()
+        && let Err(e) = std::fs::remove_dir_all(&work)
+    {
+        log::warn!("Couldn't remove an upload work folder: {e}");
+    }
+    vec![uploaded.map(|clip| Response::Uploaded { clip: Box::new(clip), title }).unwrap_or_else(Response::Failed)]
+}
+
+/// A folder name of its own for one upload's work.
+fn uuid_like() -> String {
+    format!("{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()))
+}
+
+/// The file to send: as it is when Suno takes its type, otherwise converted to M4A in `work` (named like the
+/// original), and then checked against the plan's lengths, as Tin Pan 1 does.
+fn uploadable(path: &Path, work: &Path, limits: Option<tinpan_core::billing::UploadLimits>) -> Result<PathBuf, Error> {
+    use tinpan_core::clip::format_time;
+    let extension = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if tinpan_core::upload::EXTENSIONS.contains(&extension.as_str()) {
+        return Ok(path.to_path_buf());
+    }
+    std::fs::create_dir_all(work).map_err(|e| Error::Io(e.to_string()))?;
+    let stem = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "upload".into());
+    let target = work.join(format!("{stem}.m4a"));
+    if let Err(e) = crate::to_m4a::convert(path, &target) {
+        log::warn!("Couldn't convert {extension} to M4A: {e}");
+        return Err(Error::api(if cfg!(windows) {
+            t("Windows couldn't turn this file into M4A for uploading. Try an MP3, WAV or M4A file.")
+        } else {
+            t("Tin Pan can't turn this kind of file into M4A on this system. Try an MP3, WAV or M4A file.")
+        }));
+    }
+    let seconds = crate::uploads::length_of(&target).flatten();
+    if let (Some(seconds), Some(limits)) = (seconds, limits) {
+        if let Some(min) = limits.min_seconds().filter(|m| seconds < *m) {
+            return Err(Error::api(tf("That song is {0}. Suno takes uploads of at least {1}.", &[&format_time(seconds), &format_time(min)])));
+        }
+        if let Some(max) = limits.max_seconds().filter(|m| seconds > *m) {
+            return Err(Error::api(tf("That song is {0}. Suno takes uploads of up to {1} on this account.", &[&format_time(seconds), &format_time(max)])));
+        }
+    }
+    Ok(target)
+}
+
+struct PremierUploadGuard<'a> {
+    api: &'a SunoApi,
+    parts: Vec<(String, f64)>,
+    completed: bool,
+}
+
+impl<'a> PremierUploadGuard<'a> {
+    fn new(api: &'a SunoApi) -> Self {
+        Self {
+            api,
+            parts: Vec::new(),
+            completed: false,
+        }
+    }
+
+    fn push(&mut self, clip_id: String, duration: f64) {
+        self.parts.push((clip_id, duration));
+    }
+
+    fn cleanup_to_trash(&mut self) {
+        if !self.parts.is_empty() {
+            let part_ids: Vec<&str> = self.parts.iter().map(|(id, _)| id.as_str()).collect();
+            log::info!("Moving {} premier upload parts to trash", part_ids.len());
+            if let Err((_, e)) = self.api.set_trashed(&part_ids, true) {
+                log::warn!("Moving upload parts to trash failed: {e}");
+            }
+            self.parts.clear();
+        }
+    }
+}
+
+impl<'a> Drop for PremierUploadGuard<'a> {
+    fn drop(&mut self) {
+        if !self.completed {
+            self.cleanup_to_trash();
+        }
+    }
+}
+
+/// What's said while a part waits out Suno's rate limit.
+fn rate_limit_text(part_number: usize, delay: std::time::Duration) -> String {
+    tf("Suno says too many requests. Trying part {0} again in {1}.", &[&part_number.to_string(), &plural(delay.as_secs() as i64, "{0} second", "{0} seconds")])
+}
+
+/// Asks every 4 seconds, for up to 10 minutes, until the rendered song is complete.
+fn rendered_clip(api: &SunoApi, rendered_id: &str) -> Result<SunoClip, Error> {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10 * 60);
+    let mut finished_clip = None;
+    while std::time::Instant::now() < until {
+        thread::sleep(std::time::Duration::from_secs(4));
+        match api.clips(&[rendered_id]) {
+            Ok(clips) => {
+                if let Some(clip) = clips.into_iter().find(|c| c.id == rendered_id) {
+                    if clip.is_complete() {
+                        finished_clip = Some(clip);
+                        break;
+                    }
+                    if clip.status.as_deref() == Some("error") || clip.status.as_deref() == Some("failed") {
+                        return Err(Error::api(t("Suno couldn't render the song in Studio.")));
+                    }
+                }
+            }
+            Err(e) => log::warn!("Polling rendered clip {rendered_id}: {e}"),
+        }
+    }
+    finished_clip.ok_or_else(|| Error::api(t("Suno took too long processing the upload. It may still appear in your library later.")))
+}
+
+/// Premier upload: slices into parts with dynamic slice shrinking on moderation/rejection,
+/// uploads each part, arranges them in Suno Studio, renders the full song via Studio fullsong_export,
+/// and cleans up the part clips into the trash.
+fn upload_premier(
+    api: &SunoApi,
+    path: &Path,
+    title: &str,
+    lyrics: &str,
+    work: &Path,
+    report: &dyn Fn(Response),
+) -> Result<SunoClip, Error> {
+    use tinpan_core::upload::PartUploadError;
+
+    // If non-standard format (e.g. WMA), convert first
+    let source_path = uploadable(path, work, None)?;
+
+    // Load and decode the song for dynamic variable slicing
+    let decoded = crate::song_source::DecodedSong::load(&source_path)
+        .map_err(Error::api)?;
+    let sample_rate = decoded.sample_rate;
+    let total_frames = decoded.total_frames;
+    let min_slice_frames = sample_rate as usize; // 1 second minimum
+    let default_slice_duration = 5.0; // 5.0 seconds
+    let default_slice_frames = (default_slice_duration * sample_rate as f64).round() as usize;
+    let estimated_total_parts = ((total_frames as f64) / (default_slice_frames as f64)).ceil() as usize;
+
+    let slices_dir = work.join("slices");
+    let _ = std::fs::create_dir_all(&slices_dir);
+
+    let client = tinpan_core::update::client();
+    let mut current_frame = 0;
+    let mut candidate_frames = default_slice_frames.min(total_frames);
+    let mut guard = PremierUploadGuard::new(api);
+    let mut part_number = 0;
+    let mut skipped_count = 0;
+
+    while current_frame < total_frames {
+        let remaining_frames = total_frames - current_frame;
+        candidate_frames = candidate_frames.min(remaining_frames);
+        let mut candidate_duration = candidate_frames as f64 / sample_rate as f64;
+        part_number += 1;
+
+        let part_path = slices_dir.join(format!("part_{part_number:03}.wav"));
+        let mut actual_dur = decoded.write_slice(current_frame, candidate_frames, &part_path).map_err(Error::api)?;
+        let part_name = format!("part_{part_number:03}.wav");
+
+        let total_display = part_number.max(estimated_total_parts);
+        report(Response::Progress(tf(
+            "Uploading part {0} of {1}.",
+            &[&part_number.to_string(), &total_display.to_string()],
+        )));
+
+        let mut attempt = 0;
+        let max_retries = 5;
+        let mut slice_done = false;
+
+        while attempt < max_retries {
+            attempt += 1;
+            match api.upload_part_slice(&client, &part_path, &part_name) {
+                Ok(clip_id) => {
+                    guard.push(clip_id, actual_dur);
+                    current_frame += candidate_frames;
+                    candidate_frames = default_slice_frames; // Reset for next segment
+                    slice_done = true;
+                    break;
+                }
+                Err(PartUploadError::RateLimited(delay)) => {
+                    log::warn!("Rate limited on part {part_number}, waiting {}s", delay.as_secs());
+                    report(Response::Progress(rate_limit_text(part_number, delay)));
+                    thread::sleep(delay);
+                }
+                Err(PartUploadError::Rejected(reason)) => {
+                    log::warn!("Part {part_number} rejected ({candidate_duration:.1}s): {reason}");
+                    if candidate_frames > min_slice_frames {
+                        let next_sec = (candidate_duration / 2.0).max(1.0);
+                        candidate_frames = (next_sec * sample_rate as f64).round() as usize;
+                        candidate_frames = candidate_frames.max(min_slice_frames).min(remaining_frames);
+                        let new_sec = candidate_frames as f64 / sample_rate as f64;
+                        report(Response::Progress(tf(
+                            "Suno turned down part {0}. Trying it again at {1} seconds long.",
+                            &[&part_number.to_string(), &format!("{new_sec:.1}")],
+                        )));
+                        // Re-slice with smaller duration and update actual_dur
+                        actual_dur = decoded.write_slice(current_frame, candidate_frames, &part_path).map_err(Error::api)?;
+                        candidate_duration = actual_dur;
+                        attempt = 0; // Fresh attempt cycle for new slice duration
+                    } else {
+                        // Rejected even at 1 second minimum! Skip this 1 second region to keep going
+                        let current_sec = current_frame as f64 / sample_rate as f64;
+                        skipped_count += 1;
+                        report(Response::Progress(tf(
+                            "Suno turned down the audio at {0}. Skipping that part and carrying on.",
+                            &[&tinpan_core::clip::format_time(current_sec)],
+                        )));
+                        current_frame += candidate_frames;
+                        candidate_frames = default_slice_frames;
+                        slice_done = true;
+                        break;
+                    }
+                }
+                Err(PartUploadError::Error(e)) => {
+                    if e.status() == Some(429) || e.to_string().contains("too many requests") || e.to_string().contains("rate limit") {
+                        let delay = std::time::Duration::from_secs(10 * attempt as u64);
+                        report(Response::Progress(rate_limit_text(part_number, delay)));
+                        thread::sleep(delay);
+                        continue;
+                    }
+                    if attempt <= 2 {
+                        log::warn!("Transient upload error on part {part_number}, retrying: {e}");
+                        thread::sleep(std::time::Duration::from_secs(3));
+                        continue;
+                    }
+                    return Err(e);
+                }
+            }
+        }
+
+        // Out of tries, at whatever length: stop, rather than try the same part forever.
+        if !slice_done {
+            return Err(Error::api(tf("Failed to upload part {0} after multiple attempts.", &[&part_number.to_string()])));
+        }
+    }
+
+    if guard.parts.is_empty() {
+        return Err(Error::api(t("Suno turned down every part of the audio.")));
+    }
+
+    if skipped_count > 0 {
+        report(Response::Progress(plural(
+            skipped_count,
+            "All parts uploaded; {0} that Suno turned down was skipped.",
+            "All parts uploaded; {0} that Suno turned down were skipped.",
+        )));
+    }
+
+    // 3. Assemble and render in Suno Studio
+    let progress_callback = |msg: &str| {
+        report(Response::Progress(msg.to_string()));
+    };
+    let rendered_id = api.assemble_and_render_studio_song(title, &guard.parts, &progress_callback)?;
+
+    // 4. Poll until the rendered clip is complete
+    let clip = rendered_clip(api, &rendered_id)?;
+
+    // 5. Clean up temporary upload parts into Suno's trash
+    guard.cleanup_to_trash();
+    guard.completed = true;
+
+    // 6. Set final metadata
+    let _ = api.set_metadata(&rendered_id, title, lyrics);
+
+    Ok(clip)
+}

@@ -29,8 +29,9 @@ pub fn spoken(name: &str) -> String {
 }
 
 /// The choices for an output, and which is chosen: optionally None, then the default, then every connected
-/// output, then the chosen one when it isn't connected now. None stands for no output at all.
-pub fn choices(include_none: bool, current: Option<&str>) -> (Vec<Option<String>>, Vec<String>, usize) {
+/// output, then the chosen one when it isn't connected now. None stands for no output at all. With `mark_chosen`
+/// the chosen one says so, for the pickers; Settings' lists show it as their selection.
+pub fn choices(include_none: bool, current: Option<&str>, mark_chosen: bool) -> (Vec<Option<String>>, Vec<String>, usize) {
     let connected = player::outputs();
     let mut names: Vec<Option<String>> = Vec::new();
     if include_none {
@@ -48,6 +49,9 @@ pub fn choices(include_none: bool, current: Option<&str>) -> (Vec<Option<String>
         .iter()
         .map(|n| {
             let mut line = n.as_deref().map_or_else(|| t("None"), spoken);
+            if mark_chosen && n.as_deref() == current {
+                line = format!("{line}, {}", t("chosen"));
+            }
             if n.as_deref().is_some_and(|n| !n.is_empty() && !connected.iter().any(|c| c == n)) {
                 line = format!("{line}, {}", t("not connected"));
             }
@@ -106,7 +110,7 @@ impl App {
     /// Playback menu, Audio output.
     pub(crate) fn choose_output(&mut self) {
         let current = self.main_output();
-        let (names, lines, _) = choices(false, Some(&current));
+        let (names, lines, _) = choices(false, Some(&current), true);
         let Some(i) = dialogs::pick(&self.frame, &t("Audio output. Enter plays songs there."), &lines) else { return };
         let name = names[i].clone().unwrap_or_default();
         self.set_main_output(name.clone());
@@ -117,7 +121,7 @@ impl App {
     /// Playback menu, Second audio output: the one Ctrl+Shift+F12 flips to and back; or none.
     pub(crate) fn choose_second_output(&mut self) {
         let current = self.second_output();
-        let (names, lines, _) = choices(true, current.as_deref());
+        let (names, lines, _) = choices(true, current.as_deref(), true);
         let Some(i) = dialogs::pick(&self.frame, &t("Second audio output, for Ctrl+Shift+F12. Enter chooses it."), &lines) else { return };
         let name = names[i].clone();
         self.set_second_output(name.clone());

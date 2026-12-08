@@ -469,7 +469,7 @@ impl GenerateRequest {
         ];
         checks.into_iter().find_map(|(name, value, limit)| {
             let length = value.encode_utf16().count();
-            (limit > 0 && length > limit).then(|| tf("{0} is {1} characters. This model allows {2}.", &[&name, &length, &limit]))
+            (limit > 0 && length > limit).then(|| tf("{0} is {1} characters. The limit is {2}.", &[&name, &length, &limit]))
         })
     }
 
@@ -805,7 +805,7 @@ mod tests {
         let mut r = GenerateRequest::new("m", Mode::Simple);
         r.description = Some("a".repeat(11));
         let limits = MaxLengths { description: 10, ..MaxLengths::default() };
-        assert_eq!(r.check_lengths(limits).as_deref(), Some("Description is 11 characters. This model allows 10."));
+        assert_eq!(r.check_lengths(limits).as_deref(), Some("Description is 11 characters. The limit is 10."));
         assert_eq!(percent(" 42,5 ", "Weirdness"), Ok(Some(42.5)));
         assert!(percent("200", "Weirdness").is_err());
         assert_eq!(percent("", "Weirdness"), Ok(None));

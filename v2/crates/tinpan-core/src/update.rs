@@ -99,7 +99,7 @@ struct Asset {
 
 /// The client for GitHub: no 30-second limit, since the exe is big; checks and downloads set their own.
 pub fn client() -> Client {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::clerk::use_ring();
     Client::builder().user_agent(format!("TinPan/{}", crate::version())).build().expect("the HTTP client builds")
 }
 
@@ -186,8 +186,8 @@ pub fn download(http: &Client, update: &UpdateInfo, progress: &dyn Fn(f64)) -> R
         let _ = std::fs::remove_file(target);
         text
     };
-    std::fs::create_dir_all(folder()).map_err(|_| t("Couldn't download the update. Check your internet connection and try again."))?;
     let offline = || t("Couldn't download the update. Check your internet connection and try again.");
+    std::fs::create_dir_all(folder()).map_err(|_| offline())?;
     let signature = http.get(&update.signature_url).timeout(Duration::from_secs(60)).send().and_then(|r| r.error_for_status()).and_then(|r| r.text()).map_err(|_| offline())?;
     // A download that stalls still ends.
     let mut response = http.get(&update.download_url).timeout(Duration::from_secs(15 * 60)).send().and_then(|r| r.error_for_status()).map_err(|_| offline())?;

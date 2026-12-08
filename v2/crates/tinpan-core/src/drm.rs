@@ -9,11 +9,12 @@ use aes_gcm::{Aes256Gcm, Nonce};
 use base64::Engine;
 use sha2::{Digest, Sha256};
 
+use crate::api::escape;
 use crate::clip::SunoClip;
 use crate::error::{Error, Result};
 use crate::i18n::t;
 
-pub const DEFAULT_CDN_TEMPLATE: &str = "https://d2lwuy8qc234o3.cloudfront.net/1/clip/{0}.m4a";
+const DEFAULT_CDN_TEMPLATE: &str = "https://d2lwuy8qc234o3.cloudfront.net/1/clip/{0}.m4a";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SunoRights {
@@ -26,15 +27,6 @@ pub struct SunoRights {
 
 pub fn default_media_url(clip_id: &str) -> String {
     DEFAULT_CDN_TEMPLATE.replace("{0}", &escape(clip_id))
-}
-
-fn escape(s: &str) -> String {
-    s.bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
 }
 
 pub fn is_forbidden_decoy(url: Option<&str>) -> bool {

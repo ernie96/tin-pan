@@ -50,19 +50,22 @@ fn refusal_of(status: u16, wait: Option<i64>, body: &str, fallback: String) -> E
 /// The HTTP client every Suno call shares: one connection pool, a browser's user agent, no cookie jar
 /// of its own (Tin Pan sends its cookies itself).
 pub fn http_client() -> Client {
-    // ring as rustls' crypto, picked once for the whole process.
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    Client::builder()
-        .user_agent(USER_AGENT)
-        .timeout(Duration::from_secs(30))
-        .build()
-        .expect("the HTTP client builds")
+    builder().build().expect("the HTTP client builds")
 }
 
 /// The same, for asking where a link leads without going there.
-pub fn no_redirects_client() -> Client {
+pub(crate) fn no_redirects_client() -> Client {
+    builder().redirect(reqwest::redirect::Policy::none()).build().expect("the HTTP client builds")
+}
+
+fn builder() -> reqwest::blocking::ClientBuilder {
+    use_ring();
+    Client::builder().user_agent(USER_AGENT).timeout(Duration::from_secs(30))
+}
+
+/// ring as rustls' crypto, picked once for the whole process. Every client is built after this.
+pub(crate) fn use_ring() {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    Client::builder().user_agent(USER_AGENT).timeout(Duration::from_secs(30)).redirect(reqwest::redirect::Policy::none()).build().expect("the HTTP client builds")
 }
 
 pub struct ClerkSession {
@@ -80,10 +83,6 @@ pub struct ClerkSession {
 impl ClerkSession {
     pub fn new(http: Client, cookies: SunoCookies) -> Self {
         Self { http, cookies, clerk_base: None, session_id: None, jwt: None, user_name: None, cookies_changed: false }
-    }
-
-    pub fn is_ready(&self) -> bool {
-        self.session_id.is_some()
     }
 
     /// Finds the active session. SignInRequired when there's none.
@@ -121,7 +120,7 @@ impl ClerkSession {
             // Clerk answers {"response": null} when this browser has no signed-in client left.
             let client = root.get("response").unwrap_or(&root);
             let Some(sid) = client.get("last_active_session_id").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
-                return Err(Error::SignInRequired(t("Not signed in to Suno.")));
+                return Err(Error::SignInRequired(t("Not signed in.")));
             };
             self.user_name = user_name(client, sid);
             self.session_id = Some(sid.to_string());
@@ -149,7 +148,7 @@ impl ClerkSession {
         let status = response.status().as_u16();
         if matches!(status, 401 | 403 | 404) {
             self.session_id = None;
-            return Err(Error::SignInRequired(t("Not signed in to Suno.")));
+            return Err(Error::SignInRequired(t("Not signed in.")));
         }
         if !response.status().is_success() {
             let error = refusal(response, tf("Couldn't refresh the Suno sign-in ({0}).", &[&status]));
@@ -176,7 +175,7 @@ impl ClerkSession {
         if let Some(body) = body {
             request = request.header(CONTENT_TYPE, "application/json").body(body.to_string());
         }
-        let response = request.send().map_err(|_| Error::api(t("Can't reach Suno. Check your internet connection.")))?;
+        let response = request.send().map_err(|_| crate::api::cant_reach_suno())?;
         let before = self.cookies.client().map(str::to_string);
         for value in response.headers().get_all(SET_COOKIE) {
             if let Ok(text) = value.to_str() {

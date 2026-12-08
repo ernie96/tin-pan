@@ -1,29 +1,33 @@
 # Tin Pan
 
-An unofficial Windows client for [Suno](https://suno.com). Browse and play your library and playlists, make songs, extend, cover and remaster them, and download them. Not affiliated with Suno.
+An unofficial client for [Suno](https://suno.com). Browse and play your library and playlists, make songs, extend, cover and remaster them, and download them. Not affiliated with Suno.
 
 Tin Pan, like all my apps, is dedicated to Jenni and Diana.
 
+The current app is Tin Pan 2, in the `v2` folder. It runs on Windows, and there are early test builds for macOS and Linux.
+
 ## Get it
 
-Download `TinPan.exe` from the [latest release](https://github.com/ernie96/tin-pan/releases/latest) and run it. It is one file and needs nothing installed (it uses the WebView2 that comes with Windows 10 and 11). Press F1 anywhere for help, Alt for the menu bar, and Ctrl+F1 for every command.
+All three downloads are on the [latest release](https://github.com/ernie96/tin-pan/releases/latest).
 
-The full guide is in [TinPan/README.md](TinPan/README.md), and what changed is in [TinPan/CHANGELOG.md](TinPan/CHANGELOG.md).
+- Windows: download `TinPan.exe` and run it. It is one file and needs nothing installed (it uses the WebView2 that comes with Windows 10 and 11).
+- macOS: `TinPan.dmg`, one app for Intel Macs and Macs with Apple silicon, on macOS 13 or later. It is an early test build: it isn't signed with an Apple developer certificate, it can't update itself yet, nobody has tried it with VoiceOver, and the Intel side hasn't been run on an Intel Mac. [v2/README-macOS.md](v2/README-macOS.md) covers installing it and how the keys differ on a Mac.
+- Linux: `TinPan.AppImage` for 64-bit PCs (x86_64). It is an early test build that nobody has run with Orca or Linda on a real desktop yet. [v2/README-Linux.md](v2/README-Linux.md) covers what your system needs and how to run it.
+
+Press F1 anywhere for help where you are, and Ctrl+F1 (Cmd+F1 on a Mac) for every command; the first item in that list is the full key guide. On Windows, Alt or F10 opens the menu bar.
+
+[v2/README.md](v2/README.md) says more about Tin Pan 2, and [v2/CHANGELOG.md](v2/CHANGELOG.md) says what changed in each version.
 
 ## Build
 
-Needs the .NET 10 SDK.
+Tin Pan 2 is written in Rust. Building on Windows is in [v2/README.md](v2/README.md); building on macOS and Linux is in [v2/README-macOS.md](v2/README-macOS.md) and [v2/README-Linux.md](v2/README-Linux.md).
 
-```
-dotnet build TinPan -c Release
-dotnet test TinPan.Tests
-dotnet publish TinPan -p:PublishProfile=OneFile
-```
+## Tin Pan 1
 
-The last one makes the single `TinPan\bin\publish\TinPan.exe`.
+Tin Pan 1, in the `TinPan` folder, is the older Windows-only version (C#, .NET 10). Tin Pan 1.2.0 or later offers the update to Tin Pan 2 by itself, and Tin Pan 2 uses its settings and saved sign-in. Its guide, with how to build it, is [TinPan/README.md](TinPan/README.md), and its history is [TinPan/CHANGELOG.md](TinPan/CHANGELOG.md).
 
 ## License
 
 Copyright (C) 2026 Ernesto Melendez. Tin Pan is free software under the [GNU General Public License, version 3 or later](LICENSE), with additional terms under section 7 in [NOTICE.md](NOTICE.md): copies and changed versions must keep the author's credit and the dedication visible in their About or credits screen, and changed versions must be marked as changed. Those terms don't limit anything else the GPL lets you do.
 
-See [TinPan/THIRD_PARTY_NOTICES.md](TinPan/THIRD_PARTY_NOTICES.md) for the dedication and the components Tin Pan ships with. `deps/nvda` holds NV Access's NVDA Controller Client (LGPL 2.1) with its license.
+See [v2/THIRD_PARTY_NOTICES.md](v2/THIRD_PARTY_NOTICES.md) for the dedication and the components Tin Pan 2 ships with, and [TinPan/THIRD_PARTY_NOTICES.md](TinPan/THIRD_PARTY_NOTICES.md) for Tin Pan 1's. The `deps` folder holds the components Tin Pan carries as files, each with its license.

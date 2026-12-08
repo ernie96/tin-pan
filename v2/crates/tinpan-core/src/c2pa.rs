@@ -25,35 +25,40 @@ struct DetectResponse {
     verdict: String,
 }
 
+/// A file that couldn't be read or written: the system's own words for it.
+fn failed(e: impl std::fmt::Display) -> Error {
+    Error::api(e.to_string())
+}
+
 /// Checks whether an audio file carries Suno's C2PA content credentials via Suno's official endpoint.
 pub fn detect_watermark(client: &Client, file_path: &Path) -> Result<WatermarkVerdict> {
     let file_name = file_path.file_name().and_then(|f| f.to_str()).unwrap_or("audio.mp3");
-    let file_bytes = std::fs::read(file_path).map_err(|e| Error::api(e.to_string()))?;
+    let file_bytes = std::fs::read(file_path).map_err(failed)?;
     if file_bytes.is_empty() {
-        return Err(Error::api(t("That file is empty.")));
+        return Err(Error::api(t("That file is empty or missing.")));
     }
 
     let part = reqwest::blocking::multipart::Part::bytes(file_bytes)
         .file_name(file_name.to_string())
         .mime_str("application/octet-stream")
-        .map_err(|e| Error::api(e.to_string()))?;
+        .map_err(failed)?;
 
     let form = reqwest::blocking::multipart::Form::new().part("file", part);
 
     let res = client
-        .post("https://studio-api-prod.suno.com/api/c2pa/detect")
+        .post(format!("{}/api/c2pa/detect", crate::api::HOSTS[1]))
         .multipart(form)
         .send()
-        .map_err(|e| Error::api(format!("{}: {e}", t("Can't reach Suno. Check your internet connection."))))?;
+        .map_err(|e| Error::api(format!("{}: {e}", crate::api::cant_reach_suno())))?;
 
     if res.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
-        return Err(Error::api(t("Suno rate-limited this request. Try again in a moment.")));
+        return Err(Error::api(t("Suno says too many requests. Wait a minute and try again.")));
     }
     if !res.status().is_success() {
         return Err(Error::api(t("Suno couldn't check the watermark for that file.")));
     }
 
-    let body: DetectResponse = res.json().map_err(|_| Error::api(t("Suno sent a reply this app doesn't understand.")))?;
+    let body: DetectResponse = res.json().map_err(|_| crate::json::not_understood())?;
 
     match body.verdict.as_str() {
         "verified_suno" => Ok(WatermarkVerdict::VerifiedSuno),
@@ -65,7 +70,7 @@ pub fn detect_watermark(client: &Client, file_path: &Path) -> Result<WatermarkVe
 /// Removes Suno C2PA provenance credentials from an audio file without re-encoding.
 /// Returns true if a watermark was found and stripped, or false if none was found.
 pub fn strip_watermark(input: &Path, output: &Path) -> Result<bool> {
-    let data = std::fs::read(input).map_err(|e| Error::api(e.to_string()))?;
+    let data = std::fs::read(input).map_err(failed)?;
     let ext = input.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
 
     let (stripped_data, found) = match ext.as_str() {
@@ -87,8 +92,8 @@ pub fn strip_watermark(input: &Path, output: &Path) -> Result<bool> {
     };
 
     if found {
-        let mut f = File::create(output).map_err(|e| Error::api(e.to_string()))?;
-        f.write_all(&stripped_data).map_err(|e| Error::api(e.to_string()))?;
+        let mut f = File::create(output).map_err(failed)?;
+        f.write_all(&stripped_data).map_err(failed)?;
     }
 
     Ok(found)

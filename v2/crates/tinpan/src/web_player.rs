@@ -11,6 +11,9 @@ use std::time::{Duration, Instant};
 use wxdragon::prelude::*;
 use wxdragon::widgets::{WebView, WebViewUserScriptInjectionTime};
 
+/// Where a window that does its work unseen is put: far off every screen.
+pub(crate) const OFF_SCREEN: i32 = -20_000;
+
 /// How long a song may take to start, per load of its page; a cold first load gets one more try.
 const START_LIMIT: Duration = Duration::from_secs(30);
 
@@ -98,7 +101,7 @@ impl WebPlayer {
             .with_parent(parent)
             .with_title("Suno player")
             .with_size(Size::new(900, 700))
-            .with_position(Point::new(-20_000, -20_000))
+            .with_position(Point::new(OFF_SCREEN, OFF_SCREEN))
             .with_style(FrameStyle::Caption | FrameStyle::NoTaskbar | FrameStyle::ToolWindow)
             .build();
         let view = WebView::builder(&frame).build();
@@ -106,6 +109,7 @@ impl WebPlayer {
         sizer.add(&view, 1, SizerFlag::Expand, 0);
         frame.set_sizer(sizer, true);
         view.add_user_script(BOOT_SCRIPT, WebViewUserScriptInjectionTime::AtDocumentStart);
+        crate::keep_on_suno::guard(&view, "player");
         // Alt+F4 lands here when Windows has put the focus here: that means "close Tin Pan", and the player
         // must stay until then (Tin Pan 1.9.1). Closing the main window takes this one with it.
         let main = *parent;
@@ -127,8 +131,6 @@ impl WebPlayer {
         }
         self.output = name.to_string();
         self.output_failed_for = None;
-        // Back on the default, the page no longer needs to see the outputs, so that's taken back.
-
         if self.clip_id.is_some() {
             let quoted = js_string(name);
             let _ = self.script(&format!("window.__tinpanSink ? window.__tinpanSink({quoted}) : 'none'"));

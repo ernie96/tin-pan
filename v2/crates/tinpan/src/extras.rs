@@ -12,13 +12,6 @@ use crate::tool_form::ToolForm;
 use crate::{App, dialogs, speech, with_app};
 
 impl App {
-    fn signed_in_or_say(&self) -> bool {
-        if !self.signed_in {
-            speech::say(&t("Not signed in."));
-        }
-        self.signed_in
-    }
-
     // ── Speech and Sounds ───────────────────────────────────────────────
 
     /// Library menu, Make speech: words read aloud by a Suno voice, with music under them or not. A form that

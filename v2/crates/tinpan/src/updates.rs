@@ -162,7 +162,7 @@ impl App {
     fn quiet_enough_for_update_offer(&self) -> bool {
         self.sign_in_window.is_none()
             && self.shown_create().is_none()
-            && !crate::tool_form::open_forms().iter().any(|d| d.is_shown())
+            && !crate::windows::open_forms().iter().any(|d| d.is_shown())
             && self.wanted.is_none()
             && self.web_song.is_none()
             && !crate::net::long_jobs_running()

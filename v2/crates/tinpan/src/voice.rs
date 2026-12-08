@@ -23,8 +23,7 @@ pub struct VoiceDetails {
 
 impl App {
     pub(crate) fn make_voice(&mut self) {
-        if !self.signed_in {
-            speech::say(&t("Not signed in."));
+        if !self.signed_in_or_say() {
             return;
         }
         let mut fields = [
