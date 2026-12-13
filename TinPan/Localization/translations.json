@@ -5414,6 +5414,11 @@
   "_Грати наступною",
   "Escuchar _justo después"
  ],
+ "Re_use prompt": [
+  "R_efolosește promptul",
+  "Повторно використати з_апит",
+  "Re_utilizar indicaciones"
+ ],
  "_Check Suno watermark...": [
   "_Verifică watermark Suno...",
   "_Перевірити водяний знак Suno...",
@@ -5653,6 +5658,21 @@
   "Se pornesc {0} ({1}).",
   "Запускаю {0} ({1}).",
   "Iniciando {0} ({1})."
+ ],
+ "Replace what's in the Create window with this song's prompt?": [
+  "Înlocuiești ce e în fereastra Creează cu promptul acestei melodii?",
+  "Замінити вміст вікна «Створити» запитом цієї пісні?",
+  "¿Reemplazar lo que hay en la ventana Crear con las indicaciones de esta canción?"
+ ],
+ "Reuse prompt": [
+  "Refolosește promptul",
+  "Повторно використати запит",
+  "Reutilizar indicaciones"
+ ],
+ "The prompt of {0} is in the Create window.": [
+  "Promptul melodiei {0} e în fereastra Creează.",
+  "Запит пісні «{0}» у вікні «Створити».",
+  "Las indicaciones de {0} están en la ventana Crear."
  ],
  "{0} take|{0} takes": [
   "{0} dublă|{0} duble|{0} de duble",
@@ -6033,6 +6053,11 @@
   "Meniul Melodie, Fă din ea. Fiecare deschide un formular care rămâne deschis până îl închizi (Escape sau Închide); butonul lui pornește lucrul și poți schimba ceva și porni altul. Tastele de redare merg în formular, ca să asculți în timp ce reglezi.\nExtinde continuă o melodie de la un moment ales de tine; Obține melodia întreagă unește apoi părțile. Preluarea păstrează melodia într-un stil nou; versurile ei pornesc de la cuvintele originale, Rescrie versurile acum le schimbă cum spune caseta Cum să schimbi, iar Înapoi la cuvintele originale anulează. Remasterizarea face o versiune mai curată cu un model mai nou. Folosește ca inspirație face o melodie nouă care seamănă cu cea aleasă. Fiecare formular oferă doar modelele pe care planul tău le poate folosi pentru el.\nCiudățenia, influența stilului și influența audio sunt glisoare, fiecare urmat de Lasă Suno să aleagă, bifat până miști glisorul.",
   "Меню «Пісня», «Зробити з неї». Кожна команда відкриває форму, що лишається відкритою, доки ви її не закриєте (Escape або «Закрити»); її кнопка запускає роботу, і ви можете щось змінити й запустити ще раз. Клавіші відтворення працюють у формі, тож можна слухати, поки налаштовуєте.\nПродовження продовжує пісню з вибраного моменту; «Отримати всю пісню» потім об'єднує частини. Кавер зберігає мелодію в новому стилі; його текст спершу — оригінальні слова, «Переписати текст зараз» змінює його так, як каже поле «Як змінити», а «Повернути оригінальні слова» скасовує це. Ремастер робить чистішу версію новішою моделлю. «Використати як натхнення» створює нову пісню, схожу на вибрану. Кожна форма пропонує лише моделі, які ваш план може для неї використати.\nДивність, вплив стилю й вплив аудіо — повзунки, за кожним іде «Нехай Suno вибере», позначене, доки ви не зрушите повзунок.",
   "Menú Canción, Hacer a partir de ella. Cada uno abre un formulario que sigue abierto hasta que lo cierras (Escape o Cerrar); su botón lo empieza, y puedes cambiar algo y empezar otro. Las teclas de reproducción funcionan en el formulario, así que puedes escuchar mientras ajustas.\nExtender continúa una canción desde el momento que elijas; Obtener la canción completa une luego las partes. Versión conserva la melodía en un estilo nuevo; su letra empieza siendo la original, Reescribir la letra ahora la cambia como dice el cuadro Cómo cambiar, y Volver a la letra original lo deshace. Remasterizar hace una versión más limpia con un modelo más nuevo. Usar como inspiración hace una canción nueva que se parece a la elegida. Cada formulario solo ofrece los modelos que tu plan puede usar para él.\nLa rareza, la influencia del estilo y la del audio son deslizadores, cada uno seguido de Que Suno elija, marcado hasta que mueves el deslizador."
+ ],
+ "Reuse prompt (Ctrl+Alt+Shift+R), in the same submenu, opens the Create window filled with the song's title, lyrics or description, style, styles to exclude, sliders, persona and model, without covering it. Change what you like, then create a new song as usual. If the Create window already has text in it, Tin Pan asks first.": [
+  "Refolosește promptul (Ctrl+Alt+Shift+R), în același submeniu, deschide fereastra Creează completată cu titlul, versurile sau descrierea melodiei, stilul, stilurile de exclus, glisoarele, persona și modelul, fără să facă un cover. Schimbă ce vrei, apoi creează o melodie nouă ca de obicei. Dacă fereastra Creează are deja text, Tin Pan întreabă mai întâi.",
+  "«Повторно використати запит» (Ctrl+Alt+Shift+R) у тому самому підменю відкриває вікно «Створити», заповнене назвою пісні, текстом або описом, стилем, стилями для виключення, повзунками, персоною і моделлю, без кавера. Змініть що хочете, а потім створіть нову пісню як зазвичай. Якщо у вікні «Створити» вже є текст, Tin Pan спершу запитає.",
+  "Reutilizar indicaciones (Ctrl+Alt+Shift+R), en el mismo submenú, abre la ventana Crear con el título, la letra o la descripción de la canción, el estilo, los estilos a excluir, los deslizadores, la persona y el modelo, sin hacer un cover. Cambia lo que quieras y crea una canción nueva como siempre. Si la ventana Crear ya tiene texto, Tin Pan pregunta antes."
  ],
  "Song menu: Not interested asks Suno to suggest fewer songs like it. Cover picture uses a picture from your computer, one Suno draws from a description, or Suno's own again. Delete forever (Shift+Delete) removes a song in the trash for good; Delete on a song in the trash restores it. Make from it has Make a video and Make a persona. Related songs has Its stems, Credits and remix count, and the creator's playlists, which you can like or save. Sharing can show or hide the list of remixes on the song's page.\nLibrary menu: Personas (yours, loved or followed: their songs, source song, rename, public or private, love, trash), Custom models (train one from a playlist of 6 to 100 of your songs, rename, archive) and Lyrics mashup. On a playlist in the Library's lists, the Applications key adds Cover picture and Make an album from it.\nDiscover menu, Find a creator: type a handle or paste a link, and that creator's songs open as a list in the Discover tab, newest first. On that list, the Applications key has About this creator.": [
   "Meniul Melodie: Nu mă interesează îi cere lui Suno să sugereze mai puține melodii ca ea. Imagine de copertă folosește o imagine de pe calculator, una desenată de Suno după o descriere, sau din nou coperta lui Suno. Șterge definitiv (Shift+Delete) elimină pentru totdeauna o melodie din coș; Delete pe o melodie din coș o restaurează. Creează din el are Fă un videoclip și Fă un persona. Cântece înrudite are Stem-urile ei, Credite și număr de remixuri, și listele de redare ale autorului, pe care le poți aprecia sau salva. Partajare poate arăta sau ascunde lista de remixuri de pe pagina melodiei.\nMeniul Bibliotecă: Persona (ale tale, îndrăgite sau urmărite: melodiile lor, melodia sursă, redenumire, public sau privat, îndrăgire, coș), Modele personalizate (antrenează unul dintr-o listă de redare cu 6 până la 100 de melodii de-ale tale, redenumește, arhivează) și Combinare de versuri. Pe o listă de redare din listele Bibliotecii, tasta Aplicații adaugă Copertă și Fă un album din ea.\nMeniul Descoperă, Găsește un creator: scrie un nume sau lipește un link, iar melodiile acelui creator se deschid ca listă în fila Descoperă, cele mai noi întâi. Pe acea listă, tasta Aplicații are Despre acest creator.",

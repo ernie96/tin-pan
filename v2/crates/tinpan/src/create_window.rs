@@ -3,6 +3,7 @@
 //! what you typed until Tin Pan closes. Starting songs, the captcha and following them until they're ready
 //! are App methods at the end.
 
+use tinpan_core::clip::SunoClip;
 use tinpan_core::create::{self, GenerateRequest, LyricsDraft, Mode, Persona, SunoModel};
 use tinpan_core::i18n::{plural, t, tf};
 use wxdragon::prelude::*;
@@ -557,6 +558,59 @@ impl App {
         if form::show(&window.dialog, &t("Save as a new draft"), &t("Saves the Lyrics box to Suno as a lyrics draft."), &t("Save"), &mut fields) {
             self.net.send(Command::NewDraft { title: fields[0].text(), lyrics: window.lyrics.get_value() });
         }
+    }
+
+    /// Song menu, Make from it, Reuse prompt: the Create window, filled with the song's title, lyrics or
+    /// description, style, styles to leave out, instrumental, sliders, persona and model where it has them, as
+    /// Suno's own Reuse prompt does. Nothing is made until you start it, so you can change anything first.
+    pub(crate) fn reuse_prompt(&mut self) {
+        self.with_song(|app, song| {
+            app.open_create();
+            let Some(window) = app.create else { return };
+            let typed = [window.description.get_value(), window.lyrics.get_value(), window.style.get_value()];
+            if typed.iter().any(|v| !v.trim().is_empty())
+                && !dialogs::confirm(&window.dialog, &t("Replace what's in the Create window with this song's prompt?"), &t("Reuse prompt"))
+            {
+                return;
+            }
+            app.fill_from_song(&window, &song);
+        });
+    }
+
+    fn fill_from_song(&mut self, window: &CreateWindow, song: &SunoClip) {
+        let meta = song.metadata.clone().unwrap_or_default();
+        let text = |v: &Option<String>| v.as_deref().map(str::trim).unwrap_or("").to_string();
+        let description = text(&meta.gpt_description_prompt);
+        window.description.set_value(&description);
+        window.lyrics.set_value(&text(&meta.prompt));
+        window.title.set_value(song.title.as_deref().map(str::trim).unwrap_or(""));
+        window.style.set_value(&text(&meta.tags));
+        window.exclude.set_value(&text(&meta.negative_tags));
+        window.instrumental.set_value(meta.make_instrumental == Some(true));
+        // A slider the song doesn't say goes back to Let Suno choose.
+        let [weirdness, influence, _] = meta.sliders();
+        for (value, slider, let_suno) in [(weirdness, window.weirdness, window.suno_weirdness), (influence, window.influence, window.suno_influence)] {
+            if let Some(v) = value {
+                slider.set_value(v as i32);
+            }
+            let_suno.set_value(value.is_none());
+        }
+        // The persona list starts with No persona, so a persona's place is one more than its index.
+        let persona = text(&meta.persona_id);
+        let persona_at = self.personas.iter().position(|p| !persona.is_empty() && p.id == persona).map_or(0, |i| i + 1);
+        window.persona.set_selection(persona_at as u32);
+        // The song's model, when it's one your plan offers; otherwise the window keeps its own.
+        let model = song.model_name.as_deref().map(str::trim).unwrap_or("").to_lowercase();
+        let offered = self.plan_models();
+        if let Some(at) = offered.iter().position(|m| !model.is_empty() && (m.external_key.to_lowercase() == model || m.name.trim().to_lowercase() == model)) {
+            window.model.set_selection(at as u32);
+        }
+        if description.is_empty() {
+            window.lyrics.set_focus();
+        } else {
+            window.description.set_focus();
+        }
+        speech::say(&tf("The prompt of {0} is in the Create window.", &[&song.display_title()]));
     }
 
     pub(crate) fn draft_text_loaded(&mut self, draft: LyricsDraft, text: Option<String>) {

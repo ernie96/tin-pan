@@ -557,6 +557,7 @@ impl App {
             Action::Cover => self.cover(),
             Action::Remaster => self.remaster(),
             Action::Inspire => self.inspire(),
+            Action::ReusePrompt => self.reuse_prompt(),
             Action::WholeSong => self.whole_song(),
             Action::Stems => self.stems(),
             Action::ChangeSpeed => self.change_speed(),

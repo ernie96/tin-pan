@@ -1,5 +1,12 @@
 # Tin Pan 2 changes
 
+## 2.11.0
+
+- Song menu, Make from it, Reuse prompt (Ctrl+Alt+Shift+R): opens the Create window filled with the song's title, lyrics or
+  description, style, styles to exclude, weirdness and style influence, persona and model, as Suno's own
+  Reuse prompt does, without covering the song. Change what you like and create a new song. Thanks to urh2006
+  for asking for it.
+
 ## 2.10.0
 
 - The Library tab has two more lists after your songs: Liked songs (every song you liked, yours and other
