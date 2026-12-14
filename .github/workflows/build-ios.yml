@@ -75,7 +75,8 @@ jobs:
           # Symbols are stripped in a release build, so it's looked for by a text only Tin Pan's own code has.
           ls -l ../target/aarch64-apple-ios/release/libtinpan_mobile.a
           echo "The app's program: $(stat -f %z "$app/Tin Pan") bytes"
-          strings "$app/Tin Pan" | grep -q "studio-api-prod.suno.com" || { echo "Tin Pan's own code isn't linked into the app."; exit 1; }
+          strings "$app/Tin Pan" > "$RUNNER_TEMP/strings.txt"
+          grep -q "studio-api-prod.suno.com" "$RUNNER_TEMP/strings.txt" || { echo "Tin Pan's own code isn't linked into the app."; exit 1; }
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
           (cd "$RUNNER_TEMP/ipa" && zip -qr "$GITHUB_WORKSPACE/TinPan-unsigned.ipa" Payload)
