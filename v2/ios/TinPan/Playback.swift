@@ -17,6 +17,7 @@ enum Playback {
 
     private static var player: AVPlayer?
     private static var endObserver: NSObjectProtocol?
+    private static var failObserver: NSObjectProtocol?
     private static var timer: Timer?
 
     /// The song being fetched to play, the list it was asked for from, and whether it's from Up next.
@@ -52,8 +53,16 @@ enum Playback {
     static func start() {
         Core.listen(heard)
         let commands = MPRemoteCommandCenter.shared()
-        commands.playCommand.addTarget { _ in player?.play(); return .success }
-        commands.pauseCommand.addTarget { _ in player?.pause(); return .success }
+        commands.playCommand.addTarget { _ in
+            guard playing != nil, let player else { return .noActionableNowPlayingItem }
+            player.play()
+            return .success
+        }
+        commands.pauseCommand.addTarget { _ in
+            player?.pause()
+            keepForResume()
+            return .success
+        }
         commands.togglePlayPauseCommand.addTarget { _ in _ = playOrPause(); return .success }
         commands.nextTrackCommand.addTarget { _ in next(atEnd: false); return .success }
         commands.previousTrackCommand.addTarget { _ in previous(); return .success }
@@ -62,7 +71,26 @@ enum Playback {
         commands.skipBackwardCommand.preferredIntervals = [NSNumber(value: seekSeconds)]
         commands.skipForwardCommand.addTarget { _ in seekBy(seekSeconds); return .success }
         commands.skipBackwardCommand.addTarget { _ in seekBy(-seekSeconds); return .success }
+        // A phone call or Siri pauses the song; it goes on afterwards when the iPhone says it should.
+        NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { note in
+            guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt, let kind = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+            switch kind {
+            case .began:
+                // The iPhone may have paused it already; it was playing if it played a moment ago.
+                pausedByInterruption = pausedByInterruption || (playing != nil && Date().timeIntervalSince(lastHeardPlaying) < 0.5)
+                keepForResume()
+            case .ended:
+                let options = AVAudioSession.InterruptionOptions(rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+                if pausedByInterruption && options.contains(.shouldResume) && playing != nil { player?.play() }
+                pausedByInterruption = false
+            @unknown default: break
+            }
+        }
     }
+
+    private static var pausedByInterruption = false
+    /// The last tick that found the song playing.
+    private static var lastHeardPlaying = Date.distantPast
 
     private static func text(_ id: String, _ values: String...) -> String {
         var said = Core.text(id)
@@ -95,7 +123,12 @@ enum Playback {
 
     /// Asks for a song's file; it plays when the file is in.
     static func play(_ row: Row, from list: Screen?, queued: Bool = false) {
-        guard row.canPlay else { return Core.say(Core.text("not_ready")) }
+        // Resume's place goes with the song Resume asked for, and with no other.
+        if resumeAt?.id != row.id { resumeAt = nil }
+        guard row.canPlay else {
+            resumeAt = nil
+            return Core.say(Core.text("not_ready"))
+        }
         wanted = row
         wantedFrom = list
         wantedQueued = queued
@@ -129,6 +162,8 @@ enum Playback {
         let made = AVPlayer(url: file)
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: made.currentItem, queue: .main) { _ in next(atEnd: true) }
+        if let failObserver { NotificationCenter.default.removeObserver(failObserver) }
+        failObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: made.currentItem, queue: .main) { _ in didntPlay() }
         player?.pause()
         player = made
         if startAt > 0 { made.seek(to: CMTime(seconds: startAt, preferredTimescale: 1000)) }
@@ -149,8 +184,31 @@ enum Playback {
         defaults.set(startAt, forKey: "resume_seconds")
         keptAt = startAt
         MPNowPlayingInfoCenter.default().nowPlayingInfo = [MPMediaItemPropertyTitle: event.str("title"), MPMediaItemPropertyArtist: event.str("artist")]
+        showCover(event.str("image"), for: id)
         startTicking()
         fetchAhead()
+    }
+
+    /// The song's cover picture on the lock screen and in Control Center, once it's fetched, if the song still plays.
+    private static func showCover(_ address: String, for id: String) {
+        guard let url = URL(string: address), url.scheme == "https" else { return }
+        URLSession.shared.dataTask(with: url) { data, _, _ in
+            guard let data, let picture = UIImage(data: data) else { return }
+            DispatchQueue.main.async {
+                guard playing == id, var shown = MPNowPlayingInfoCenter.default().nowPlayingInfo else { return }
+                shown[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: picture.size) { _ in picture }
+                MPNowPlayingInfoCenter.default().nowPlayingInfo = shown
+            }
+        }.resume()
+    }
+
+    /// Where the song is, and how long it is, for the lock screen's place in the song.
+    private static func showPlace() {
+        guard var shown = MPNowPlayingInfoCenter.default().nowPlayingInfo else { return }
+        shown[MPNowPlayingInfoPropertyElapsedPlaybackTime] = position
+        shown[MPMediaItemPropertyPlaybackDuration] = length
+        shown[MPNowPlayingInfoPropertyPlaybackRate] = isPlaying ? 1.0 : 0.0
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = shown
     }
 
     /// The song after the playing one is fetched now, so it starts at once when its turn comes.
@@ -198,8 +256,29 @@ enum Playback {
             if waitingForPicks { return }
         }
         waitingForPicks = false
-        if atEnd { playing = nil }
+        if atEnd { finished() }
         Core.say(said)
+    }
+
+    /// The last song ended: nothing plays, the lock screen no longer shows it, and other apps may play again.
+    private static func finished() {
+        playing = nil
+        playingRow = nil
+        lines = nil
+        timer?.invalidate()
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        letOthersPlay()
+    }
+
+    private static func letOthersPlay() {
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    /// The song's file couldn't be played: that's said, and nothing more plays.
+    private static func didntPlay() {
+        guard playing != nil else { return }
+        stop()
+        Core.say(Core.text("went_wrong"), level: "error")
     }
 
     private static func picked(_ rows: [Json]) {
@@ -207,7 +286,7 @@ enum Playback {
         waitingForPicks = false
         if wanted != nil || isPlaying { return }
         if rows.isEmpty {
-            playing = nil
+            finished()
             return Core.say(endSaid)
         }
         queue.append(contentsOf: rows.map(Row.init))
@@ -262,6 +341,33 @@ enum Playback {
         return true
     }
 
+    /// The cue that VoiceOver reached the playing song: the desktop's soft 30 ms tick, made here, over the song.
+    private static let tick: AVAudioPlayer? = {
+        let rate = 44_100
+        let count = rate * 30 / 1000
+        var samples = Data(capacity: count * 2)
+        for i in 0..<count {
+            let t = Double(i) / Double(rate)
+            let value = Int16(sin(2 * .pi * 1800 * t) * exp(-t * 180) * 0.3 * Double(Int16.max))
+            withUnsafeBytes(of: value.littleEndian) { samples.append(contentsOf: $0) }
+        }
+        // A WAV file around the samples, so the system's player takes it.
+        var wav = Data()
+        func put<T: FixedWidthInteger>(_ value: T) { withUnsafeBytes(of: value.littleEndian) { wav.append(contentsOf: $0) } }
+        wav.append(contentsOf: Array("RIFF".utf8)); put(UInt32(36 + samples.count))
+        wav.append(contentsOf: Array("WAVEfmt ".utf8)); put(UInt32(16)); put(UInt16(1)); put(UInt16(1))
+        put(UInt32(rate)); put(UInt32(rate * 2)); put(UInt16(2)); put(UInt16(16))
+        wav.append(contentsOf: Array("data".utf8)); put(UInt32(samples.count))
+        wav.append(samples)
+        return try? AVAudioPlayer(data: wav)
+    }()
+
+    static func click() {
+        guard let tick else { return }
+        tick.currentTime = 0
+        tick.play()
+    }
+
     /// Pauses what's playing, without a word: Listen for Credits' songs are about to play.
     static func pauseIfPlaying() {
         if isPlaying { player?.pause() }
@@ -280,6 +386,7 @@ enum Playback {
         player?.pause()
         player = nil
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        letOthersPlay()
         if said { Core.say(Core.text("stopped")) }
     }
 
@@ -390,8 +497,17 @@ enum Playback {
     private static func startTicking() {
         timer?.invalidate()
         var lastKept = Date()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
-            guard playing != nil, isPlaying else { return }
+        var lastShown = Date.distantPast
+        let ticking = Timer(timeInterval: 0.1, repeats: true) { _ in
+            guard playing != nil else { return }
+            if player?.currentItem?.status == .failed { return didntPlay() }
+            // The lock screen's place in the song, once a second, paused or not.
+            if Date().timeIntervalSince(lastShown) >= 1 {
+                lastShown = Date()
+                showPlace()
+            }
+            guard isPlaying else { return }
+            lastHeardPlaying = Date()
             if let all = lines {
                 let at = position + lyricsLead
                 let index = all.lastIndex { $0.start <= at } ?? -1
@@ -405,6 +521,9 @@ enum Playback {
                 keepForResume()
             }
         }
+        // In the common mode, so lines are still said while a list is being scrolled.
+        RunLoop.main.add(ticking, forMode: .common)
+        timer = ticking
     }
 
     /// Song files are kept for playing again; only the newest few stay.

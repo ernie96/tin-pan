@@ -82,8 +82,11 @@ enum Core {
         menu = started.list("menu")
         let thread = Thread {
             while true {
-                let happened = (parseJson(waitForEvents(60_000)) as? [Json]) ?? []
-                if !happened.isEmpty { DispatchQueue.main.async { happened.forEach(tell) } }
+                // Each wait's objects go when it's done: the thread never ends to let them go.
+                autoreleasepool {
+                    let happened = (parseJson(waitForEvents(60_000)) as? [Json]) ?? []
+                    if !happened.isEmpty { DispatchQueue.main.async { happened.forEach(tell) } }
+                }
             }
         }
         thread.name = "events"
@@ -238,6 +241,7 @@ enum Core {
 
     static var playingCue: String { defaults.string(forKey: "playing_cue") ?? "Click" }
     static var cueSays: Bool { ["Say", "ClickAndSay"].contains(playingCue) }
+    static var cueClicks: Bool { ["Click", "ClickAndSay"].contains(playingCue) }
     static var checksUpdates: Bool { defaults.object(forKey: "check_updates") as? Bool ?? true }
 
     private static func keptCleanup(into json: inout Json) {

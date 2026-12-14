@@ -89,7 +89,10 @@ final class ListenViewController: UIViewController {
             default: break
             }
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
+        // In the common mode, so it counts while the page is being scrolled too.
+        let ticking = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
+        RunLoop.main.add(ticking, forMode: .common)
+        timer = ticking
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -131,6 +134,9 @@ final class ListenViewController: UIViewController {
                 player.pause()
                 say(Core.text("paused"), level: "")
             } else {
+                // One heard to the end starts over.
+                let length = player.currentItem?.duration.seconds.nanToZero ?? 0
+                if length > 0 && player.currentTime().seconds.nanToZero >= length - 0.5 { player.seek(to: .zero) }
                 player.play()
                 say(Core.text("playing"), level: "")
             }
@@ -191,7 +197,9 @@ final class ListenViewController: UIViewController {
             var at = 0
             let picker = UIButton(type: .system)
             picker.contentHorizontalAlignment = .leading
-            let show = {
+            // Weakly: the button holds the action that holds this.
+            let show = { [weak picker] in
+                guard let picker else { return }
                 picker.setTitle(items[at], for: .normal)
                 picker.accessibilityLabel = question.str("label")
                 picker.accessibilityValue = items[at]
@@ -313,6 +321,12 @@ final class ListenViewController: UIViewController {
     }
 
     /// Left without sending or skipping: Suno gives the task to someone else, or again later.
+    /// VoiceOver's escape (a two-finger scrub) is Cancel.
+    override func accessibilityPerformEscape() -> Bool {
+        leave()
+        return true
+    }
+
     @objc private func leave() {
         if !done { Core.send(["op": "listen_release"]) }
         done = true

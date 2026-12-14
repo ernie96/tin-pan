@@ -32,4 +32,10 @@ final class TextViewController: UIViewController {
     }
 
     @objc private func close() { dismiss(animated: true) }
+
+    /// VoiceOver's escape (a two-finger scrub) closes the page.
+    override func accessibilityPerformEscape() -> Bool {
+        close()
+        return true
+    }
 }

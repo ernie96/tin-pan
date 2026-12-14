@@ -146,6 +146,18 @@ final class CaptchaViewController: UIViewController {
 
     @objc private func cancel() { end(nil) }
 
+    /// VoiceOver's escape (a two-finger scrub) is Cancel: Tin Pan's code hears there's no token.
+    override func accessibilityPerformEscape() -> Bool {
+        cancel()
+        return true
+    }
+
+    /// Gone some other way: the check still ends, so the song waiting for it isn't left waiting.
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if isBeingDismissed || navigationController?.isBeingDismissed == true { end(nil) }
+    }
+
     /// Hands the token to Tin Pan's code, or tells it there's none, and closes.
     private func end(_ token: String?) {
         guard !over else { return }

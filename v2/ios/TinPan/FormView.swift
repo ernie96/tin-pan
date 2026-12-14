@@ -141,7 +141,9 @@ final class FormView: NSObject, UITextFieldDelegate {
             let picker = UIButton(type: .system)
             picker.contentHorizontalAlignment = .leading
             picker.titleLabel?.numberOfLines = 0
-            let show = {
+            // Weakly: the button holds the action that holds this.
+            let show = { [weak picker] in
+                guard let picker else { return }
                 picker.setTitle("\(name): \(choices.isEmpty ? "" : choices[chosen])", for: .normal)
                 picker.accessibilityLabel = name
                 picker.accessibilityValue = choices.isEmpty ? "" : choices[chosen]

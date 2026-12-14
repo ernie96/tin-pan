@@ -12,7 +12,8 @@ enum Downloads {
     /// True when every file was kept.
     static func keep(_ event: Json) -> Bool {
         let files = event.list("files")
-        var allKept = true
+        // A download with no files didn't work, as on Android.
+        var allKept = !files.isEmpty
         for file in files {
             let from = URL(fileURLWithPath: file.str("path"))
             // A plain name only: what's kept stays in the folder.
@@ -26,8 +27,9 @@ enum Downloads {
                 allKept = false
             }
         }
+        // Emptied only when everything left it: a file that couldn't be moved isn't thrown away.
         let dir = event.str("dir")
-        if !dir.isEmpty { try? FileManager.default.removeItem(atPath: dir) }
+        if allKept && !dir.isEmpty { try? FileManager.default.removeItem(atPath: dir) }
         return allKept
     }
 }

@@ -14,20 +14,29 @@ enum Secrets {
         return made
     }
 
+    /// The newest sign-in takes the place of the one kept, in one step, so there's never none in between.
     static func save(_ cookies: String) {
-        forget()
-        let item: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            // Readable once the phone has been unlocked after starting, so songs can go on with it locked.
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-            kSecValueData as String: Data(cookies.utf8),
-        ]
-        SecItemAdd(item as CFDictionary, nil)
+        let found: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
+        let changed = SecItemUpdate(found as CFDictionary, [kSecValueData as String: Data(cookies.utf8)] as CFDictionary)
+        guard changed == errSecItemNotFound else {
+            if changed != errSecSuccess { NSLog("TinPan: the sign-in couldn't be kept (\(changed))") }
+            return
+        }
+        var item = found
+        // Readable once the phone has been unlocked after starting, so songs can go on with it locked.
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        item[kSecValueData as String] = Data(cookies.utf8)
+        let added = SecItemAdd(item as CFDictionary, nil)
+        if added != errSecSuccess { NSLog("TinPan: the sign-in couldn't be kept (\(added))") }
     }
 
     static func load() -> String? {
+        // The Keychain outlives the app; its other settings don't. A sign-in left from before the app was
+        // removed goes, so a new install starts signed out, with its own device id.
+        guard UserDefaults.standard.string(forKey: "device_id") != nil else {
+            forget()
+            return nil
+        }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,

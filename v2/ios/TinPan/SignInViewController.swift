@@ -56,6 +56,12 @@ final class SignInViewController: UIViewController {
         dismiss(animated: true)
     }
 
+    /// VoiceOver's escape (a two-finger scrub) closes the sign-in page.
+    override func accessibilityPerformEscape() -> Bool {
+        close()
+        return true
+    }
+
     /// The sites whose cookies go with the sign-in; later ones win a name clash, the order sign-in works with on
     /// the desktop.
     private static let sites = ["suno.com", "auth.suno.com", "clerk.suno.com"]

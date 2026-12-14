@@ -84,7 +84,14 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
             page.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
         ])
         listener = Core.listen { [weak self] event in self?.heard(event) }
-        Playback.playingChanged = { [weak self] in self?.table.reloadData() }
+        Playback.playingChanged = { [weak self] in self?.refreshRows() }
+        // VoiceOver reached the playing song: a click, when Settings asks for one, as the desktop's arrow keys get.
+        NotificationCenter.default.addObserver(forName: UIAccessibility.elementFocusedNotification, object: nil, queue: .main) { [weak self] note in
+            guard let self, Core.cueClicks, let cell = note.userInfo?[UIAccessibility.focusedElementUserInfoKey] as? UITableViewCell,
+                  let at = self.table.indexPath(for: cell), at.row < self.shownRows.count else { return }
+            let row = self.shownRows[at.row]
+            if row.isSong && row.id == Playback.playing { Playback.click() }
+        }
         showMenus()
         // Now that what comes can be shown: the message about Tin Pan, and the quiet update check.
         Core.send(["op": "startup_checks", "check_updates": Core.checksUpdates])
@@ -150,12 +157,12 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         case "library": showLibraryPage(event)
         case "list": openList(event)
         case "page": showTextPage(event)
-        case "captcha": present(UINavigationController(rootViewController: CaptchaViewController(event)), animated: true)
+        case "captcha": presentOnTop(CaptchaViewController(event))
         // Create and the forms made from a song open as tabs, which stay for more variations; others as a page.
         case "form":
             opening = nil
-            if event.bool("tab") { openTab(event) } else { present(UINavigationController(rootViewController: FormViewController(event)), animated: true) }
-        case "listen_task": present(UINavigationController(rootViewController: ListenViewController(event)), animated: true)
+            if event.bool("tab") { openTab(event) } else { presentOnTop(FormViewController(event)) }
+        case "listen_task": presentOnTop(ListenViewController(event))
         case "save_file": saveFile(event)
         case "confirm": confirm(event)
         case "added":
@@ -178,7 +185,7 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         case "row":
             if let changed = event.obj("row") {
                 for screen in screens { for row in screen.rows where row.isSong && row.id == changed.str("id") { row.json = changed } }
-                table.reloadData()
+                refreshRows()
             }
             say(event.str("said"))
         case "removed":
@@ -191,7 +198,7 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
             say(event.str("said"))
         case "say": if inFront || !event.bool("now_only") { say(event.str("said")) }
         case "settings_saved":
-            table.reloadData()
+            refreshRows()
             say(event.str("said"))
         // New Library filters, or songs changed together: the library is read again.
         case "filters_saved", "reload_library":
@@ -256,7 +263,38 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
     }
 
     private func openSignIn() {
-        present(UINavigationController(rootViewController: SignInViewController()), animated: true)
+        presentOnTop(SignInViewController())
+    }
+
+    /// Opens a page over whatever is showing. A page fills the screen, so this one knows it's behind and keeps
+    /// what's said for when it's back, and the page closes only through its own Cancel or Close. A page still
+    /// closing is waited for, so what comes meanwhile isn't lost.
+    private func presentOnTop(_ shown: UIViewController) {
+        let page: UIViewController
+        if shown is UIAlertController || shown is UIDocumentPickerViewController {
+            page = shown
+        } else {
+            page = UINavigationController(rootViewController: shown)
+            page.modalPresentationStyle = .fullScreen
+        }
+        present(page: page)
+    }
+
+    private func present(page: UIViewController) {
+        var top: UIViewController = self
+        while let over = top.presentedViewController {
+            if over.isBeingDismissed {
+                let again = { [weak self] in self?.present(page: page) }
+                if let closing = over.transitionCoordinator {
+                    closing.animate(alongsideTransition: nil) { _ in again() }
+                } else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: again)
+                }
+                return
+            }
+            top = over
+        }
+        top.present(page, animated: true)
     }
 
     private func signOut() {
@@ -280,6 +318,15 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
     // ── The lists ───────────────────────────────────────────────────────
 
     private var shownRows: [Row] { screens.last?.rows ?? [] }
+
+    /// The rows on screen say again what they are (playing, marked, changed) without the list being rebuilt, so
+    /// VoiceOver stays on the row it's on.
+    private func refreshRows() {
+        guard current == nil, table.numberOfRows(inSection: 0) == shownRows.count, let onScreen = table.indexPathsForVisibleRows else {
+            return table.reloadData()
+        }
+        table.reconfigureRows(at: onScreen)
+    }
 
     /// Puts the list on top on screen, with its name in the title.
     private func show() {
@@ -308,6 +355,7 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         guard let library = screens.first else { return }
         loading = false
         if !event.bool("more") { library.rows.removeAll() }
+        let before = library.rows.count
         for json in event.list("rows") {
             let row = Row(json)
             // A page asked for twice would otherwise put its songs in twice.
@@ -315,7 +363,14 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         }
         nextCursor = event["next_cursor"] as? String
         if !event.bool("more") { library.marked.removeAll { id in !library.rows.contains { $0.id == id } } }
-        if screens.count == 1 { show() }
+        if screens.count == 1 {
+            if event.bool("more"), current == nil, table.numberOfRows(inSection: 0) == before {
+                // The next page goes in under the rows there, so VoiceOver keeps its place.
+                table.insertRows(at: (before..<library.rows.count).map { IndexPath(row: $0, section: 0) }, with: .none)
+            } else {
+                show()
+            }
+        }
         if library.rows.isEmpty { say(Core.text("no_songs")) }
         let then = afterPage
         afterPage = nil
@@ -342,9 +397,11 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         screens.append(screen)
         show()
         if !refresh && current != nil { showTab(nil) }
-        if let select = event["select"] as? String, let at = screen.rows.firstIndex(where: { $0.id == select }) {
+        // Only with the list showing: under a tab the table has no rows to go to.
+        let rowsShown = table.numberOfRows(inSection: 0)
+        if let select = event["select"] as? String, let at = screen.rows.firstIndex(where: { $0.id == select }), at < rowsShown {
             table.scrollToRow(at: IndexPath(row: at, section: 0), at: .middle, animated: false)
-        } else if !refresh, !screen.rows.isEmpty {
+        } else if !refresh, rowsShown > 0 {
             table.scrollToRow(at: IndexPath(row: 0, section: 0), at: .top, animated: false)
         }
         if !said.isEmpty { say(said) } else if !refresh { say(title) }
@@ -403,7 +460,8 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
             guard let self, let request = event.obj("request") else { return }
             if !self.playerAsked(request) { self.open(request) }
         })
-        present(dialog, animated: true)
+        // It may come while a page is open (the update offer, the WAV question from a form): it goes on top.
+        presentOnTop(dialog)
     }
 
     private func closeTopList() {
@@ -415,7 +473,7 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
     override func accessibilityPerformEscape() -> Bool {
         if current != nil {
             showTab(nil)
-            say(screens.last?.title ?? Core.text("library"), "")
+            focusShown()
             return true
         }
         guard screens.count > 1 else { return false }
@@ -521,14 +579,14 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         guard let screen = screens.last else { return }
         let marked = !screen.marked.contains(row.id)
         if marked { screen.marked.append(row.id) } else { screen.marked.removeAll { $0 == row.id } }
-        table.reloadData()
+        refreshRows()
         say("\(Core.text(marked ? "marked_now" : "unmarked_now")) \(countMarked(screen))")
     }
 
     private func markAll() {
         guard let screen = screens.last else { return }
         for row in screen.rows where row.isSong && !screen.marked.contains(row.id) { screen.marked.append(row.id) }
-        table.reloadData()
+        refreshRows()
         say(countMarked(screen))
     }
 
@@ -536,7 +594,7 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         guard let screen = screens.last else { return }
         if screen.marked.isEmpty { return say(countMarked(screen)) }
         screen.marked.removeAll()
-        table.reloadData()
+        refreshRows()
         say(Core.text("marks_cleared"))
     }
 
@@ -595,7 +653,7 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
             picker.heightAnchor.constraint(equalToConstant: 88),
         ])
         page.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak page] _ in page?.dismiss(animated: true) })
-        present(UINavigationController(rootViewController: page), animated: true)
+        presentOnTop(page)
     }
 
     /// Up next, as a list made here from the player's queue.
@@ -631,7 +689,7 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
             pageLater = event
             return
         }
-        present(UINavigationController(rootViewController: TextViewController(title: event.str("title"), text: event.str("text"))), animated: true)
+        presentOnTop(TextViewController(title: event.str("title"), text: event.str("text")))
         if let keep { Core.keep(keep) }
     }
 
@@ -644,7 +702,7 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         saving = event
         let picker = UIDocumentPickerViewController(forExporting: [URL(fileURLWithPath: event.str("path"))], asCopy: true)
         picker.delegate = self
-        present(picker, animated: true)
+        presentOnTop(picker)
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
@@ -680,14 +738,21 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
     /// Navigation at the top left; Make and More options at the top right. Close is there while a list or a tab is
     /// over the library.
     private func showMenus() {
+        // Built again only when they change: buttons put back would throw VoiceOver off the one it's on.
+        let hasClose = current != nil || screens.count > 1
+        let shape = "\(signedIn) \(hasClose)"
+        guard shape != menusShape else { return }
+        menusShape = shape
         let navigation = UIBarButtonItem(title: Core.text("navigation"), style: .plain, target: self, action: #selector(showNavigation))
         var left = [navigation]
-        if current != nil || screens.count > 1 { left.append(UIBarButtonItem(title: Core.text("close"), style: .plain, target: self, action: #selector(back))) }
+        if hasClose { left.append(UIBarButtonItem(title: Core.text("close"), style: .plain, target: self, action: #selector(back))) }
         navigationItem.leftBarButtonItems = signedIn ? left : []
         let more = UIBarButtonItem(title: Core.text("more_options"), style: .plain, target: self, action: #selector(showMore))
         let make = UIBarButtonItem(title: Core.text("make"), style: .plain, target: self, action: #selector(showMake))
         navigationItem.rightBarButtonItems = signedIn ? [more, make] : [more]
     }
+
+    private var menusShape = ""
 
     @objc private func showNavigation() { showMenu("places") }
     @objc private func showMake() { showMenu("make") }
@@ -747,7 +812,7 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         case "message_history":
             let lines = Core.messages()
             if lines.isEmpty { return say(Core.text("no_messages"), "") }
-            return present(UINavigationController(rootViewController: TextViewController(title: Core.text("history_title"), text: lines.joined(separator: "\n"))), animated: true)
+            return presentOnTop(TextViewController(title: Core.text("history_title"), text: lines.joined(separator: "\n")))
         // Help for here: the screen showing is the app's.
         case "help_here":
             let help = current != nil ? "help_tab" : screens.last?.isQueue == true ? "help_queue" : screens.count > 1 ? "help_list" : "help_library"
@@ -772,6 +837,7 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         var form: FormView!
         let label: String
         let button = UIButton(type: .system)
+        var menu: TabMenu?
 
         init(_ described: Json, label: String, owner: MainViewController) {
             self.label = label
@@ -818,9 +884,9 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         tab.form.view.removeFromSuperview()
         tab.button.removeFromSuperview()
         if current === tab {
-            // The tab before it, or the list.
+            // The tab before it, or the list; VoiceOver goes there, off the form that's gone.
             showTab(at > 0 ? tabs[at - 1] : nil)
-            say(current?.label ?? listButton.title(for: .normal) ?? "", "")
+            focusShown()
         } else {
             showTabBar()
         }
@@ -849,6 +915,14 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         for tab in tabs { mark(tab.button, chosen: current === tab) }
     }
 
+    /// After a tab is closed or left, VoiceOver moves to what's shown now: its button in the bar (which says its
+    /// name), or the list when no tab is left.
+    private func focusShown() {
+        guard inFront else { return }
+        let target: UIView = tabScroller.isHidden ? table : (current?.button ?? listButton)
+        UIAccessibility.post(notification: .layoutChanged, argument: target)
+    }
+
     private func mark(_ button: UIButton, chosen: Bool) {
         button.isSelected = chosen
         if chosen { button.accessibilityTraits.insert(.selected) } else { button.accessibilityTraits.remove(.selected) }
@@ -862,17 +936,21 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
 
     private func configure(_ button: UIButton, _ label: String, _ tab: Tab?) {
         button.setTitle(label, for: .normal)
-        button.addAction(UIAction { [weak self, weak tab] _ in
+        // Weakly: the button holds the action.
+        button.addAction(UIAction { [weak self, weak tab, weak button] _ in
             guard let self else { return }
             self.showTab(tab)
-            self.say(tab?.label ?? button.title(for: .normal) ?? "", "")
+            self.say(tab?.label ?? button?.title(for: .normal) ?? "", "")
         }, for: .touchUpInside)
         if let tab {
             button.accessibilityCustomActions = [UIAccessibilityCustomAction(name: Core.text("close_tab")) { [weak self, weak tab] _ in
                 if let tab { self?.closeTab(tab) }
                 return true
             }]
-            button.addInteraction(UIContextMenuInteraction(delegate: TabMenu { [weak self, weak tab] in if let tab { self?.closeTab(tab) } }))
+            // The interaction holds its menu weakly; the tab keeps it, and it goes with the tab.
+            let menu = TabMenu { [weak self, weak tab] in if let tab { self?.closeTab(tab) } }
+            tab.menu = menu
+            button.addInteraction(UIContextMenuInteraction(delegate: menu))
         }
     }
 }
@@ -880,13 +958,10 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
 /// A tab button's touch-and-hold menu: Close tab.
 private final class TabMenu: NSObject, UIContextMenuInteractionDelegate {
     private let close: () -> Void
-    private static var kept: [TabMenu] = []
 
     init(_ close: @escaping () -> Void) {
         self.close = close
         super.init()
-        // The interaction holds its delegate weakly.
-        Self.kept.append(self)
     }
 
     func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {

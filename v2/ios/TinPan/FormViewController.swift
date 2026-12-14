@@ -64,6 +64,12 @@ final class FormViewController: UIViewController, FormHost, UIDocumentPickerDele
 
     @objc private func cancel() { close() }
 
+    /// VoiceOver's escape (a two-finger scrub) is Cancel.
+    override func accessibilityPerformEscape() -> Bool {
+        cancel()
+        return true
+    }
+
     private func close() {
         form.close()
         dismiss(animated: true)
