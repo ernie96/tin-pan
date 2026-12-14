@@ -12,7 +12,9 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15
+    # An Intel Mac: an iPhone app builds the same on either, and GitHub's Apple-silicon Macs are often too busy to
+    # take the job. Its simulator is an Intel one, so Tin Pan's own code is built for that too.
+    runs-on: macos-15-intel
     env:
       IPHONEOS_DEPLOYMENT_TARGET: '15.0'
     steps:
@@ -20,7 +22,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+          targets: aarch64-apple-ios,x86_64-apple-ios
 
       - name: Cache the Rust build
         uses: actions/cache@v4
@@ -41,7 +43,7 @@ jobs:
         env:
           CARGO_PROFILE_RELEASE_STRIP: 'false'
         run: |
-          for target in aarch64-apple-ios-sim aarch64-apple-ios; do
+          for target in x86_64-apple-ios aarch64-apple-ios; do
             rm -f target/$target/release/libtinpan_mobile.dylib
             cargo rustc --release -p tinpan-mobile --target $target --crate-type staticlib
             ls -l target/$target/release/libtinpan_mobile.*

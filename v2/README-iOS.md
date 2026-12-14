@@ -64,8 +64,8 @@ in Settings go next to each song.
 
 ## Building it yourself
 
-On a Mac with Xcode, Rust with `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`, and XcodeGen
-(`brew install xcodegen`):
+On a Mac with Xcode, Rust with `rustup target add aarch64-apple-ios aarch64-apple-ios-sim` (on an Intel Mac,
+`x86_64-apple-ios` in place of `aarch64-apple-ios-sim`, for its simulator), and XcodeGen (`brew install xcodegen`):
 
 ```sh
 cd v2
