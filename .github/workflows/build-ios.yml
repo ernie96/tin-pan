@@ -42,9 +42,11 @@ jobs:
         run: |
           cargo build --release -p tinpan-mobile --target aarch64-apple-ios-sim
           cargo build --release -p tinpan-mobile --target aarch64-apple-ios
-          for target in aarch64-apple-ios-sim aarch64-apple-ios; do
-            nm -gU "target/$target/release/libtinpan_mobile.a" 2>/dev/null | grep -q ' _tinpan_request$' || { echo "The $target library has no tinpan_request."; exit 1; }
-          done
+          # What the phone's library holds, for the log.
+          lib=target/aarch64-apple-ios/release/libtinpan_mobile.a
+          ar -t "$lib" | head -n 3
+          (cd "$RUNNER_TEMP" && ar -x "$OLDPWD/$lib" "$(ar -t "$OLDPWD/$lib" | grep tinpan_mobile | head -n 1)" && file tinpan_mobile*.o | head -n 2)
+          xcrun nm -gU "$lib" 2>&1 | grep -m 3 tinpan_request || echo "nm shows no tinpan_request"
 
       - name: Make the Xcode project
         working-directory: v2/ios

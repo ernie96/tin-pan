@@ -27,9 +27,10 @@ targets:
         INFOPLIST_FILE: TinPan/Info.plist
         SWIFT_OBJC_BRIDGING_HEADER: TinPan/TinPan-Bridging-Header.h
         TARGETED_DEVICE_FAMILY: "1,2"
-        "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": $(PROJECT_DIR)/../target/aarch64-apple-ios-sim/release
-        "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": $(PROJECT_DIR)/../target/aarch64-apple-ios/release
-        OTHER_LDFLAGS: -ltinpan_mobile
+        # The whole library is linked in, not only the parts the linker thinks are wanted: Tin Pan's own code is
+        # reached through its C entry points, which a linker reading the library's index can miss.
+        "OTHER_LDFLAGS[sdk=iphonesimulator*]": -force_load $(PROJECT_DIR)/../target/aarch64-apple-ios-sim/release/libtinpan_mobile.a
+        "OTHER_LDFLAGS[sdk=iphoneos*]": -force_load $(PROJECT_DIR)/../target/aarch64-apple-ios/release/libtinpan_mobile.a
         # Only Apple silicon simulators: the Rust library is built for those.
         "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
     dependencies:
