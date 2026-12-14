@@ -16,11 +16,11 @@ final class LaunchTests: XCTestCase {
     func testMoreOptionsOffersSigningIn() {
         let app = XCUIApplication()
         app.launch()
-        let more = app.buttons["More options"]
-        XCTAssertTrue(more.waitForExistence(timeout: 30))
-        // The message about Tin Pan, when there is one, comes over the main screen first, as on the desktop.
+        // The message about Tin Pan, when there is one, covers the main screen first, as on the desktop.
         let close = app.buttons["Close"]
-        if close.waitForExistence(timeout: 10) { close.tap() }
+        if close.waitForExistence(timeout: 30) { close.tap() }
+        let more = app.buttons["More options"]
+        XCTAssertTrue(more.waitForExistence(timeout: 30), "the More options menu")
         let free = expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: more)
         if XCTWaiter.wait(for: [free], timeout: 15) != .completed {
             // What's on screen instead, for the log.
