@@ -43,6 +43,9 @@ mod writing;
 #[cfg(target_os = "android")]
 mod android;
 
+#[cfg(target_os = "ios")]
+mod ios;
+
 struct Bridge {
     network: Network,
     state: State,
@@ -667,10 +670,10 @@ fn event(response: Response, state: &mut State) -> Option<Value> {
             if wanted {
                 state.play_when_fetched = None;
             }
-            match write_whole(&state.song_dir, &path, &data) {
+            match write_whole(&state.song_dir, &path, &data).map(|()| for_this_phone(path)) {
                 // Fetched ahead: it waits in its file for its turn.
-                Ok(()) if ahead && !wanted => return None,
-                Ok(()) => song_event(&clip, &path),
+                Ok(_) if ahead && !wanted => return None,
+                Ok(path) => song_event(&clip, &path),
                 Err(e) if ahead && !wanted => {
                     log::warn!("A song fetched ahead wasn't written: {e}");
                     return None;
@@ -997,6 +1000,27 @@ fn write_whole(dir: &Path, path: &Path, data: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&part, path)
 }
 
+/// The song file as this phone's player takes it. Android plays Suno's Opus in M4A itself. iOS's player doesn't
+/// on every version, so there the song is decoded to a WAV next to it, once, with the decoder the desktop's
+/// clean-up uses; should that fail, the file as it came is tried.
+fn for_this_phone(path: PathBuf) -> PathBuf {
+    if !cfg!(target_os = "ios") {
+        return path;
+    }
+    let wav = path.with_extension("wav");
+    if wav.exists() {
+        return wav;
+    }
+    match tinpan_net::song_source::decode_to_wav(&path, &wav) {
+        Ok(()) => wav,
+        Err(e) => {
+            log::warn!("A song wasn't decoded for playing: {e}");
+            let _ = std::fs::remove_file(&wav);
+            path
+        }
+    }
+}
+
 fn song_path(dir: &Path, id: &str) -> PathBuf {
     dir.join(format!("{}.m4a", id_part(id)))
 }
@@ -1146,6 +1170,8 @@ fn texts() -> Value {
         "navigation": t("Navigation"),
         "make": t("Make"),
         "close_tab": t("Close tab"),
+        // The iPhone's third menu button; Android's is the phone's own.
+        "more_options": t("More options"),
         // Help for here, one line for each kind of screen.
         "help_library": t("Library. Double-tap a song to play it; its actions are in your screen reader's actions menu. The buttons below play, pause, skip and seek. Navigation, at the top left, goes to other lists, Make makes songs, and More options has the rest."),
         "help_list": t("A list opened over your library. Double-tap a song to play it; its actions are in your screen reader's actions menu. Back closes the list."),

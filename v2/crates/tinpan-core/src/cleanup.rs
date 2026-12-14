@@ -3,7 +3,7 @@
 //! other files (Suno's free M4A) are decoded to a WAV first, by the caller, which has the decoder.
 
 use std::path::{Path, PathBuf};
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -19,7 +19,7 @@ pub const PINNED_SHA256: &str = "8AF737D15E03503BE57AE8798CA7ACF71C934D72BC79570
 /// SHA-256 of the sunscreen that comes next to Tin Pan elsewhere: in Tin Pan.app on macOS (from
 /// sunscreen-v0.8.0-aarch64-apple-darwin.tar.gz, and for Intel Macs, as sunscreen-x86_64, from the
 /// x86_64-apple-darwin one), in the AppImage on Linux (from the x86_64-unknown-linux-gnu one).
-#[cfg(not(any(windows, target_os = "android")))]
+#[cfg(not(any(windows, target_os = "android", target_os = "ios")))]
 const PINNED_SHA256_BESIDE: &str = if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
     "DD729F4FFEF9568E99CB2C87202719C2D43FF3F1A1814FE7688C9F2B8C23AFA3"
 } else if cfg!(target_os = "macos") {
@@ -29,7 +29,7 @@ const PINNED_SHA256_BESIDE: &str = if cfg!(all(target_os = "macos", target_arch 
 };
 
 /// Its file name there. Tin Pan.app runs on Intel and Apple silicon Macs, so it carries one of each.
-#[cfg(not(any(windows, target_os = "android")))]
+#[cfg(not(any(windows, target_os = "android", target_os = "ios")))]
 const SUNSCREEN_BESIDE: &str = if cfg!(all(target_os = "macos", target_arch = "x86_64")) { "sunscreen-x86_64" } else { "sunscreen" };
 
 const TITLE: &str = "song";
@@ -96,14 +96,14 @@ pub fn unpack(native_dir: &Path) -> Result<PathBuf> {
         }
         Ok(path)
     }
-    // On Android it's built in as a library, from the same version's source: there's no program to find.
-    #[cfg(target_os = "android")]
+    // On Android and iOS it's built in as a library, from the same version's source: there's no program to find.
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         let _ = native_dir;
         Ok(PathBuf::from("sunscreen"))
     }
     // Elsewhere it comes next to Tin Pan (inside Tin Pan.app, or the AppImage), checked against its pinned hash too.
-    #[cfg(not(any(windows, target_os = "android")))]
+    #[cfg(not(any(windows, target_os = "android", target_os = "ios")))]
     {
         use sha2::{Digest, Sha256};
         let _ = native_dir;
@@ -180,14 +180,14 @@ fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
     result
 }
 
-/// On Android: sunscreen's own library, in this thread, given the arguments its program gets; stopped after
+/// On Android and iOS: sunscreen's own library, in this thread, given the arguments its program gets; stopped after
 /// the same 15 minutes. Its progress lines go to the log.
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 fn run(_exe: &Path, args: &[String], name: &str) -> Result<()> {
     run_in_process(args, name)
 }
 
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(target_os = "android", target_os = "ios", test))]
 fn run_in_process(args: &[String], name: &str) -> Result<()> {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -220,7 +220,7 @@ fn run_in_process(args: &[String], name: &str) -> Result<()> {
     }
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn run(exe: &Path, args: &[String], name: &str) -> Result<()> {
     let mut command = Command::new(exe);
     command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());

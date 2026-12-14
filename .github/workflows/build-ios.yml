@@ -1,0 +1,76 @@
+name: Build 2.x for iPhone
+
+# Builds Tin Pan for iPhone on GitHub's Macs whenever main changes: Tin Pan's own code (crates/tinpan-mobile) for
+# the simulator and for phones, then the app with XcodeGen and Xcode. The app is started in the simulator by its UI
+# tests. The phone build is unsigned (there's no Apple signing identity yet) and kept as TinPan-unsigned.ipa, for a
+# tool such as AltStore or Sideloadly to sign with your own Apple ID.
+on:
+  push:
+    branches: [main]
+    paths: ['v2/**', '.github/workflows/build-ios.yml']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    env:
+      IPHONEOS_DEPLOYMENT_TARGET: '15.0'
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+
+      - name: Cache the Rust build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            v2/target
+          key: v2-iOS-${{ hashFiles('v2/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            v2-iOS-
+
+      - name: Build Tin Pan's own code for the simulator and for phones
+        working-directory: v2
+        run: |
+          cargo build --release -p tinpan-mobile --target aarch64-apple-ios-sim
+          cargo build --release -p tinpan-mobile --target aarch64-apple-ios
+
+      - name: Make the Xcode project
+        working-directory: v2/ios
+        run: |
+          brew install xcodegen
+          xcodegen
+
+      # The newest iPhone simulator this Mac has.
+      - name: Test in the simulator
+        working-directory: v2/ios
+        run: |
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for r in sorted(d, reverse=True) if "iOS" in r for x in d[r] if x["name"].startswith("iPhone")))')
+          set -o pipefail
+          xcodebuild test -project TinPan.xcodeproj -scheme TinPan -destination "id=$device" -resultBundlePath "$RUNNER_TEMP/tests.xcresult" | tail -n 60
+
+      - name: Build for phones
+        working-directory: v2/ios
+        run: |
+          set -o pipefail
+          xcodebuild build -project TinPan.xcodeproj -scheme TinPan -configuration Release -sdk iphoneos -derivedDataPath "$RUNNER_TEMP/device" | tail -n 30
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$RUNNER_TEMP/device/Build/Products/Release-iphoneos/Tin Pan.app" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qr "$GITHUB_WORKSPACE/TinPan-unsigned.ipa" Payload)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TinPan-iPhone
+          path: TinPan-unsigned.ipa
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: TinPan-iPhone-tests
+          path: ${{ runner.temp }}/tests.xcresult
+          retention-days: 7

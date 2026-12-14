@@ -31,6 +31,8 @@ pub const ASSET_NAME: &str = if cfg!(windows) {
     "TinPan.dmg"
 } else if cfg!(target_os = "android") {
     "TinPan.apk"
+} else if cfg!(target_os = "ios") {
+    "TinPan.ipa"
 } else {
     "TinPan.AppImage"
 };
@@ -151,7 +153,7 @@ pub fn check(http: &Client, current: &Version) -> Result<Option<UpdateInfo>, Str
         return Ok(None);
     }
     // A release made for the desktop only has nothing for a phone: it's no update there.
-    if cfg!(target_os = "android") && pick(&release, latest.clone()).is_none() {
+    if cfg!(any(target_os = "android", target_os = "ios")) && pick(&release, latest.clone()).is_none() {
         log::info!("Update check: {latest} has no {ASSET_NAME}");
         return Ok(None);
     }
