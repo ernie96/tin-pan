@@ -284,7 +284,7 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         var top: UIViewController = self
         while let over = top.presentedViewController {
             if over.isBeingDismissed {
-                let again = { [weak self] in self?.present(page: page) }
+                let again: () -> Void = { [weak self] in self?.present(page: page) }
                 if let closing = over.transitionCoordinator {
                     closing.animate(alongsideTransition: nil) { _ in again() }
                 } else {
