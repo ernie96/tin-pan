@@ -18,6 +18,10 @@ final class LaunchTests: XCTestCase {
         app.launch()
         let more = app.buttons["More options"]
         XCTAssertTrue(more.waitForExistence(timeout: 30))
+        // The message about Tin Pan, when there is one, comes over the main screen first, as on the desktop.
+        let close = app.buttons["Close"]
+        if close.waitForExistence(timeout: 10) { close.tap() }
+        XCTAssertTrue(more.isHittable, "More options, once nothing covers it")
         more.tap()
         XCTAssertTrue(app.buttons["Sign in"].waitForExistence(timeout: 10), "Sign in in the menu")
     }
