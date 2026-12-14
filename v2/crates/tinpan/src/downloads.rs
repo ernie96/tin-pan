@@ -185,10 +185,16 @@ impl App {
             speech::say(already);
             return false;
         }
-        let question = tf(
+        let mut question = tf(
             "Download {0} as {1} into {2}? {3} already there will be skipped.",
             &[&plural(missing.len() as i64, "{0} song", "{0} songs"), &format.to_uppercase(), &dir.display(), &(todo.len() - missing.len())],
         );
+        // Suno counts each WAV of a song not downloaded before against the plan's downloads.
+        if format == "wav" {
+            let new = missing.iter().filter(|(clip, _)| clip.is_download_unlocked != Some(true)).count();
+            let left = self.billing.as_ref().and_then(tinpan_core::billing::BillingInfo::downloads_left);
+            question = format!("{question} {}", tinpan_core::billing::wav_batch_cost(new, left));
+        }
         if !dialogs::confirm(&self.frame, &question, button) {
             return false;
         }
@@ -225,6 +231,14 @@ impl App {
                     speech::say(&tf("{0} is already downloaded.", &[&clip.display_title()]));
                 }
                 return;
+            }
+            // Suno counts a WAV against the plan's downloads, so it's asked about first.
+            if format == "wav" {
+                let left = app.billing.as_ref().and_then(tinpan_core::billing::BillingInfo::downloads_left);
+                let question = tinpan_core::billing::wav_question(&clip.display_title(), clip.is_download_unlocked == Some(true), left);
+                if !dialogs::confirm(&app.frame, &question, &t("Download")) {
+                    return;
+                }
             }
             let clean = match cleanup {
                 Cleanup::Ask => app.ask_to_clean(&clip),

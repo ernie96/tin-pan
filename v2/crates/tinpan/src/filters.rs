@@ -2,49 +2,14 @@
 //! library has, and the order. Suno applies them itself, so paging and search follow them. Kept in the
 //! settings, which Tin Pan 1 shares.
 
-use tinpan_core::api::{ANY, FEED_FILTERS, HIDE, ONLY, Workspace};
+use tinpan_core::api::{FEED_FILTERS, Workspace};
 use tinpan_core::config::LibraryConfig;
-use tinpan_core::i18n::{t, tf};
+use tinpan_core::i18n::t;
+pub use tinpan_core::library_filters::summary;
+use tinpan_core::library_filters::{DISLIKED, SORTS, choices, label, value_of};
 use wxdragon::prelude::*;
 
 use crate::form::{self, Field};
-
-const DISLIKED: [(&str, &str); 3] = [("False", "Hide songs I disliked"), ("Any", "Show songs I disliked too"), ("True", "Only songs I disliked")];
-const SORTS: [(&str, &str); 4] = [("newest", "Newest first"), ("oldest", "Oldest first"), ("most-liked", "Most liked first"), ("least-liked", "Least liked first")];
-
-/// The form label for each of Suno's filters, with its access key.
-fn label(field: &str) -> &'static str {
-    match field {
-        "trashed" => "Songs in the _trash",
-        "stem" => "_Stems",
-        "fromStudioProject" => "Suno Stud_io songs",
-        "liked" => "_Liked songs",
-        "public" => "Pu_blic or private",
-        "upload" => "_Uploaded songs",
-        "cover" => "_Covers",
-        "extend" => "_Extended songs",
-        "remaster" => "_Remasters",
-        "concat" => "W_hole songs (joined parts)",
-        "persona" => "Songs with a _persona",
-        "playlist" => "Songs in a pla_ylist",
-        "unlocked" => "Downloaded be_fore",
-        _ => "",
-    }
-}
-
-/// A filter's three choices, in Suno's values: show both, only these, hide these.
-fn choices(field: &str) -> [(&'static str, &'static str); 3] {
-    if field == "public" {
-        [(ANY, "Both"), (ONLY, "Only public"), (HIDE, "Only private")]
-    } else {
-        [(ANY, "Show"), (ONLY, "Only these"), (HIDE, "Hide")]
-    }
-}
-
-fn value_of(library: &LibraryConfig, field: &str, default: &'static str) -> &'static str {
-    let saved = library.show.get(field).map(String::as_str);
-    [ANY, ONLY, HIDE].into_iter().find(|v| Some(*v) == saved).unwrap_or(default)
-}
 
 /// Shows the form; true when the filters changed and the library should load again.
 pub fn edit(parent: &impl WxWidget, library: &mut LibraryConfig, workspaces: &[Workspace]) -> bool {
@@ -83,40 +48,4 @@ pub fn edit(parent: &impl WxWidget, library: &mut LibraryConfig, workspaces: &[W
     }
     library.sort = Some(SORTS[fields[2 + FEED_FILTERS.len()].selected()].0.to_string());
     true
-}
-
-/// A short spoken description of the filters, for after they change: only what differs from Suno's defaults.
-pub fn summary(library: &LibraryConfig) -> String {
-    let mut parts = vec![if library.workspace_id.is_empty() { t("All workspaces") } else { library.workspace_name.clone() }];
-    parts.push(match library.disliked.as_str() {
-        "Any" => t("disliked shown"),
-        "True" => t("only disliked"),
-        _ => t("disliked hidden"),
-    });
-    for (field, _, default) in FEED_FILTERS {
-        let value = value_of(library, field, default);
-        if value == default {
-            continue;
-        }
-        let shown = choices(field).iter().find(|(v, _)| *v == value).map(|(_, l)| t(l)).unwrap_or_default();
-        parts.push(tf("{0}: {1}", &[&t(label(field)).replace('_', ""), &shown]));
-    }
-    parts.push(t(SORTS.iter().find(|(id, _)| Some(*id) == library.sort.as_deref()).map_or(SORTS[0].1, |(_, l)| l)));
-    parts.join(", ") + "."
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_summary_names_only_what_differs_from_sunos_defaults() {
-        let mut library = LibraryConfig::default();
-        assert_eq!(summary(&library), "All workspaces, disliked hidden, Newest first.");
-        library.show.insert("stem".into(), "Any".into());
-        library.show.insert("public".into(), "False".into());
-        library.disliked = "True".into();
-        library.sort = Some("oldest".into());
-        assert_eq!(summary(&library), "All workspaces, only disliked, Stems: Show, Public or private: Only private, Oldest first.");
-    }
 }

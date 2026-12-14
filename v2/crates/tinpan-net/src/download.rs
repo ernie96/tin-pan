@@ -12,7 +12,7 @@ use super::{Extras, Response};
 
 /// Where Tin Pan keeps tools it unpacks (sunscreen), the same folder as Tin Pan 1.
 fn native_dir() -> PathBuf {
-    crate::logging::local_data_dir().join("native")
+    dirs::data_local_dir().unwrap_or_default().join(if cfg!(any(windows, target_os = "macos")) { "Tin Pan" } else { "tin-pan" }).join("native")
 }
 
 /// Cleans up a downloaded song with sunscreen; the cleaned file, or why it didn't work.
@@ -25,7 +25,7 @@ pub(super) fn clean(title: &str, path: &Path, options: &CleanupConfig) -> Respon
     if let Err(e) = &result {
         log::warn!("Clean-up of {title} failed: {e}");
     }
-    Response::Cleaned { title: title.to_string(), result }
+    Response::Cleaned { title: title.to_string(), path: path.to_path_buf(), result }
 }
 
 /// Suno's WAV for "wav", otherwise the free file; where it was saved.

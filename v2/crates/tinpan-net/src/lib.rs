@@ -19,6 +19,16 @@ use std::cell::Cell;
 
 mod download;
 mod upload;
+pub mod song_source;
+pub mod to_m4a;
+
+/// What a voice persona will be called and say about itself, kept while Suno checks the voice.
+#[derive(Debug, Clone)]
+pub struct VoiceDetails {
+    pub name: String,
+    pub description: String,
+    pub styles: String,
+}
 
 use download::{after_download, clean, download, download_all};
 use upload::upload_song;
@@ -32,6 +42,9 @@ pub enum Command {
     SignOut,
     /// The first library page (no cursor) or the next one.
     LoadLibrary { query: LibraryQuery, more: bool },
+    /// A page of the library for a list of its own (a search, the trash), told apart from the library's
+    /// own pages by `tag`.
+    ListPage { query: LibraryQuery, tag: String },
     /// The song's file, decrypted, for playing it, or `ahead` of time so it starts at once later.
     FetchSong { clip: Box<SunoClip>, ahead: bool },
     /// Like ("LIKE"), dislike ("DISLIKE") or clear (None).
@@ -87,8 +100,8 @@ pub enum Command {
     ListenSend { task_id: String, answers: std::collections::BTreeMap<String, serde_json::Value>, listened: std::collections::BTreeMap<String, u32>, check: Option<String> },
     ListenSkip { task_id: String, listened: std::collections::BTreeMap<String, u32> },
     ListenRelease,
-    VoiceSinging { path: PathBuf, seconds: f64, details: Box<crate::voice::VoiceDetails>, language: String },
-    VoiceCheck { singing: Box<tinpan_core::voice::Singing>, phrase: Box<tinpan_core::voice::Phrase>, path: PathBuf, details: Box<crate::voice::VoiceDetails>, attempt: u8 },
+    VoiceSinging { path: PathBuf, seconds: f64, details: Box<VoiceDetails>, language: String },
+    VoiceCheck { singing: Box<tinpan_core::voice::Singing>, phrase: Box<tinpan_core::voice::Phrase>, path: PathBuf, details: Box<VoiceDetails>, attempt: u8 },
     Autoplay { seed_id: String },
     Comments { clip: Box<SunoClip> },
     PostComment { clip_id: String, text: String },
@@ -230,6 +243,7 @@ pub enum Response {
     SignedIn { user_name: String, fresh: Option<String> },
     SignInFailed { error: Error, fresh: bool },
     Library { page: FeedPage, more: bool },
+    ListPage { page: Result<FeedPage, Error>, tag: String },
     Song { clip: Box<SunoClip>, data: Vec<u8>, ahead: bool },
     /// The song asked for couldn't be fetched to play here.
     SongFailed { clip: Box<SunoClip>, error: Error },
@@ -246,7 +260,8 @@ pub enum Response {
     ShareLink(String),
     Downloaded { clip: Box<SunoClip>, through_suno: bool },
     /// A clean-up finished: the cleaned file, or why it didn't work.
-    Cleaned { title: String, result: Result<PathBuf, Error> },
+    /// `path` is the file that was cleaned up, which says which clean-up this is when several run at once.
+    Cleaned { title: String, path: PathBuf, result: Result<PathBuf, Error> },
     /// Something to say while a long job runs (Download all's halfway point), and when it ends.
     Progress(String),
     /// The plan as it is now, or the reason it didn't load.
@@ -278,7 +293,7 @@ pub enum Response {
     ListenProfile(Option<Box<tinpan_core::listen::Profile>>),
     ListenTask { task: Box<tinpan_core::listen::Task>, songs: Vec<Vec<u8>>, check_due: bool },
     ListenCheck { task_id: String, answers: std::collections::BTreeMap<String, serde_json::Value>, listened: std::collections::BTreeMap<String, u32> },
-    VoicePhrase { singing: Box<tinpan_core::voice::Singing>, phrase: Box<tinpan_core::voice::Phrase>, details: Box<crate::voice::VoiceDetails>, attempt: u8 },
+    VoicePhrase { singing: Box<tinpan_core::voice::Singing>, phrase: Box<tinpan_core::voice::Phrase>, details: Box<VoiceDetails>, attempt: u8 },
     /// A list to open in the Discover tab; a creator's songs bring who they are.
     ResultList { title: String, songs: Vec<SunoClip>, with_creator: bool, creator: Option<Box<tinpan_core::discover::CreatorPage>> },
     Credits { clip: Box<SunoClip>, sources: Vec<tinpan_core::discover::CreditedSong>, count: Option<i64>, capped: bool },
@@ -331,6 +346,21 @@ pub struct Network {
     generation: Cell<u64>,
 }
 
+/// Where the network thread and its long jobs put what happened.
+#[derive(Clone)]
+struct Outbox {
+    responses: Sender<(u64, Response)>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl Outbox {
+    fn send(&self, generation: u64, response: Response) {
+        if self.responses.send((generation, response)).is_ok() {
+            (self.wake)();
+        }
+    }
+}
+
 /// Long jobs (song fetches, downloads, clean-ups, creating) running on their own threads right now.
 static LONG_JOBS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
@@ -357,8 +387,15 @@ pub fn long_jobs_running() -> bool {
 
 impl Network {
     pub fn start() -> Self {
+        Self::start_with(|| {})
+    }
+
+    /// As `start`, and calls `wake` after each response is ready to read. The phone apps wait on it; the
+    /// desktop window looks for responses on its own.
+    pub fn start_with(wake: impl Fn() + Send + Sync + 'static) -> Self {
         let (commands, inbox) = mpsc::channel::<Command>();
         let (outbox, responses) = mpsc::channel();
+        let outbox = Outbox { responses: outbox, wake: Arc::new(wake) };
         let mut generation = 0u64;
         thread::spawn(move || {
             let client = clerk::http_client();
@@ -375,7 +412,7 @@ impl Network {
                     let (api, outbox) = (api.clone(), outbox.clone());
                     thread::spawn(move || {
                         for response in run(&api, command, &|_| {}) {
-                            let _ = outbox.send((generation, response));
+                            outbox.send(generation, response);
                         }
                     });
                     continue;
@@ -387,18 +424,14 @@ impl Network {
                     let job = LongJob::start();
                     thread::spawn(move || {
                         let _job = job;
-                        let report = |response| {
-                            let _ = outbox.send((generation, response));
-                        };
+                        let report = |response| outbox.send(generation, response);
                         for response in run(&api, command, &report) {
                             report(response);
                         }
                     });
                     continue;
                 }
-                let report = |response| {
-                    let _ = outbox.send((generation, response));
-                };
+                let report = |response| outbox.send(generation, response);
                 for response in run(&api, command, &report) {
                     report(response);
                 }
@@ -430,7 +463,7 @@ impl Command {
     fn is_long(&self) -> bool {
         // Fetching a song to play (several MB), and lyrics that may need Suno to time them first (up to a minute
         // or more), run apart too, so a like or the next page never waits behind them.
-        matches!(self, Command::FetchSong { .. } | Command::Lyrics { .. } | Command::CoverLyrics { .. } | Command::ExistingStems { .. } | Command::Creator { .. } | Command::OpenLink { .. } | Command::SearchSuno { .. } | Command::Autoplay { .. } | Command::ListenStart | Command::ListenSaveProfile { .. } | Command::ListenSend { .. } | Command::ListenSkip { .. } | Command::VoiceSinging { .. } | Command::VoiceCheck { .. } | Command::TrainModel { .. } | Command::Download { .. } | Command::DownloadThroughSuno { .. } | Command::Clean { .. } | Command::DownloadAll { .. } | Command::WriteLyrics { .. } | Command::Cowrite { .. } | Command::BoostStyle { .. } | Command::MakeVideo { .. } | Command::DownloadUpdate { .. } | Command::UploadSong { .. } | Command::TimedLyrics { .. } | Command::Mashup { .. } | Command::SongCover { .. } | Command::PlaylistCover { .. })
+        matches!(self, Command::FetchSong { .. } | Command::Lyrics { .. } | Command::CoverLyrics { .. } | Command::ExistingStems { .. } | Command::Creator { .. } | Command::OpenLink { .. } | Command::SearchSuno { .. } | Command::Autoplay { .. } | Command::ListenStart | Command::ListenSaveProfile { .. } | Command::ListenSend { .. } | Command::ListenSkip { .. } | Command::VoiceSinging { .. } | Command::VoiceCheck { .. } | Command::TrainModel { .. } | Command::Download { .. } | Command::DownloadThroughSuno { .. } | Command::Clean { .. } | Command::DownloadAll { .. } | Command::WriteLyrics { .. } | Command::Cowrite { .. } | Command::BoostStyle { .. } | Command::MakeVideo { .. } | Command::DownloadUpdate { .. } | Command::UploadSong { .. } | Command::TimedLyrics { .. } | Command::Mashup { .. } | Command::SongCover { .. } | Command::PlaylistCover { .. } | Command::CheckForUpdates { .. })
     }
 }
 
@@ -539,7 +572,7 @@ fn train_model(api: &SunoApi, playlist_id: String, name: String, base: Option<St
 }
 
 /// Checks the spoken phrase against the singing; a phrase that didn't pass is asked for once more.
-fn voice_check(api: &SunoApi, singing: Box<tinpan_core::voice::Singing>, phrase: Box<tinpan_core::voice::Phrase>, path: PathBuf, details: Box<crate::voice::VoiceDetails>, attempt: u8) -> Vec<Response> {
+fn voice_check(api: &SunoApi, singing: Box<tinpan_core::voice::Singing>, phrase: Box<tinpan_core::voice::Phrase>, path: PathBuf, details: Box<VoiceDetails>, attempt: u8) -> Vec<Response> {
     use tinpan_core::voice::Check;
     let again = |why: String| {
         if attempt < 2 {
@@ -594,6 +627,7 @@ fn run(api: &SunoApi, command: Command, report: &dyn Fn(Response)) -> Vec<Respon
             Vec::new()
         }
         Command::LoadLibrary { query, more } => vec![api.library_page(&query).map(|page| Response::Library { page, more }).unwrap_or_else(Response::Failed)],
+        Command::ListPage { query, tag } => vec![Response::ListPage { page: api.library_page(&query), tag }],
         Command::FetchSong { clip, ahead } => match api.song_audio(&clip) {
             Ok(data) => vec![Response::Song { clip, data, ahead }],
             Err(e) if ahead => {
@@ -634,7 +668,9 @@ fn run(api: &SunoApi, command: Command, report: &dyn Fn(Response)) -> Vec<Respon
                 .and_then(|url| api.download_to(&url, &path));
             match saved {
                 Ok(()) => after_download(api, clip, &path, extras, true, cleaning, report),
-                Err(e) => vec![Response::Failed(e)],
+                // Said as any failure is; the song it was for goes with it, so the phone apps know it's no
+                // longer downloading. There's no other way to offer.
+                Err(error) => vec![Response::DownloadFailed { clip, format, path, error, offer: false, clean: cleaning }],
             }
         }
         Command::Account { say } => {
@@ -848,7 +884,7 @@ fn run(api: &SunoApi, command: Command, report: &dyn Fn(Response)) -> Vec<Respon
             Err(e) => Response::Failed(e),
         }],
         Command::CheckForUpdates { manual } => {
-            let result = tinpan_core::update::check(&tinpan_core::update::client(), &crate::updates::current());
+            let result = tinpan_core::update::check(&tinpan_core::update::client(), &tinpan_core::update::Version::parse(tinpan_core::version()).expect("the crate version parses"));
             vec![Response::UpdateChecked { result, manual }]
         }
         Command::CheckMessage => vec![Response::MessageChecked(tinpan_core::update::fetch_message(&tinpan_core::update::client()))],

@@ -8,18 +8,10 @@ use tinpan_core::i18n::{t, tf};
 use tinpan_core::voice::{Phrase, Singing};
 
 use crate::form::{self, Field, Value};
-use crate::net::Command;
+use crate::net::{Command, VoiceDetails};
 use crate::{App, speech};
 
 const AUDIO: (&str, &str) = ("Audio files", "*.mp3;*.wav;*.m4a;*.flac;*.ogg;*.aac");
-
-/// What the persona will be called and say about itself, kept while Suno checks the voice.
-#[derive(Debug, Clone)]
-pub struct VoiceDetails {
-    pub name: String,
-    pub description: String,
-    pub styles: String,
-}
 
 impl App {
     pub(crate) fn make_voice(&mut self) {

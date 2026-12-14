@@ -185,6 +185,13 @@ impl Source for SongSource {
     }
 }
 
+/// How long the song in a file is: None when it can't be read, Some(None) when it doesn't say.
+pub fn length_of(path: &std::path::Path) -> Option<Option<f64>> {
+    let data = std::fs::read(path).ok()?;
+    let source = SongSource::new(data).ok()?;
+    Some(source.total_duration().map(|d| d.as_secs_f64()))
+}
+
 /// Decodes a song file to a 24-bit WAV, for sunscreen, which reads only MP3 and WAV.
 pub fn decode_to_wav(input: &std::path::Path, output: &std::path::Path) -> Result<(), String> {
     let mut source = SongSource::new(std::fs::read(input).map_err(|e| e.to_string())?)?;

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Playing with the app in the background or the screen off. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- No backups: the saved sign-in is encrypted with a key that never leaves this phone. -->
+    <application
+        android:name=".TinPanApp"
+        android:label="Tin Pan"
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.DeviceDefault">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|uiMode|smallestScreenSize|fontScale|density">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".SignInActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden" />
+
+        <activity android:name=".TextActivity" />
+
+        <activity
+            android:name=".CaptchaActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden" />
+
+        <activity
+            android:name=".FormActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|fontScale|uiMode|density|smallestScreenSize" />
+
+        <activity
+            android:name=".ListenActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|fontScale|uiMode|density|smallestScreenSize" />
+
+        <service
+            android:name=".PlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

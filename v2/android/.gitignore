@@ -1,0 +1,8 @@
+.gradle/
+build/
+local.properties
+# Built from crates/tinpan-mobile by build.ps1.
+app/src/main/jniLibs/
+# Signing keys never go in the repository: the release key lives outside it, and on GitHub as secrets.
+*.jks
+*.keystore

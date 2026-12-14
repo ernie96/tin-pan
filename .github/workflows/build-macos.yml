@@ -45,7 +45,7 @@ jobs:
 
       - name: Test
         working-directory: v2
-        run: cargo test --release -p tinpan-core -p tinpan
+        run: cargo test --release -p tinpan-core -p tinpan-net -p tinpan
 
       # The clean-up tool, pinned to the version and files Tin Pan checks (cleanup.rs): one for Apple silicon
       # (sunscreen) and one for Intel Macs (sunscreen-x86_64).

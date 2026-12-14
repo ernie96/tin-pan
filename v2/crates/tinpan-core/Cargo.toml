@@ -34,5 +34,13 @@ windows-sys = { version = "0.59", features = ["Win32_Security_Cryptography", "Wi
 [target.'cfg(not(windows))'.dependencies]
 keyring = { version = "3", features = ["apple-native", "linux-native-sync-persistent"] }
 
+# On Android, where no other program can be run, clean-up calls sunscreen's own library: the same version the
+# desktop carries as a program (v0.8.0, MIT, by Alan Bradburne), pinned to that tag's commit.
+[target.'cfg(target_os = "android")'.dependencies]
+sunscreen = { git = "https://github.com/abradburne/sunscreen", rev = "8bd6daaa57da2aa581445fd99d86726e6cb1a873" }
+
 [dev-dependencies]
 rand = "0.8"
+# The Android clean-up is tested here too, with the same library.
+sunscreen = { git = "https://github.com/abradburne/sunscreen", rev = "8bd6daaa57da2aa581445fd99d86726e6cb1a873" }
+hound = "3.5"

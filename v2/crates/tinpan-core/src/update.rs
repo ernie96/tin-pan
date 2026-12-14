@@ -29,6 +29,8 @@ pub const ASSET_NAME: &str = if cfg!(windows) {
     "TinPan.exe"
 } else if cfg!(target_os = "macos") {
     "TinPan.dmg"
+} else if cfg!(target_os = "android") {
+    "TinPan.apk"
 } else {
     "TinPan.AppImage"
 };
@@ -146,6 +148,11 @@ pub fn check(http: &Client, current: &Version) -> Result<Option<UpdateInfo>, Str
     let latest = release.tag_name.as_deref().and_then(Version::parse).ok_or_else(|| t("The latest release has no usable version number."))?;
     log::info!("Update check: running {current}, latest release {latest}");
     if latest <= *current {
+        return Ok(None);
+    }
+    // A release made for the desktop only has nothing for a phone: it's no update there.
+    if cfg!(target_os = "android") && pick(&release, latest.clone()).is_none() {
+        log::info!("Update check: {latest} has no {ASSET_NAME}");
         return Ok(None);
     }
     pick(&release, latest.clone()).map(Some).ok_or_else(|| tf("Tin Pan {0} is out, but its signed download is missing. Get it from the release page.", &[&latest.short()]))

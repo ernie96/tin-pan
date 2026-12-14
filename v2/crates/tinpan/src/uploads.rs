@@ -1,7 +1,7 @@
 //! Library menu, Upload a song (Alt+U on the Library page), as in Tin Pan 1: choose a file, check its length
 //! against the plan, name it and confirm the rights, then it's sent and appears at the top of your songs.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use tinpan_core::clip::format_time;
 use tinpan_core::i18n::{t, tf};
@@ -12,11 +12,7 @@ use crate::net::Command;
 use crate::{App, speech};
 
 /// A song file's length in seconds, read with Tin Pan's own decoders; None when it can't be read as audio.
-pub(crate) fn length_of(path: &Path) -> Option<Option<f64>> {
-    let data = std::fs::read(path).ok()?;
-    let source = crate::song_source::SongSource::new(data).ok()?;
-    Some(rodio::Source::total_duration(&source).map(|d| d.as_secs_f64()))
-}
+pub(crate) use tinpan_net::song_source::length_of;
 
 impl App {
     pub(crate) fn upload_song(&mut self) {

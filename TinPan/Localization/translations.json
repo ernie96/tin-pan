@@ -4,6 +4,91 @@
   "Щось пішло не так. Подробиці в журналі.",
   "Algo salió mal. Los detalles están en el registro."
  ],
+ "Library. Double-tap a song to play it; its actions are in your screen reader's actions menu. The buttons below play, pause, skip and seek. Navigation, at the top left, goes to other lists, Make makes songs, and More options has the rest.": [
+  "Biblioteca. Atinge de două ori o melodie ca s-o redai; acțiunile ei sunt în meniul de acțiuni al cititorului de ecran. Butoanele de dedesubt redau, pun pe pauză, sar și derulează. Navigare, în stânga sus, duce la alte liste, Creează face melodii, iar Mai multe opțiuni are restul.",
+  "Бібліотека. Двічі торкніться пісні, щоб її відтворити; її дії — в меню дій вашого екранного читача. Кнопки нижче відтворюють, призупиняють, перемикають і перемотують. «Навігація» вгорі ліворуч веде до інших списків, «Створити» створює пісні, а «Додаткові параметри» містять решту.",
+  "Biblioteca. Toca dos veces una canción para reproducirla; sus acciones están en el menú de acciones de tu lector de pantalla. Los botones de abajo reproducen, pausan, saltan y avanzan o retroceden. Navegación, arriba a la izquierda, lleva a otras listas, Crear hace canciones y Más opciones tiene el resto."
+ ],
+ "A list opened over your library. Double-tap a song to play it; its actions are in your screen reader's actions menu. Back closes the list.": [
+  "O listă deschisă peste bibliotecă. Atinge de două ori o melodie ca s-o redai; acțiunile ei sunt în meniul de acțiuni al cititorului de ecran. Înapoi închide lista.",
+  "Список, відкритий поверх бібліотеки. Двічі торкніться пісні, щоб її відтворити; її дії — в меню дій вашого екранного читача. «Назад» закриває список.",
+  "Una lista abierta sobre tu biblioteca. Toca dos veces una canción para reproducirla; sus acciones están en el menú de acciones de tu lector de pantalla. Atrás cierra la lista."
+ ],
+ "Up next: the songs that play after this one. Double-tap one to play it now; Remove from Up next is in its actions. Back closes the list.": [
+  "Urmează: melodiile care se redau după aceasta. Atinge de două ori una ca s-o redai acum; Elimină din Urmează este în acțiunile ei. Înapoi închide lista.",
+  "«Далі»: пісні, що гратимуть після цієї. Двічі торкніться однієї, щоб відтворити її зараз; «Прибрати з черги» — в її діях. «Назад» закриває список.",
+  "A continuación: las canciones que suenan después de esta. Toca dos veces una para reproducirla ahora; Quitar de A continuación está en sus acciones. Atrás cierra la lista."
+ ],
+ "A form in a tab. Fill it in and send it; the tab stays open for another variation. The tabs are in the bar at the bottom, and Close tab is at the end of the form. Back goes to your list.": [
+  "Un formular într-o filă. Completează-l și trimite-l; fila rămâne deschisă pentru o altă variantă. Filele sunt în bara de jos, iar Închide fila este la sfârșitul formularului. Înapoi te duce la listă.",
+  "Форма у вкладці. Заповніть її та надішліть; вкладка лишається відкритою для ще одного варіанта. Вкладки — на панелі внизу, а «Закрити вкладку» — в кінці форми. «Назад» веде до вашого списку.",
+  "Un formulario en una pestaña. Rellénalo y envíalo; la pestaña sigue abierta para otra variación. Las pestañas están en la barra de abajo, y Cerrar pestaña está al final del formulario. Atrás te lleva a tu lista."
+ ],
+ "sunscreen {0}, by Alan Bradburne (MIT license), cleans up on this phone; nothing is uploaded. The result is always a 24-bit WAV, named like the download with (clean) added.": [
+  "sunscreen {0}, de Alan Bradburne (licență MIT), curăță pe acest telefon; nu se încarcă nimic. Rezultatul este mereu un WAV pe 24 de biți, numit ca descărcarea, cu (clean) adăugat.",
+  "sunscreen {0} від Alan Bradburne (ліцензія MIT) очищує на цьому телефоні; нічого не вивантажується. Результат — завжди 24-бітний WAV із назвою завантаження та доданим (clean).",
+  "sunscreen {0}, de Alan Bradburne (licencia MIT), limpia en este teléfono; no se sube nada. El resultado es siempre un WAV de 24 bits, con el nombre de la descarga y (clean) añadido."
+ ],
+ "No": [
+  "Nu",
+  "Ні",
+  "No"
+ ],
+ "Navigation": [
+  "Navigare",
+  "Навігація",
+  "Navegación"
+ ],
+ "Make": [
+  "Creează",
+  "Створити",
+  "Crear"
+ ],
+ "Close tab": [
+  "Închide fila",
+  "Закрити вкладку",
+  "Cerrar pestaña"
+ ],
+ "Download {0} as WAV?": [
+  "Descarci {0} ca WAV?",
+  "Завантажити «{0}» як WAV?",
+  "¿Descargar {0} como WAV?"
+ ],
+ "You've downloaded these songs before, so they won't count against your downloads.": [
+  "Ai mai descărcat aceste melodii, așa că nu se scad din descărcările tale.",
+  "Ви вже завантажували ці пісні, тож вони не рахуються у ваші завантаження.",
+  "Ya descargaste estas canciones, así que no cuentan en tus descargas."
+ ],
+ "Suno counts {0} against your downloads; you have {1} left.": [
+  "Suno scade {0} din descărcările tale; mai ai {1}.",
+  "Suno зарахує {0} у ваші завантаження; залишилося {1}.",
+  "Suno descuenta {0} de tus descargas; te quedan {1}."
+ ],
+ "Suno counts {0} against your downloads.": [
+  "Suno scade {0} din descărcările tale.",
+  "Suno зарахує {0} у ваші завантаження.",
+  "Suno descuenta {0} de tus descargas."
+ ],
+ "Phone speaker": [
+  "Difuzorul telefonului",
+  "Динамік телефона",
+  "Altavoz del teléfono"
+ ],
+ "Headphones": [
+  "Căști",
+  "Навушники",
+  "Auriculares"
+ ],
+ "Second output: {0}.": [
+  "A doua ieșire: {0}.",
+  "Другий вихід: {0}.",
+  "Segunda salida: {0}."
+ ],
+ "No second output.": [
+  "Nicio a doua ieșire.",
+  "Другого виходу немає.",
+  "Sin segunda salida."
+ ],
  "{0} isn't available right now.": [
   "{0} nu e disponibil acum.",
   "«{0}» зараз недоступно.",
@@ -1554,6 +1639,151 @@
   "Зараз у Suno немає ідей стилю.",
   "Suno no tiene ideas de estilo ahora."
  ],
+ "Live lyrics: read each line aloud as it is sung": [
+  "Versuri live: citește cu voce tare fiecare vers pe măsură ce e cântat",
+  "Живий текст: читати вголос кожен рядок, щойно його співають",
+  "Letra en vivo: leer en voz alta cada línea mientras se canta"
+ ],
+ "Live lyrics: also read hums, \"ooh\"s and backing vocals Suno didn't time": [
+  "Versuri live: citește și fredonările, „ooh”-urile și vocile de fundal pe care Suno nu le-a sincronizat",
+  "Живий текст: читати також мугикання, «у-у» та бек-вокал, які Suno не розмітив у часі",
+  "Letra en vivo: leer también tarareos, «uh» y coros que Suno no sincronizó"
+ ],
+ "The language changes once Tin Pan is closed completely and opened again.": [
+  "Limba se schimbă după ce Tin Pan este închis complet și deschis din nou.",
+  "Мова зміниться, коли Tin Pan повністю закрити й відкрити знову.",
+  "El idioma cambia cuando Tin Pan se cierra por completo y se vuelve a abrir."
+ ],
+ "Download format for Download all and the marked songs (WAV needs Pro or Premier)": [
+  "Formatul pentru Descarcă tot și melodiile marcate (WAV necesită Pro sau Premier)",
+  "Формат для «Завантажити все» та позначених пісень (WAV потребує Pro або Premier)",
+  "Formato para Descargar todo y las canciones marcadas (WAV necesita Pro o Premier)"
+ ],
+ "Suno's check wasn't passed, so the rating wasn't sent. You can try again.": [
+  "Verificarea Suno nu a trecut, așa că evaluarea nu a fost trimisă. Poți încerca din nou.",
+  "Перевірку Suno не пройдено, тож оцінку не надіслано. Можна спробувати ще раз.",
+  "No se superó la verificación de Suno, así que la valoración no se envió. Puedes volver a intentarlo."
+ ],
+ "Asking Suno to train {0}.": [
+  "Îi cer lui Suno să antreneze {0}.",
+  "Просимо Suno навчити {0}.",
+  "Pidiendo a Suno que entrene {0}."
+ ],
+ "Tin Pan help": [
+  "Ajutor Tin Pan",
+  "Довідка Tin Pan",
+  "Ayuda de Tin Pan"
+ ],
+ "The main page is your library. Double-tap a song to play it. The buttons below the list play or pause, go to the previous or next song, go back or forward 10 seconds, and stop. Songs go on playing with the screen off, and the lock screen and a headset's buttons work too.": [
+  "Pagina principală este biblioteca ta. Atinge de două ori o melodie ca s-o asculți. Butoanele de sub listă pornesc sau pun pe pauză, trec la melodia anterioară sau următoare, dau înapoi sau înainte 10 secunde și opresc. Melodiile continuă și cu ecranul stins, iar ecranul de blocare și butoanele căștilor funcționează și ele.",
+  "Головна сторінка — це ваша бібліотека. Двічі торкніться пісні, щоб відтворити її. Кнопки під списком відтворюють або ставлять на паузу, переходять до попередньої чи наступної пісні, перемотують на 10 секунд назад чи вперед і зупиняють. Пісні грають і з вимкненим екраном, а екран блокування та кнопки гарнітури теж працюють.",
+  "La página principal es tu biblioteca. Toca dos veces una canción para reproducirla. Los botones bajo la lista reproducen o pausan, van a la canción anterior o siguiente, retroceden o avanzan 10 segundos y detienen. Las canciones siguen sonando con la pantalla apagada, y la pantalla de bloqueo y los botones de los auriculares también funcionan."
+ ],
+ "Each song has actions: in your screen reader's actions menu, or by double-tapping and holding. They include Like, Download, Lyrics, Add to queue, Related songs, Comments and Make from it, which extends, covers, remasters or changes a song. Mark or unmark marks songs, so the marked songs entries in More options act on them all.": [
+  "Fiecare melodie are acțiuni: în meniul de acțiuni al cititorului de ecran sau atingând de două ori și ținând apăsat. Printre ele sunt Apreciază, Descarcă, Versuri, Adaugă în coadă, Melodii înrudite, Comentarii și Creează din ea, care extinde, reinterpretează, remasterizează sau schimbă o melodie. Marchează sau demarchează marchează melodii, ca intrările pentru melodiile marcate din Mai multe opțiuni să se aplice tuturor.",
+  "Кожна пісня має дії: у меню дій вашого екранного читача або подвійним торканням з утриманням. Серед них «Подобається», «Завантажити», «Текст», «Додати до черги», «Схожі пісні», «Коментарі» та «Створити з неї», що продовжує, переспівує, ремастерує або змінює пісню. «Позначити або зняти позначку» позначає пісні, щоб пункти для позначених пісень у «Додаткових параметрах» діяли на всі них.",
+  "Cada canción tiene acciones: en el menú de acciones de tu lector de pantalla, o tocando dos veces y manteniendo. Entre ellas están Me gusta, Descargar, Letra, Añadir a la cola, Canciones relacionadas, Comentarios y Crear a partir de ella, que extiende, versiona, remasteriza o cambia una canción. Marcar o desmarcar marca canciones, para que las entradas de canciones marcadas de Más opciones actúen sobre todas."
+ ],
+ "There are three menus. Navigation, the button at the top left, goes to your library, playlists, the trash, personas, Explore, contests, searching and the rest of Suno. Make has Create a song, uploading and the other ways of making songs and sounds. More options, at the top right, has Playback, Download all, the marked songs, your account, Settings and this help.": [
+  "Există trei meniuri. Navigare, butonul din stânga sus, duce la biblioteca ta, listele de redare, coșul de gunoi, personas, Explorează, concursuri, căutare și restul Suno. Creează are Creează o melodie, încărcarea și celelalte feluri de a face melodii și sunete. Mai multe opțiuni, în dreapta sus, are Redare, Descarcă tot, melodiile marcate, contul tău, Setări și acest ajutor.",
+  "Є три меню. «Навігація», кнопка вгорі ліворуч, веде до вашої бібліотеки, списків відтворення, кошика, персон, «Огляду», конкурсів, пошуку та решти Suno. «Створити» містить «Створити пісню», вивантаження та інші способи створювати пісні й звуки. «Додаткові параметри» вгорі праворуч містять «Відтворення», «Завантажити все», позначені пісні, ваш обліковий запис, налаштування і цю довідку.",
+  "Hay tres menús. Navegación, el botón de arriba a la izquierda, lleva a tu biblioteca, listas de reproducción, la papelera, personas, Explorar, concursos, la búsqueda y el resto de Suno. Crear tiene Crear una canción, subir canciones y las demás formas de hacer canciones y sonidos. Más opciones, arriba a la derecha, tiene Reproducción, Descargar todo, las canciones marcadas, tu cuenta, Ajustes y esta ayuda."
+ ],
+ "Create a song, and what you make from a song, open as tabs in a bar at the bottom of the screen, next to your list. A tab stays open after you send it, so you can change it and make another variation. Close tab, at the end of its form or in the tab's actions, closes it. Songs you make go to the top of your library, and you hear when they're ready.": [
+  "Creează o melodie, și ce faci dintr-o melodie, se deschid ca file într-o bară în partea de jos a ecranului, lângă lista ta. O filă rămâne deschisă după ce o trimiți, ca să o poți schimba și să faci o altă variantă. Închide fila, la sfârșitul formularului sau în acțiunile filei, o închide. Melodiile pe care le faci ajung în capul bibliotecii, iar tu auzi când sunt gata.",
+  "«Створити пісню» і те, що ви робите з пісні, відкриваються як вкладки на панелі внизу екрана, поруч із вашим списком. Вкладка лишається відкритою після надсилання, тож ви можете її змінити й зробити ще один варіант. «Закрити вкладку» в кінці форми або в діях вкладки закриває її. Пісні, які ви створюєте, з'являються на початку бібліотеки, і ви почуєте, коли вони будуть готові.",
+  "Crear una canción, y lo que haces a partir de una canción, se abren como pestañas en una barra en la parte de abajo de la pantalla, junto a tu lista. Una pestaña sigue abierta después de enviarla, para que puedas cambiarla y hacer otra variación. Cerrar pestaña, al final de su formulario o en las acciones de la pestaña, la cierra. Las canciones que haces van al principio de tu biblioteca, y oyes cuando están listas."
+ ],
+ "Lists you open from a menu or from a song open over the library; Back closes them, and Back on a tab goes to your list. Refresh, in More options, reads the list showing again.": [
+  "Listele pe care le deschizi dintr-un meniu sau dintr-o melodie se deschid peste bibliotecă; Înapoi le închide, iar Înapoi pe o filă te duce la listă. Reîmprospătează, din Mai multe opțiuni, citește din nou lista afișată.",
+  "Списки, які ви відкриваєте з меню або з пісні, відкриваються поверх бібліотеки; «Назад» закриває їх, а «Назад» на вкладці веде до вашого списку. «Оновити» в «Додаткових параметрах» знову читає показаний список.",
+  "Las listas que abres desde un menú o desde una canción se abren sobre la biblioteca; Atrás las cierra, y Atrás en una pestaña te lleva a tu lista. Actualizar, en Más opciones, vuelve a leer la lista que se muestra."
+ ],
+ "Playback, in More options, says what's playing, jumps 10 percent at a time, resumes the last song where you left it, shows Up next, turns on reading lyrics as they're sung, and chooses the audio output.": [
+  "Redare, din Mai multe opțiuni, spune ce se aude, sare câte 10 la sută, reia ultima melodie de unde ai lăsat-o, arată Urmează, pornește citirea versurilor pe măsură ce sunt cântate și alege ieșirea audio.",
+  "«Відтворення» в «Додаткових параметрах» каже, що грає, перескакує на 10 відсотків, продовжує останню пісню з місця, де ви зупинилися, показує «Далі», вмикає читання тексту під час співу та вибирає аудіовихід.",
+  "Reproducción, en Más opciones, dice qué suena, salta un 10 por ciento cada vez, reanuda la última canción donde la dejaste, muestra A continuación, activa la lectura de la letra mientras se canta y elige la salida de audio."
+ ],
+ "Settings has the language, how much Tin Pan says, the playing song's cue, reading lyrics, Suno's picks when a list ends, the audio output and the downloads. Repeat last message and Message history are in More options.": [
+  "Setări are limba, cât spune Tin Pan, semnalul melodiei care se aude, citirea versurilor, alegerile Suno când se termină o listă, ieșirea audio și descărcările. Repetă ultimul mesaj și Istoricul mesajelor sunt în Mai multe opțiuni.",
+  "У налаштуваннях є мова, скільки говорить Tin Pan, сигнал пісні, що грає, читання тексту, добірки Suno після кінця списку, аудіовихід і завантаження. «Повторити останнє повідомлення» та «Історія повідомлень» — у «Додаткових параметрах».",
+  "Ajustes tiene el idioma, cuánto dice Tin Pan, el aviso de la canción que suena, la lectura de la letra, las selecciones de Suno cuando termina una lista, la salida de audio y las descargas. Repetir el último mensaje e Historial de mensajes están en Más opciones."
+ ],
+ "Report a problem and Suggest a feature send a message privately to Tin Pan's author; no account is needed. A problem report can include Tin Pan's log, which has no passwords.": [
+  "Raportează o problemă și Sugerează o funcție trimit un mesaj privat autorului Tin Pan; nu e nevoie de cont. Un raport de problemă poate include jurnalul Tin Pan, care nu are parole.",
+  "«Повідомити про проблему» та «Запропонувати функцію» надсилають повідомлення приватно авторові Tin Pan; обліковий запис не потрібен. Звіт про проблему може містити журнал Tin Pan, у якому немає паролів.",
+  "Informar de un problema y Sugerir una función envían un mensaje privado al autor de Tin Pan; no hace falta cuenta. Un informe de problema puede incluir el registro de Tin Pan, que no tiene contraseñas."
+ ],
+ "Remove from Up next": [
+  "Scoate din Urmează",
+  "Прибрати з «Далі»",
+  "Quitar de A continuación"
+ ],
+ "Credits for {0}": [
+  "Mențiuni pentru {0}",
+  "Подяки для {0}",
+  "Créditos de {0}"
+ ],
+ "Playlists of {0}": [
+  "Listele de redare ale lui {0}",
+  "Списки відтворення {0}",
+  "Listas de reproducción de {0}"
+ ],
+ "Download marked songs": [
+  "Descarcă melodiile marcate",
+  "Завантажити позначені пісні",
+  "Descargar las canciones marcadas"
+ ],
+ "Add marked songs to a playlist": [
+  "Adaugă melodiile marcate într-o listă de redare",
+  "Додати позначені пісні до списку відтворення",
+  "Añadir las canciones marcadas a una lista de reproducción"
+ ],
+ "Move marked songs to trash": [
+  "Mută melodiile marcate în coșul de gunoi",
+  "Перемістити позначені пісні до кошика",
+  "Mover las canciones marcadas a la papelera"
+ ],
+ "Mark at least one song first.": [
+  "Marchează mai întâi cel puțin o melodie.",
+  "Спершу позначте хоча б одну пісню.",
+  "Marca primero al menos una canción."
+ ],
+ "Download {0}?": [
+  "Descarci {0}?",
+  "Завантажити {0}?",
+  "¿Descargar {0}?"
+ ],
+ "Downloaded {0} of {1}.": [
+  "S-au descărcat {0} din {1}.",
+  "Завантажено {0} з {1}.",
+  "Se descargaron {0} de {1}."
+ ],
+ "Couldn't download: {0}.": [
+  "Nu s-au putut descărca: {0}.",
+  "Не вдалося завантажити: {0}.",
+  "No se pudo descargar: {0}."
+ ],
+ "Uploads {0} to your Suno account, where it becomes a song you can play, extend, cover and remaster. Suno takes MP3, M4A, WAV, FLAC, OGG and AAC files, and checks each upload; it may refuse music it finds is copyrighted.": [
+  "Încarcă {0} în contul tău Suno, unde devine o melodie pe care o poți asculta, extinde, reinterpreta și remasteriza. Suno acceptă fișiere MP3, M4A, WAV, FLAC, OGG și AAC și verifică fiecare încărcare; poate refuza muzica pe care o consideră protejată de drepturi de autor.",
+  "Завантажує {0} до вашого облікового запису Suno, де він стає піснею, яку можна слухати, продовжувати, переспівувати й ремастерувати. Suno приймає файли MP3, M4A, WAV, FLAC, OGG і AAC і перевіряє кожне завантаження; він може відхилити музику, яку вважає захищеною авторським правом.",
+  "Sube {0} a tu cuenta de Suno, donde se convierte en una canción que puedes escuchar, extender, versionar y remasterizar. Suno acepta archivos MP3, M4A, WAV, FLAC, OGG y AAC, y revisa cada subida; puede rechazar la música que considere protegida por derechos de autor."
+ ],
+ "A picture from this phone": [
+  "O imagine de pe acest telefon",
+  "Зображення з цього телефона",
+  "Una imagen de este teléfono"
+ ],
+ "Style ideas. Pick one to put it in the Style box.": [
+  "Idei de stil. Alege una ca s-o pui în caseta Stil.",
+  "Ідеї стилю. Виберіть одну, щоб вставити її в поле «Стиль».",
+  "Ideas de estilo. Elige una para ponerla en el cuadro Estilo."
+ ],
+ "Lyrics drafts. {0} draft; pick one for what to do with it.|Lyrics drafts. {0} drafts; pick one for what to do with it.": [
+  "Ciorne de versuri. {0} ciornă; alege una ca să vezi ce poți face cu ea.|Ciorne de versuri. {0} ciorne; alege una ca să vezi ce poți face cu ea.|Ciorne de versuri. {0} de ciorne; alege una ca să vezi ce poți face cu ea.",
+  "Чернетки тексту. {0} чернетка; виберіть її, щоб побачити, що з нею зробити.|Чернетки тексту. {0} чернетки; виберіть одну, щоб побачити, що з нею зробити.|Чернетки тексту. {0} чернеток; виберіть одну, щоб побачити, що з нею зробити.",
+  "Borradores de letras. {0} borrador; elige uno para ver qué hacer con él.|Borradores de letras. {0} borradores; elige uno para ver qué hacer con él."
+ ],
  "Style ideas. Enter puts one in the Style box.": [
   "Idei de stil. Enter pune una în caseta Stil.",
   "Ідеї стилю. Enter вставляє одну в поле «Стиль».",
@@ -2213,6 +2443,11 @@
   "Nicio melodie.",
   "Пісень немає.",
   "No hay canciones."
+ ],
+ "More songs": [
+  "Mai multe melodii",
+  "Більше пісень",
+  "Más canciones"
  ],
  "No songs match {0}.": [
   "Nicio melodie nu se potrivește cu {0}.",

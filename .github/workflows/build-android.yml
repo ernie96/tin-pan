@@ -1,0 +1,106 @@
+name: Build 2.x for Android
+
+# Builds Tin Pan for Android on Ubuntu whenever main changes: Tin Pan's own code for phones (arm64) and the
+# emulator (x86_64), then the release APK signed with the release key (make-release-key.ps1). The phone's APK is
+# kept as TinPan.apk, the run's artifact; for a v2 tag it is also signed for the updater and added to that tag's
+# release, next to TinPan.exe.
+on:
+  push:
+    branches: [main]
+    tags: ['v2.*']
+    paths: ['v2/**', '.github/workflows/build-android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - name: Cache the Rust build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin
+            v2/target
+          key: v2-Android-${{ hashFiles('v2/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            v2-Android-
+
+      # libopus is built with CMake and Ninja; cargo-ndk builds for the phone with the runner's NDK.
+      - name: Build tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ninja-build cmake
+          command -v cargo-ndk || cargo install cargo-ndk --locked
+
+      - name: Test the phone's own code
+        working-directory: v2
+        run: cargo test --release -p tinpan-mobile
+
+      - name: Build Tin Pan's own code for phones and the emulator
+        working-directory: v2
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          cargo ndk -t arm64-v8a -t x86_64 -o android/app/src/main/jniLibs build --release -p tinpan-mobile
+
+      # The release key comes from the secrets. Without it the APK is unsigned: fine for trying a change, never
+      # for a release.
+      - name: Build the release APK
+        working-directory: v2/android
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          TINPAN_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          TINPAN_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          TINPAN_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            export TINPAN_ANDROID_KEYSTORE="$RUNNER_TEMP/release.jks"
+          elif [ "${GITHUB_REF_TYPE}" = tag ]; then
+            echo 'The ANDROID_KEYSTORE_BASE64 secret is missing; a release must be signed with the release key.'
+            exit 1
+          fi
+          chmod +x gradlew
+          ./gradlew assembleRelease --console=plain
+          cp app/build/outputs/apk/release/app-arm64-v8a-release*.apk "$RUNNER_TEMP/TinPan.apk"
+          rm -f "$RUNNER_TEMP/release.jks"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+            "$apksigner" verify --print-certs "$RUNNER_TEMP/TinPan.apk"
+          fi
+          mkdir -p ../target/release
+          cp "$RUNNER_TEMP/TinPan.apk" ../target/release/TinPan.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TinPan-Android
+          path: v2/target/release/TinPan.apk
+          retention-days: 30
+
+      # A tag's build goes into its release, signed for the updater with the same key as the other files.
+      - uses: actions/setup-dotnet@v5
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Sign it and add it to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: sh v2/packaging/attach-to-release.sh v2/target/release/TinPan.apk

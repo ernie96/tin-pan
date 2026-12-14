@@ -4,6 +4,9 @@
 pub mod api;
 pub mod billing;
 pub mod c2pa;
+pub mod captcha_page;
+pub mod library_filters;
+pub mod logging;
 pub mod cleanup;
 pub mod clerk;
 pub mod clip;

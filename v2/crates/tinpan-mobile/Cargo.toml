@@ -1,0 +1,22 @@
+[package]
+name = "tinpan-mobile"
+description = "What Tin Pan's phone apps call: tinpan-core behind one text-in, text-out function"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+# The Android app loads the shared library; the iOS app will link the static one.
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[dependencies]
+tinpan-core = { path = "../tinpan-core" }
+tinpan-net = { path = "../tinpan-net" }
+serde_json.workspace = true
+log.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+# The versions reqwest's certificate checking already brings in; Android's checker has to be handed the app.
+jni = "0.22"
+rustls-platform-verifier = "0.7"

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ids for a row's actions in a screen reader's actions menu (MainActivity.ACTION_IDS). -->
+<resources>
+    <item name="action_0" type="id" />
+    <item name="action_1" type="id" />
+    <item name="action_2" type="id" />
+    <item name="action_3" type="id" />
+    <item name="action_4" type="id" />
+    <item name="action_5" type="id" />
+    <item name="action_6" type="id" />
+    <item name="action_7" type="id" />
+    <item name="action_8" type="id" />
+    <item name="action_9" type="id" />
+    <item name="action_10" type="id" />
+    <item name="action_11" type="id" />
+    <item name="action_12" type="id" />
+    <item name="action_13" type="id" />
+    <item name="action_14" type="id" />
+    <item name="action_15" type="id" />
+    <item name="action_16" type="id" />
+    <item name="action_17" type="id" />
+    <item name="action_18" type="id" />
+    <item name="action_19" type="id" />
+    <item name="action_20" type="id" />
+    <item name="action_21" type="id" />
+    <item name="action_22" type="id" />
+    <item name="action_23" type="id" />
+    <item name="action_mark" type="id" />
+    <item name="action_close_tab" type="id" />
+</resources>

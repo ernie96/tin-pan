@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 
 use quiet_list::Select;
 use tinpan_core::clip::SunoClip;
-use tinpan_core::create::GenerateRequest;
-use tinpan_core::i18n::{plural, t, tf};
+use tinpan_core::create::{GenerateRequest, finished_text};
+use tinpan_core::i18n::{plural, t};
 
 use crate::net::Command;
 use crate::{App, captcha, speech, with_app};
@@ -100,44 +100,6 @@ impl App {
             speech::say_quietly(&finished_text(&finished));
         }
     }
-}
-
-/// "Ready: A, B." and, for songs that failed, how many and Suno's reasons, each once; as Tin Pan 1 says it.
-pub fn finished_text(clips: &[&SunoClip]) -> String {
-    let mut ready: Vec<String> = Vec::new();
-    for clip in clips.iter().filter(|c| !c.has_failed()) {
-        let title = clip.display_title();
-        if !ready.contains(&title) {
-            ready.push(title);
-        }
-    }
-    let failed: Vec<&&SunoClip> = clips.iter().filter(|c| c.has_failed()).collect();
-    let mut parts = Vec::new();
-    if !ready.is_empty() {
-        parts.push(tf("Ready: {0}.", &[&ready.join(", ")]));
-    }
-    for clip in &failed {
-        let m = clip.metadata.as_ref();
-        log::warn!(
-            "Song {} failed: task {}, error_type {}, error_message {}",
-            clip.id,
-            m.and_then(|m| m.task.as_deref()).unwrap_or("none"),
-            m.and_then(|m| m.error_type.as_deref()).unwrap_or("none"),
-            m.and_then(|m| m.error_message.as_deref()).unwrap_or("none")
-        );
-    }
-    if !failed.is_empty() {
-        let mut reasons: Vec<String> = Vec::new();
-        for reason in failed.iter().filter_map(|c| c.failure_reason()) {
-            let reason = format!("{}.", reason.trim_end_matches('.'));
-            if !reasons.contains(&reason) {
-                reasons.push(reason);
-            }
-        }
-        let why = if reasons.is_empty() { t("Suno gave no reason.") } else { reasons.join(" ") };
-        parts.push(format!("{} {why}", plural(failed.len() as i64, "{0} song failed.", "{0} songs failed.")));
-    }
-    parts.join(" ")
 }
 
 /// Songs being made, and since when.

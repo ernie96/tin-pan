@@ -281,21 +281,6 @@ fn system_version() -> String {
 
 /// The end of Tin Pan's log, with the user name taken out.
 fn read_recent_log() -> String {
-    let path = logging::path();
-    let old = path.with_extension("log.old");
-    let mut text = String::new();
-    for p in [old, path] {
-        if let Ok(part) = std::fs::read_to_string(&p) {
-            text.push_str(&part);
-        }
-    }
-    if text.len() > report::MAX_LOG {
-        let mut cut = text.len() - report::MAX_LOG;
-        while !text.is_char_boundary(cut) {
-            cut += 1;
-        }
-        text = text[cut..].to_string();
-    }
     let user = std::env::var("USERNAME").or_else(|_| std::env::var("USER")).ok();
-    report::anonymize(&text, user.as_deref())
+    tinpan_core::logging::recent(&logging::path(), user.as_deref())
 }

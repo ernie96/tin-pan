@@ -3,6 +3,7 @@
 //! other files (Suno's free M4A) are decoded to a WAV first, by the caller, which has the decoder.
 
 use std::path::{Path, PathBuf};
+#[cfg(not(target_os = "android"))]
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -18,7 +19,7 @@ pub const PINNED_SHA256: &str = "8AF737D15E03503BE57AE8798CA7ACF71C934D72BC79570
 /// SHA-256 of the sunscreen that comes next to Tin Pan elsewhere: in Tin Pan.app on macOS (from
 /// sunscreen-v0.8.0-aarch64-apple-darwin.tar.gz, and for Intel Macs, as sunscreen-x86_64, from the
 /// x86_64-apple-darwin one), in the AppImage on Linux (from the x86_64-unknown-linux-gnu one).
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "android")))]
 const PINNED_SHA256_BESIDE: &str = if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
     "DD729F4FFEF9568E99CB2C87202719C2D43FF3F1A1814FE7688C9F2B8C23AFA3"
 } else if cfg!(target_os = "macos") {
@@ -28,7 +29,7 @@ const PINNED_SHA256_BESIDE: &str = if cfg!(all(target_os = "macos", target_arch 
 };
 
 /// Its file name there. Tin Pan.app runs on Intel and Apple silicon Macs, so it carries one of each.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "android")))]
 const SUNSCREEN_BESIDE: &str = if cfg!(all(target_os = "macos", target_arch = "x86_64")) { "sunscreen-x86_64" } else { "sunscreen" };
 
 const TITLE: &str = "song";
@@ -95,8 +96,14 @@ pub fn unpack(native_dir: &Path) -> Result<PathBuf> {
         }
         Ok(path)
     }
+    // On Android it's built in as a library, from the same version's source: there's no program to find.
+    #[cfg(target_os = "android")]
+    {
+        let _ = native_dir;
+        Ok(PathBuf::from("sunscreen"))
+    }
     // Elsewhere it comes next to Tin Pan (inside Tin Pan.app, or the AppImage), checked against its pinned hash too.
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "android")))]
     {
         use sha2::{Digest, Sha256};
         let _ = native_dir;
@@ -173,6 +180,47 @@ fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
     result
 }
 
+/// On Android: sunscreen's own library, in this thread, given the arguments its program gets; stopped after
+/// the same 15 minutes. Its progress lines go to the log.
+#[cfg(target_os = "android")]
+fn run(_exe: &Path, args: &[String], name: &str) -> Result<()> {
+    run_in_process(args, name)
+}
+
+#[cfg(any(target_os = "android", test))]
+fn run_in_process(args: &[String], name: &str) -> Result<()> {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let cancel = Arc::new(AtomicBool::new(false));
+    let done = Arc::new(AtomicBool::new(false));
+    {
+        let (cancel, done) = (cancel.clone(), done.clone());
+        std::thread::spawn(move || {
+            let started = Instant::now();
+            while !done.load(Ordering::Relaxed) {
+                if started.elapsed() > LIMIT {
+                    cancel.store(true, Ordering::Relaxed);
+                    return;
+                }
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        });
+    }
+    // Its program is given its own name first, as every program is.
+    let argv: Vec<String> = std::iter::once("sunscreen".to_string()).chain(args.iter().cloned()).collect();
+    let result = sunscreen::run_with(argv, |line| log::debug!("sunscreen: {line}"), cancel.clone());
+    done.store(true, Ordering::Relaxed);
+    match result {
+        Ok(()) => Ok(()),
+        Err(_) if cancel.load(Ordering::Relaxed) => Err(Error::api(tf("Cleaning up {0} took too long, so it was stopped.", &[&name]))),
+        Err(e) => {
+            log::warn!("sunscreen stopped: {e}");
+            Err(Error::api(tf("sunscreen couldn't clean up {0}. Details are in the log.", &[&name])))
+        }
+    }
+}
+
+#[cfg(not(target_os = "android"))]
 fn run(exe: &Path, args: &[String], name: &str) -> Result<()> {
     let mut command = Command::new(exe);
     command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -251,5 +299,34 @@ mod tests {
     fn the_built_in_sunscreen_is_the_pinned_one() {
         use sha2::{Digest, Sha256};
         assert_eq!(hex::encode_upper(Sha256::digest(SUNSCREEN)), PINNED_SHA256);
+    }
+
+    /// What Android does: sunscreen's library, given the desktop's own arguments, writes the cleaned file
+    /// clean() looks for.
+    #[test]
+    fn the_library_cleans_up_with_the_programs_arguments() {
+        let work = std::env::temp_dir().join(format!("tinpan-sunscreen-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&work).unwrap();
+        let input = work.join("in.wav");
+        let spec = hound::WavSpec { channels: 2, sample_rate: 48_000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+        let mut writer = hound::WavWriter::create(&input, spec).unwrap();
+        let mut seed = 7u32;
+        for i in 0..48_000 * 6 {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            let tone = (2.0 * std::f64::consts::PI * 440.0 * f64::from(i) / 48_000.0).sin() * 8000.0;
+            let hiss = f64::from((seed >> 16) % 600) - 300.0;
+            for _ in 0..2 {
+                writer.write_sample((tone + hiss) as i16).unwrap();
+            }
+        }
+        writer.finalize().unwrap();
+        let out = work.join("out");
+        let mut options = CleanupConfig::default();
+        // The quickest steps: the result's name is what's checked.
+        (options.matching, options.master, options.excite, options.widen, options.smooth) = (false, false, false, false, false);
+        run_in_process(&arguments(&input, &out, &options), "in").unwrap();
+        let written: Vec<String> = std::fs::read_dir(&out).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+        assert!(written.iter().any(|n| n.starts_with(&format!("{TITLE} - Clean")) && n.ends_with(".wav")), "{written:?}");
+        let _ = std::fs::remove_dir_all(work);
     }
 }

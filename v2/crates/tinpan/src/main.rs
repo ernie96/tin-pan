@@ -23,7 +23,6 @@ mod live;
 mod marks;
 mod logging;
 mod making;
-mod net;
 mod personas;
 mod out_of_reach;
 mod outputs;
@@ -38,9 +37,7 @@ mod settings_page;
 mod signin;
 mod song_commands;
 mod song_more;
-mod song_source;
 mod speech;
-mod to_m4a;
 mod tool_form;
 mod updates;
 mod uploads;
@@ -49,6 +46,10 @@ mod voice;
 mod watching;
 mod web_player;
 mod windows;
+
+// The network thread and reading song files live in their own crate, shared with the phone apps.
+use tinpan_net as net;
+use tinpan_net::song_source;
 
 use std::cell::RefCell;
 use std::collections::{HashSet, VecDeque};
@@ -712,6 +713,8 @@ impl App {
             // A page asked for before signing out is dropped.
             Response::Library { page, more } if self.signed_in => self.show_page(page, more),
             Response::Library { .. } => {}
+            // The phone apps' own lists; nothing here asks for one.
+            Response::ListPage { .. } => {}
             Response::Song { clip, data, ahead } => self.song_arrived(*clip, data, ahead),
             Response::SongFailed { clip, error } => self.song_failed(*clip, error),
             Response::AheadFailed { clip_id } => {
@@ -732,7 +735,7 @@ impl App {
             Response::Account { info, personalization, say } => self.account_loaded(info, personalization, say),
             Response::Downloaded { clip, through_suno } => self.downloaded(&clip, through_suno),
             Response::DownloadFailed { clip, format, path, error, offer, clean } => self.download_failed(*clip, format, path, &error.to_string(), offer, clean),
-            Response::Cleaned { title, result } => self.cleaned(&title, result),
+            Response::Cleaned { title, result, .. } => self.cleaned(&title, result),
             Response::BpmDetected { title, bpm } => self.bpm_detected(&title, bpm),
             Response::WatermarkChecked { verdict } => self.watermark_checked(verdict),
             Response::WatermarkStripped { title, removed } => self.watermark_stripped(&title, removed),

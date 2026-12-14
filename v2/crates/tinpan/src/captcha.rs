@@ -9,19 +9,13 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use tinpan_core::captcha_page as page;
 use tinpan_core::i18n::t;
 use wxdragon::prelude::*;
 use wxdragon::widgets::WebView;
 
 use crate::speech;
 
-/// The page Suno's captcha widget is rendered on.
-const CREATE_PAGE: &str = "https://suno.com/create";
-
-const HCAPTCHA_SITE_KEY: &str = "d65453de-3f1a-4aac-9366-a0f06e52b2ce";
-const TURNSTILE_SITE_KEY: &str = "0x4AAAAAADI7xDNyj-3LcIbi";
-/// Listen for Credits' own Turnstile key (provider 3).
-const TURNSTILE_EARN_SITE_KEY: &str = "0x4AAAAAAFbwlz819p030ewM";
 
 /// What the check hands back: the token and its provider, or what to say.
 type Done = Box<dyn FnOnce(Result<(String, i32), String>)>;
@@ -98,7 +92,7 @@ pub fn solve(parent: &Frame, provider: i32, done: impl FnOnce(Result<(String, i3
         }
         event.skip(true);
     });
-    check.borrow().view.load_url(CREATE_PAGE);
+    check.borrow().view.load_url(page::URL);
     // The timer lives as long as its window.
     std::mem::forget(timer);
 }
@@ -111,7 +105,7 @@ impl Check {
             Step::Loading => {
                 // On a slower computer WebView2 is still starting, or the blank page it starts on is still up, for
                 // a few seconds: only suno.com itself, fully loaded, counts.
-                let loaded = self.script("location.hostname + '|' + document.readyState").as_deref() == Some("suno.com|complete");
+                let loaded = self.script(page::LOADED).as_deref() == Some(page::LOADED_VALUE);
                 if loaded || (waited > Duration::from_secs(30) && crate::page_script::ready(&self.view)) {
                     self.load_captcha_script();
                     self.next(Step::WaitingForScript);
@@ -143,18 +137,13 @@ impl Check {
                     self.next(Step::WaitingForScript);
                     return false;
                 }
-                self.script("window.__tinpanCaptcha = ''; 'ok'");
-                let solving = match self.provider {
-                    1 => hcaptcha(self.visible),
-                    2 => turnstile(self.visible, TURNSTILE_SITE_KEY),
-                    _ => turnstile(self.visible, TURNSTILE_EARN_SITE_KEY),
-                };
-                self.script(&solving);
+                self.script(page::RESET);
+                self.script(&page::solve(self.provider, self.visible));
                 self.next(Step::Solving);
             }
             Step::Settling => {}
             Step::Solving => {
-                let result = self.script("String(window.__tinpanCaptcha || '')").unwrap_or_default();
+                let result = self.script(page::RESULT).unwrap_or_default();
                 if !result.is_empty() && !result.starts_with("ERR:") {
                     return self.finish(Ok((result, self.provider)));
                 }
@@ -180,17 +169,14 @@ impl Check {
 
     /// Adds Turnstile's script to the page if it isn't there (hCaptcha comes with Suno's page).
     fn load_captcha_script(&self) {
-        if self.provider != 1 {
-            self.script(
-                "if (!window.turnstile && !document.querySelector('script[src*=\"challenges.cloudflare.com/turnstile\"]')) { const s = document.createElement('script'); s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; document.head.appendChild(s); } 'ok'",
-            );
+        if let Some(load) = page::load(self.provider) {
+            self.script(load);
         }
     }
 
     /// Whether the captcha script is on the page and ready to render.
     fn captcha_ready(&self) -> bool {
-        let ready = if self.provider != 1 { "String(typeof turnstile !== 'undefined' && !!turnstile.render)" } else { "String(typeof hcaptcha !== 'undefined' && !!hcaptcha.render)" };
-        self.script(ready).as_deref() == Some("true")
+        self.script(page::ready(self.provider)).as_deref() == Some("true")
     }
 
     /// Not passed: the first, invisible try brings the window on screen for the check box; the second gives up.
@@ -204,7 +190,7 @@ impl Check {
         self.frame.raise();
         self.view.set_focus();
         speech::say(&t("Suno wants you to confirm you're a person. A Suno check window is open; press the check box in it if there is one."));
-        self.view.load_url(CREATE_PAGE);
+        self.view.load_url(page::URL);
         self.reloads = 0;
         self.next(Step::Loading);
         false
@@ -221,28 +207,4 @@ impl Check {
         self.frame.destroy();
         true
     }
-}
-
-fn hcaptcha(visible: bool) -> String {
-    let (place, size) = if visible { ("position:fixed;top:40px;left:40px;z-index:2147483647;", "normal") } else { ("position:fixed;top:-9999px;left:-9999px;", "invisible") };
-    format!(
-        "(async () => {{ try {{ const div = document.createElement('div'); div.style.cssText = '{place}'; document.body.appendChild(div);
-        const id = hcaptcha.render(div, {{ sitekey: '{HCAPTCHA_SITE_KEY}', size: '{size}', sentry: false,
-          endpoint: 'https://hcaptcha-endpoint-prod.suno.com', assethost: 'https://hcaptcha-assets-prod.suno.com',
-          imghost: 'https://hcaptcha-imgs-prod.suno.com', reportapi: 'https://hcaptcha-reportapi-prod.suno.com' }});
-        const r = await hcaptcha.execute(id, {{ async: true }}); window.__tinpanCaptcha = (r && r.response) ? r.response : 'ERR:no response';
-        }} catch (e) {{ window.__tinpanCaptcha = 'ERR:' + String(e); }} }})(); 'started'"
-    )
-}
-
-fn turnstile(visible: bool, site_key: &str) -> String {
-    let (appearance, timeout) = if visible { ("always", 175_000) } else { ("interaction-only", 15_000) };
-    format!(
-        "(() => {{ const div = document.createElement('div'); div.style.cssText = 'position:fixed;top:40px;left:40px;z-index:2147483647;'; document.body.appendChild(div);
-        let settled = false; const finish = v => {{ if (!settled) {{ settled = true; clearTimeout(timer); window.__tinpanCaptcha = v; }} }};
-        const timer = setTimeout(() => finish('ERR:Turnstile timed out'), {timeout});
-        try {{ const w = turnstile.render(div, {{ sitekey: '{site_key}', execution: 'execute', appearance: '{appearance}',
-          callback: t => finish(t), 'error-callback': c => finish('ERR:Turnstile ' + c), 'timeout-callback': () => finish('ERR:Turnstile challenge timed out') }});
-          turnstile.execute(w); }} catch (e) {{ finish('ERR:' + String(e)); }} }})(); 'started'"
-    )
 }

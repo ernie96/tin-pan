@@ -1,5 +1,17 @@
 # Tin Pan 2 changes
 
+## 2.12.0
+
+- Tin Pan for Android, a first test release: TinPan.apk, for 64-bit phones on Android 8.0 or later. It has the
+  same features as the desktop app, in the same words and languages. Create and whatever you make from a song open
+  as tabs that stay open for more variations, and the menus are Navigation, Make and More options. It has only
+  been tried on one phone and on the emulator, so please report what you find (More options, Report a problem).
+  v2/README-Android.md covers installing it and how it differs from the desktop.
+- Download WAV, and Download with WAV chosen in Settings, now ask first, since Suno counts a WAV against your
+  downloads. The question says how many downloads you have left, or that the song was downloaded before and
+  won't count. Download all and the marked songs ask once, saying how many of the songs Suno will count.
+- The check for updates no longer holds up other requests while GitHub is slow to answer.
+
 ## 2.11.0
 
 - Song menu, Make from it, Reuse prompt (Ctrl+Alt+Shift+R): opens the Create window filled with the song's title, lyrics or

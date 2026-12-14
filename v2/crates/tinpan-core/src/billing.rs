@@ -109,9 +109,35 @@ impl DownloadUsage {
     }
 }
 
+/// The question before a WAV download of one song, which Suno counts against the plan's downloads unless the
+/// song was downloaded before.
+pub fn wav_question(title: &str, downloaded_before: bool, left: Option<i64>) -> String {
+    let cost = match (downloaded_before, left) {
+        (true, _) => t("You've downloaded this song before, so it won't count against your downloads."),
+        (false, Some(left)) => plural(left, "Suno counts it as 1 of your {0} download left.", "Suno counts it as 1 of your {0} downloads left."),
+        (false, None) => t("Suno counts it against your downloads."),
+    };
+    format!("{} {cost}", tf("Download {0} as WAV?", &[&title]))
+}
+
+/// What a WAV download of several songs costs, `new` of them not downloaded before: a sentence for the question.
+pub fn wav_batch_cost(new: usize, left: Option<i64>) -> String {
+    let songs = plural(new as i64, "{0} song", "{0} songs");
+    match (new, left) {
+        (0, _) => t("You've downloaded these songs before, so they won't count against your downloads."),
+        (_, Some(left)) => tf("Suno counts {0} against your downloads; you have {1} left.", &[&songs, &n(left)]),
+        (_, None) => tf("Suno counts {0} against your downloads.", &[&songs]),
+    }
+}
+
 impl BillingInfo {
     pub fn read(json: &str) -> crate::Result<Self> {
         serde_json::from_str(json).map_err(|_| crate::json::not_understood())
+    }
+
+    /// Downloads left this period, bought ones included; None when Suno doesn't say.
+    pub fn downloads_left(&self) -> Option<i64> {
+        self.download_usage.as_ref().and_then(DownloadUsage::remaining)
     }
 
     /// The plan's key and name, trimmed and in lower case, for looking words up in them; empty when Suno names none.

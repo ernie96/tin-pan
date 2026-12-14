@@ -58,7 +58,7 @@ fn uploadable(path: &Path, work: &Path, limits: Option<tinpan_core::billing::Upl
             t("Tin Pan can't turn this kind of file into M4A on this system. Try an MP3, WAV or M4A file.")
         }));
     }
-    let seconds = crate::uploads::length_of(&target).flatten();
+    let seconds = crate::song_source::length_of(&target).flatten();
     if let (Some(seconds), Some(limits)) = (seconds, limits) {
         if let Some(min) = limits.min_seconds().filter(|m| seconds < *m) {
             return Err(Error::api(tf("That song is {0}. Suno takes uploads of at least {1}.", &[&format_time(seconds), &format_time(min)])));
