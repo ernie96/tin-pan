@@ -4,9 +4,13 @@ import WebKit
 /// A web view's name for itself as Safari on the phone: Google turns away sign-ins from pages inside apps.
 let safariAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
 
+/// For Google's own sign-in pages: Google refuses an iPhone web view even when it calls itself Safari ("this
+/// browser or app may not be secure"), but has let one through that calls itself Chrome on a computer.
+let desktopChromeAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
 /// Suno's own sign-in page. Once the page holds a signed-in Clerk "__client" cookie, the cookies are tried, and the
 /// page closes by itself when they work, as on the desktop.
-final class SignInViewController: UIViewController {
+final class SignInViewController: UIViewController, WKNavigationDelegate {
     private var web: WKWebView!
     private var timer: Timer?
     private var tried = ""
@@ -21,6 +25,7 @@ final class SignInViewController: UIViewController {
         setup.websiteDataStore = .default()
         web = WKWebView(frame: .zero, configuration: setup)
         web.customUserAgent = safariAgent
+        web.navigationDelegate = self
         web.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(web)
         NSLayoutConstraint.activate([
@@ -60,6 +65,18 @@ final class SignInViewController: UIViewController {
     override func accessibilityPerformEscape() -> Bool {
         close()
         return true
+    }
+
+    /// Going to Google's sign-in: the page is asked for again, as Chrome on a computer, and stays that way until
+    /// the sign-in page closes (the way back to Suno needs no other name).
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        let host = action.request.url?.host ?? ""
+        guard host == "accounts.google.com" || host.hasSuffix(".accounts.google.com"), webView.customUserAgent != desktopChromeAgent else {
+            return decisionHandler(.allow)
+        }
+        decisionHandler(.cancel)
+        webView.customUserAgent = desktopChromeAgent
+        webView.load(action.request)
     }
 
     /// The sites whose cookies go with the sign-in; later ones win a name clash, the order sign-in works with on
