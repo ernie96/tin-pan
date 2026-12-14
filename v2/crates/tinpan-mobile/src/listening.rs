@@ -136,6 +136,8 @@ pub fn task(task: Task, songs: Vec<Vec<u8>>, check_due: bool, state: &mut State)
             state.then.push(Command::ListenRelease);
             return say(t("Something went wrong. Details are in the log."));
         }
+        // As the phone's player takes it (a WAV on iOS).
+        let path = crate::for_this_phone(path);
         shown_songs.push(json!({ "key": song.key, "label": plain(tf("Song _{0}: play or pause", &[&letter(i)])), "letter": letter(i), "path": path }));
     }
     let mut intro = vec![task.question.clone(), task.instructions.clone()];

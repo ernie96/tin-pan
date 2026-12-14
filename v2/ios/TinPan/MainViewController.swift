@@ -155,9 +155,7 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         case "form":
             opening = nil
             if event.bool("tab") { openTab(event) } else { present(UINavigationController(rootViewController: FormViewController(event)), animated: true) }
-        case "listen_task":
-            NSLog("TinPan: Listen for Credits isn't on the iPhone yet")
-            say(Core.text("went_wrong"), "error")
+        case "listen_task": present(UINavigationController(rootViewController: ListenViewController(event)), animated: true)
         case "save_file": saveFile(event)
         case "confirm": confirm(event)
         case "added":
