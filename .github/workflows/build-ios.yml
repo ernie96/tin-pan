@@ -60,8 +60,10 @@ jobs:
           xcodebuild build -project TinPan.xcodeproj -scheme TinPan -configuration Release -sdk iphoneos -derivedDataPath "$RUNNER_TEMP/device" | tail -n 30
           app="$RUNNER_TEMP/device/Build/Products/Release-iphoneos/Tin Pan.app"
           # Tin Pan's own code must be in the app, not only the app's Swift.
-          ls -l ../target/aarch64-apple-ios/release/libtinpan_mobile.a "$app/Tin Pan"
-          nm -gU "$app/Tin Pan" | grep -q tinpan_request || { echo "Tin Pan's own code isn't linked into the app."; exit 1; }
+          # Symbols are stripped in a release build, so it's looked for by a text only Tin Pan's own code has.
+          ls -l ../target/aarch64-apple-ios/release/libtinpan_mobile.a
+          echo "The app's program: $(stat -f %z "$app/Tin Pan") bytes"
+          strings "$app/Tin Pan" | grep -q "studio-api-prod.suno.com" || { echo "Tin Pan's own code isn't linked into the app."; exit 1; }
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
           (cd "$RUNNER_TEMP/ipa" && zip -qr "$GITHUB_WORKSPACE/TinPan-unsigned.ipa" Payload)
