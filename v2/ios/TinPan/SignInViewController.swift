@@ -117,11 +117,15 @@ final class SignInViewController: UIViewController, ASWebAuthenticationPresentat
         view.window ?? ASPresentationAnchor()
     }
 
-    /// Says what went wrong, here, where the person is.
+    /// Says what went wrong, here, where the person is: in a message that stays until it's closed, since the
+    /// sign-in sheet closing moves VoiceOver and cuts a spoken announcement short.
     private func say(_ text: String) {
         guard !text.isEmpty else { return }
         Core.remember(text)
-        Core.announce(text)
+        guard presentedViewController == nil, view.window != nil else { return Core.announce(text) }
+        let message = UIAlertController(title: nil, message: text, preferredStyle: .alert)
+        message.addAction(UIAlertAction(title: Core.text("close"), style: .default))
+        present(message, animated: true)
     }
 
     /// VoiceOver's escape (a two-finger scrub) closes the sign-in page.
