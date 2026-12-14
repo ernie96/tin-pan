@@ -41,12 +41,17 @@ pub(crate) fn finish(came_back: &str) {
         return post(failed(&t("The Google sign-in didn't finish. Try again, or sign in on Suno's page.")));
     };
     std::thread::spawn(move || match core::finish(&tinpan_core::clerk::http_client(), &started, &came_back) {
-        Ok(cookies) => post(json!({ "event": "oauth_done", "jar": cookies.to_header() })),
+        Ok(cookies) => {
+            log::info!("The Google sign-in finished with Suno; signing in with its cookies");
+            post(json!({ "event": "oauth_done", "jar": cookies.to_header() }))
+        }
         Err(e) => post(failed(&e.to_string())),
     });
 }
 
-pub(crate) fn cancel() {
+/// `why` is the sheet's own reason it closed, for the log.
+pub(crate) fn cancel(why: &str) {
+    log::info!("The Google sign-in sheet closed without coming back: {}", if why.is_empty() { "closed" } else { why });
     WAITING.lock().unwrap_or_else(PoisonError::into_inner).take();
 }
 
@@ -61,7 +66,7 @@ mod tests {
 
     #[test]
     fn finishing_with_nothing_started_says_so() {
-        cancel();
+        cancel("");
         finish("suno://callback?rotating_token_nonce=x");
         let events = std::mem::take(&mut *crate::OUTSIDE.lock().unwrap());
         assert!(events.iter().any(|e| e["event"] == "oauth_failed" && !e["error"].as_str().unwrap_or("").is_empty()));

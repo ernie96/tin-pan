@@ -95,11 +95,15 @@ final class SignInViewController: UIViewController, ASWebAuthenticationPresentat
 
     private func openSheet(_ address: String, scheme: String) {
         guard sheet == nil, let url = URL(string: address), !scheme.isEmpty else { return }
-        let made = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) { [weak self] cameBack, _ in
+        let made = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) { [weak self] cameBack, error in
             DispatchQueue.main.async {
                 self?.sheet = nil
-                // Closed without finishing (Cancel in the sheet): nothing to say.
-                if let cameBack { Core.send(["op": "oauth_finish", "came_back": cameBack.absoluteString]) } else { Core.send(["op": "oauth_cancel"]) }
+                if let cameBack { return Core.send(["op": "oauth_finish", "came_back": cameBack.absoluteString]) }
+                let why = (error as NSError?).map { "\($0.domain) \($0.code)" } ?? ""
+                Core.send(["op": "oauth_cancel", "why": why])
+                // Cancel in the sheet needs nothing said; anything else is a failure.
+                if let error = error as? ASWebAuthenticationSessionError, error.code == .canceledLogin { return }
+                if error != nil { self?.say(Core.text("went_wrong")) }
             }
         }
         made.presentationContextProvider = self
@@ -122,10 +126,22 @@ final class SignInViewController: UIViewController, ASWebAuthenticationPresentat
     private func say(_ text: String) {
         guard !text.isEmpty else { return }
         Core.remember(text)
-        guard presentedViewController == nil, view.window != nil else { return Core.announce(text) }
+        show(text, tries: 20)
+    }
+
+    /// Waits for the sheet to finish closing (up to five seconds), then shows `text` until it's closed.
+    private func show(_ text: String, tries: Int) {
+        guard view.window != nil else { return Core.announce(text) }
+        if let showing = presentedViewController {
+            if tries > 0, showing.isBeingDismissed || showing.isBeingPresented || !(showing is UIAlertController) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.show(text, tries: tries - 1) }
+                return
+            }
+            if !(showing is UIAlertController) { return Core.announce(text) }
+        }
         let message = UIAlertController(title: nil, message: text, preferredStyle: .alert)
         message.addAction(UIAlertAction(title: Core.text("close"), style: .default))
-        present(message, animated: true)
+        (presentedViewController ?? self).present(message, animated: true)
     }
 
     /// VoiceOver's escape (a two-finger scrub) closes the sign-in page.

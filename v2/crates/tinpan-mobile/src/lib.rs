@@ -328,7 +328,7 @@ fn answer_to(request: &Value, state: &mut State, network: &Network) -> Result<Va
         // Google through the phone's own sign-in sheet; its cookies then sign in as above.
         "oauth_start" => native_sign_in::start(text("strategy")),
         "oauth_finish" => native_sign_in::finish(text("came_back")),
-        "oauth_cancel" => native_sign_in::cancel(),
+        "oauth_cancel" => native_sign_in::cancel(text("why")),
         "sign_out" => {
             network.send(Command::SignOut);
             // The filters are the app's, not the account's: they stay, as on the desktop.
@@ -669,7 +669,10 @@ fn event(response: Response, state: &mut State) -> Option<Value> {
             clip.video_url = Some(url);
             json!({ "event": "row", "row": song(clip, *mine), "said": tf("The video for {0} is ready. Download video saves it.", &[&clip.display_title()]), "level": "quiet" })
         }
-        Response::SignInFailed { error, fresh } => failure("sign_in_failed", &error, json!({ "fresh": fresh })),
+        Response::SignInFailed { error, fresh } => {
+            log::info!("Sign-in not accepted{}: {error}", if fresh { " (new cookies)" } else { "" });
+            failure("sign_in_failed", &error, json!({ "fresh": fresh }))
+        }
         // Clerk rotates the sign-in cookies now and then; the app saves these in place of the old ones.
         Response::CookiesRotated(cookies) => json!({ "event": "cookies", "cookies": cookies }),
         Response::Library { page, more } => json!({

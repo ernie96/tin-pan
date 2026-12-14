@@ -770,12 +770,14 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         present(sheet, animated: true)
     }
 
+    private static let withoutAccount: Set<String> = ["report_form", "contact", "help", "repeat", "message_history", "licenses", "about"]
+
     @objc private func showMore() {
         let sheet = UIAlertController(title: Core.text("more_options"), message: nil, preferredStyle: .actionSheet)
-        if signedIn {
-            for entry in entries("more") {
-                sheet.addAction(UIAlertAction(title: entry.str("label"), style: .default) { [weak self] _ in self?.choose(entry) })
-            }
+        // Signed out, the entries that need no account: help, the messages, and Report a problem, so a
+        // sign-in that fails can be reported.
+        for entry in entries("more") where signedIn || Self.withoutAccount.contains(entry.obj("request")?.str("op") ?? "") {
+            sheet.addAction(UIAlertAction(title: entry.str("label"), style: .default) { [weak self] _ in self?.choose(entry) })
         }
         if signedIn || Secrets.load() != nil {
             sheet.addAction(UIAlertAction(title: Core.text("refresh"), style: .default) { [weak self] _ in self?.refresh() })
