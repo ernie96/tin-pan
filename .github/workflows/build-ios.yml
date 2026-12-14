@@ -54,11 +54,22 @@ jobs:
           brew install xcodegen
           xcodegen
 
-      # The newest iPhone simulator this Mac has.
+      # The newest iPhone simulator this Mac has. The app is started once by itself first, so what it prints when it
+      # starts (or why it doesn't) is in the log.
       - name: Test in the simulator
         working-directory: v2/ios
         run: |
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for r in sorted(d, reverse=True) if "iOS" in r for x in d[r] if x["name"].startswith("iPhone")))')
+          xcodebuild build -project TinPan.xcodeproj -scheme TinPan -destination "id=$device" -derivedDataPath "$RUNNER_TEMP/sim" > "$RUNNER_TEMP/sim.log" 2>&1 || { tail -n 40 "$RUNNER_TEMP/sim.log"; exit 1; }
+          app="$RUNNER_TEMP/sim/Build/Products/Debug-iphonesimulator/Tin Pan.app"
+          ls -l "$app"
+          xcrun simctl boot "$device" || true
+          xcrun simctl install "$device" "$app"
+          ( xcrun simctl launch --console-pty "$device" land.melendez.tinpan > "$RUNNER_TEMP/launch.log" 2>&1 & ) ; sleep 25
+          echo "--- what it printed"; head -c 4000 "$RUNNER_TEMP/launch.log"
+          echo "--- crash reports"; ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i "tin" | head -n 3
+          for report in $(ls ~/Library/Logs/DiagnosticReports/*Tin* 2>/dev/null | head -n 1); do head -c 3000 "$report"; done
+          xcrun simctl terminate "$device" land.melendez.tinpan || true
           set -o pipefail
           xcodebuild test -project TinPan.xcodeproj -scheme TinPan -destination "id=$device" -resultBundlePath "$RUNNER_TEMP/tests.xcresult" | tail -n 60
 
