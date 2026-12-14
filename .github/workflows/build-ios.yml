@@ -57,7 +57,11 @@ jobs:
         working-directory: v2/ios
         run: |
           set -o pipefail
-          xcodebuild build -project TinPan.xcodeproj -scheme TinPan -configuration Release -sdk iphoneos -derivedDataPath "$RUNNER_TEMP/device" | tail -n 30
+          xcodebuild build -project TinPan.xcodeproj -scheme TinPan -configuration Release -sdk iphoneos -derivedDataPath "$RUNNER_TEMP/device" > "$RUNNER_TEMP/device.log" 2>&1 || { tail -n 60 "$RUNNER_TEMP/device.log"; exit 1; }
+          # How the app was linked, and what the library offers it.
+          grep -E '^Ld |ld: |warning: ignoring' "$RUNNER_TEMP/device.log" | cut -c1-600 || true
+          grep -E 'clang.*-o .*Tin Pan\.app/Tin Pan' "$RUNNER_TEMP/device.log" | tr ' ' '\n' | grep -E '^-l|^-L|tinpan|dead_strip|Xlinker' | head -n 30 || true
+          nm -gU ../target/aarch64-apple-ios/release/libtinpan_mobile.a 2>/dev/null | grep tinpan_ | head -n 5 || true
           app="$RUNNER_TEMP/device/Build/Products/Release-iphoneos/Tin Pan.app"
           # Tin Pan's own code must be in the app, not only the app's Swift.
           # Symbols are stripped in a release build, so it's looked for by a text only Tin Pan's own code has.
