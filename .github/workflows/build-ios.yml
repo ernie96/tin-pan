@@ -33,20 +33,19 @@ jobs:
           restore-keys: |
             v2-iOS-
 
-      # Not stripped here: a stripped static library keeps no names for the app to link against. Xcode strips the
-      # finished app.
+      # Only the static library: with a shared one beside it, the linker takes that instead, and the app would only
+      # point at Tin Pan's own code on this Mac rather than hold it. Not stripped here, so the app can link its
+      # entry points; Xcode strips the finished app.
       - name: Build Tin Pan's own code for the simulator and for phones
         working-directory: v2
         env:
           CARGO_PROFILE_RELEASE_STRIP: 'false'
         run: |
-          cargo build --release -p tinpan-mobile --target aarch64-apple-ios-sim
-          cargo build --release -p tinpan-mobile --target aarch64-apple-ios
-          # What the phone's library holds, for the log.
-          lib=target/aarch64-apple-ios/release/libtinpan_mobile.a
-          ar -t "$lib" | head -n 3
-          (cd "$RUNNER_TEMP" && ar -x "$OLDPWD/$lib" "$(ar -t "$OLDPWD/$lib" | grep tinpan_mobile | head -n 1)" && file tinpan_mobile*.o | head -n 2)
-          xcrun nm -gU "$lib" 2>&1 | grep -m 3 tinpan_request || echo "nm shows no tinpan_request"
+          for target in aarch64-apple-ios-sim aarch64-apple-ios; do
+            rm -f target/$target/release/libtinpan_mobile.dylib
+            cargo rustc --release -p tinpan-mobile --target $target --crate-type staticlib
+            ls -l target/$target/release/libtinpan_mobile.*
+          done
 
       - name: Make the Xcode project
         working-directory: v2/ios
@@ -54,22 +53,11 @@ jobs:
           brew install xcodegen
           xcodegen
 
-      # The newest iPhone simulator this Mac has. The app is started once by itself first, so what it prints when it
-      # starts (or why it doesn't) is in the log.
+      # The newest iPhone simulator this Mac has.
       - name: Test in the simulator
         working-directory: v2/ios
         run: |
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for r in sorted(d, reverse=True) if "iOS" in r for x in d[r] if x["name"].startswith("iPhone")))')
-          xcodebuild build -project TinPan.xcodeproj -scheme TinPan -destination "id=$device" -derivedDataPath "$RUNNER_TEMP/sim" > "$RUNNER_TEMP/sim.log" 2>&1 || { tail -n 40 "$RUNNER_TEMP/sim.log"; exit 1; }
-          app="$RUNNER_TEMP/sim/Build/Products/Debug-iphonesimulator/Tin Pan.app"
-          ls -l "$app"
-          xcrun simctl boot "$device" || true
-          xcrun simctl install "$device" "$app"
-          ( xcrun simctl launch --console-pty "$device" land.melendez.tinpan > "$RUNNER_TEMP/launch.log" 2>&1 & ) ; sleep 25
-          echo "--- what it printed"; head -c 4000 "$RUNNER_TEMP/launch.log"
-          echo "--- crash reports"; ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i "tin" | head -n 3
-          for report in $(ls ~/Library/Logs/DiagnosticReports/*Tin* 2>/dev/null | head -n 1); do head -c 3000 "$report"; done
-          xcrun simctl terminate "$device" land.melendez.tinpan || true
           set -o pipefail
           xcodebuild test -project TinPan.xcodeproj -scheme TinPan -destination "id=$device" -resultBundlePath "$RUNNER_TEMP/tests.xcresult" | tail -n 60
 
