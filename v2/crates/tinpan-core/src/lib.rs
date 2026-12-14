@@ -23,6 +23,7 @@ pub mod json;
 pub mod link;
 pub mod listen;
 pub mod lyrics;
+pub mod native_sign_in;
 pub mod obfuscate;
 pub mod periodic;
 pub mod personas;

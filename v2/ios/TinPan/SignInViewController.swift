@@ -1,21 +1,25 @@
+import AuthenticationServices
 import UIKit
 import WebKit
 
 /// A web view's name for itself as Safari on the phone: Google turns away sign-ins from pages inside apps.
 let safariAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
 
-/// For Google's own sign-in pages: Google refuses an iPhone web view even when it calls itself Safari ("this
-/// browser or app may not be secure"), but has let one through that calls itself Chrome on a computer.
-let desktopChromeAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-
 /// Suno's own sign-in page. Once the page holds a signed-in Clerk "__client" cookie, the cookies are tried, and the
 /// page closes by itself when they work, as on the desktop.
-final class SignInViewController: UIViewController, WKNavigationDelegate {
+///
+/// Google turns away its sign-in inside the page, so Sign in with Google, above it, uses the iPhone's own sign-in
+/// sheet instead ("Tin Pan wants to use suno.com to sign in"), where the Google accounts saved in Safari can be
+/// picked. Tin Pan's own code starts and finishes that sign-in with Suno; its cookies are then tried the same way.
+final class SignInViewController: UIViewController, ASWebAuthenticationPresentationContextProviding {
     private var web: WKWebView!
     private var timer: Timer?
     private var tried = ""
     private var trying = false
     private var listener = 0
+    private var sheet: ASWebAuthenticationSession?
+    /// A sign-in from the sheet is being tried: what goes wrong with it is said here.
+    private var viaSheet = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -25,21 +29,41 @@ final class SignInViewController: UIViewController, WKNavigationDelegate {
         setup.websiteDataStore = .default()
         web = WKWebView(frame: .zero, configuration: setup)
         web.customUserAgent = safariAgent
-        web.navigationDelegate = self
-        web.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(web)
+        let google = UIButton(type: .system)
+        google.setTitle(Core.text("sign_in_google"), for: .normal)
+        google.titleLabel?.font = .preferredFont(forTextStyle: .headline)
+        google.titleLabel?.adjustsFontForContentSizeCategory = true
+        google.addAction(UIAction { [weak self] _ in self?.startSheet() }, for: .touchUpInside)
+        let page = UIStackView(arrangedSubviews: [google, web])
+        page.axis = .vertical
+        page.spacing = 8
+        page.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(page)
         NSLayoutConstraint.activate([
-            web.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            web.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            web.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            web.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            page.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
+            page.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            page.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            page.trailingAnchor.constraint(equalTo: view.trailingAnchor),
         ])
         navigationItem.leftBarButtonItem = UIBarButtonItem(title: Core.text("cancel"), style: .plain, target: self, action: #selector(close))
         if let url = URL(string: "https://suno.com/sign-in") { web.load(URLRequest(url: url)) }
         listener = Core.listen { [weak self] event in
+            guard let self else { return }
             switch event.str("event") {
-            case "signed_in": self?.close()
-            case "sign_in_failed", "failed": self?.trying = false
+            case "signed_in": self.close()
+            case "sign_in_failed", "failed":
+                self.trying = false
+                if self.viaSheet {
+                    self.viaSheet = false
+                    self.say(event.str("error"))
+                }
+            case "oauth_open": self.openSheet(event.str("url"), scheme: event.str("scheme"))
+            case "oauth_done":
+                // Tried as the page's cookies are, and kept once they work.
+                self.viaSheet = true
+                self.trying = true
+                Core.send(["op": "sign_in", "cookies": event.str("jar"), "device_id": Secrets.deviceId, "fresh": true])
+            case "oauth_failed": self.say(event.str("error"))
             default: break
             }
         }
@@ -58,25 +82,52 @@ final class SignInViewController: UIViewController, WKNavigationDelegate {
     @objc private func close() {
         Core.unlisten(listener)
         timer?.invalidate()
+        sheet?.cancel()
         dismiss(animated: true)
+    }
+
+    // ── Sign in with Google, in the iPhone's sign-in sheet ──────────────
+
+    private func startSheet() {
+        guard sheet == nil, !trying else { return }
+        Core.send(["op": "oauth_start", "strategy": "oauth_google"])
+    }
+
+    private func openSheet(_ address: String, scheme: String) {
+        guard sheet == nil, let url = URL(string: address), !scheme.isEmpty else { return }
+        let made = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) { [weak self] cameBack, _ in
+            DispatchQueue.main.async {
+                self?.sheet = nil
+                // Closed without finishing (Cancel in the sheet): nothing to say.
+                if let cameBack { Core.send(["op": "oauth_finish", "came_back": cameBack.absoluteString]) } else { Core.send(["op": "oauth_cancel"]) }
+            }
+        }
+        made.presentationContextProvider = self
+        // Safari's own: the Google accounts saved there are offered.
+        made.prefersEphemeralWebBrowserSession = false
+        sheet = made
+        if !made.start() {
+            sheet = nil
+            Core.send(["op": "oauth_cancel"])
+            say(Core.text("went_wrong"))
+        }
+    }
+
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        view.window ?? ASPresentationAnchor()
+    }
+
+    /// Says what went wrong, here, where the person is.
+    private func say(_ text: String) {
+        guard !text.isEmpty else { return }
+        Core.remember(text)
+        Core.announce(text)
     }
 
     /// VoiceOver's escape (a two-finger scrub) closes the sign-in page.
     override func accessibilityPerformEscape() -> Bool {
         close()
         return true
-    }
-
-    /// Going to Google's sign-in: the page is asked for again, as Chrome on a computer, and stays that way until
-    /// the sign-in page closes (the way back to Suno needs no other name).
-    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        let host = action.request.url?.host ?? ""
-        guard host == "accounts.google.com" || host.hasSuffix(".accounts.google.com"), webView.customUserAgent != desktopChromeAgent else {
-            return decisionHandler(.allow)
-        }
-        decisionHandler(.cancel)
-        webView.customUserAgent = desktopChromeAgent
-        webView.load(action.request)
     }
 
     /// The sites whose cookies go with the sign-in; later ones win a name clash, the order sign-in works with on

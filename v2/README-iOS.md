@@ -15,6 +15,17 @@ TinPan-iPhone download (TinPan-unsigned.ipa).
 To put it on your iPhone, sign it with your own Apple ID, using Sideloadly (on Windows or a Mac) or AltStore. With a
 free Apple ID, the app stops opening after 7 days, and you sign and install it again.
 
+## Signing in
+
+Sign in, in More options, opens Suno's own sign-in page. For a Suno account that signs in with Google, use Sign
+in with Google, the button above the page: Google doesn't allow its sign-in inside an app's page. The iPhone asks
+whether Tin Pan may use suno.com to sign in; after Continue, Safari's sign-in sheet opens with the Google accounts
+saved in Safari, and the page closes by itself once you're signed in. Other ways of signing in (email, Apple,
+Discord and the rest) work on Suno's page as they do on the desktop.
+
+The sheet's sign-in comes back the way Suno's own iPhone app's does, since Suno's sign-in service only sends it to
+addresses Suno has allowed.
+
 ## The main screen
 
 - The line at the top is what Tin Pan last said. VoiceOver reads each line as it's said.

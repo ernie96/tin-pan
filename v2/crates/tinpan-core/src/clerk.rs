@@ -14,8 +14,8 @@ use crate::error::{Error, Result};
 use crate::i18n::{t, tf};
 
 /// auth.suno.com is what suno.com uses now; clerk.suno.com is the older name.
-const CLERK_BASES: [&str; 2] = ["https://auth.suno.com", "https://clerk.suno.com"];
-const CLERK_QUERY: &str = "__clerk_api_version=2025-11-10&_clerk_js_version=5.117.0";
+pub(crate) const CLERK_BASES: [&str; 2] = ["https://auth.suno.com", "https://clerk.suno.com"];
+pub(crate) const CLERK_QUERY: &str = "__clerk_api_version=2025-11-10&_clerk_js_version=5.117.0";
 const REFRESH_MARGIN: chrono::TimeDelta = chrono::TimeDelta::seconds(15);
 
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";

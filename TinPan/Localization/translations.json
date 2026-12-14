@@ -5014,6 +5014,21 @@
   "Вхід у Suno",
   "Iniciar sesión en Suno"
  ],
+ "Sign in with Google": [
+  "Conectare cu Google",
+  "Увійти через Google",
+  "Iniciar sesión con Google"
+ ],
+ "The Google sign-in didn't finish. Try again, or sign in on Suno's page.": [
+  "Conectarea cu Google nu s-a încheiat. Încearcă din nou sau conectează-te pe pagina Suno.",
+  "Вхід через Google не завершився. Спробуйте ще раз або увійдіть на сторінці Suno.",
+  "El inicio de sesión con Google no terminó. Vuelve a intentarlo o inicia sesión en la página de Suno."
+ ],
+ "Suno's sign-in service didn't accept the sign-in. Try again later.": [
+  "Serviciul de conectare Suno nu a acceptat conectarea. Încearcă din nou mai târziu.",
+  "Служба входу Suno не прийняла вхід. Спробуйте пізніше.",
+  "El servicio de inicio de sesión de Suno no aceptó el inicio de sesión. Vuelve a intentarlo más tarde."
+ ],
  "playing": [
   "se redă",
   "грає",

@@ -30,6 +30,7 @@ mod from_song;
 mod helping;
 mod listening;
 mod making;
+mod native_sign_in;
 mod personas;
 mod playing;
 mod playlists;
@@ -215,6 +216,17 @@ impl State {
 /// Set when the network thread has something to read; `events` waits on it.
 static WAKE: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
 
+/// Events from work done off the app's main thread but outside the network thread (the phone's own
+/// sign-in sheet); `events` hands them over with the rest.
+static OUTSIDE: Mutex<Vec<Value>> = Mutex::new(Vec::new());
+
+/// Hands an event to the next `events` call, and wakes it.
+pub(crate) fn post(event: Value) {
+    OUTSIDE.lock().unwrap_or_else(PoisonError::into_inner).push(event);
+    *WAKE.0.lock().unwrap_or_else(PoisonError::into_inner) = true;
+    WAKE.1.notify_all();
+}
+
 fn bridge() -> MutexGuard<'static, Bridge> {
     static BRIDGE: OnceLock<Mutex<Bridge>> = OnceLock::new();
     let bridge = BRIDGE.get_or_init(|| {
@@ -253,7 +265,7 @@ pub fn events(wait_ms: u64) -> String {
     let events = std::panic::catch_unwind(|| {
         let mut bridge = bridge();
         let Bridge { network, state } = &mut *bridge;
-        let mut events = Vec::new();
+        let mut events: Vec<Value> = std::mem::take(&mut *OUTSIDE.lock().unwrap_or_else(PoisonError::into_inner));
         while let Some(response) = network.next_response() {
             events.extend(happened(response, state));
         }
@@ -313,6 +325,10 @@ fn answer_to(request: &Value, state: &mut State, network: &Network) -> Result<Va
             return Ok(json!({ "texts": texts(), "menu": menu() }));
         }
         "sign_in" => network.send(Command::SignIn { cookies: text("cookies").into(), device_id: text("device_id").into(), fresh: flag("fresh") }),
+        // Google through the phone's own sign-in sheet; its cookies then sign in as above.
+        "oauth_start" => native_sign_in::start(text("strategy")),
+        "oauth_finish" => native_sign_in::finish(text("came_back")),
+        "oauth_cancel" => native_sign_in::cancel(),
         "sign_out" => {
             network.send(Command::SignOut);
             // The filters are the app's, not the account's: they stay, as on the desktop.
@@ -1197,6 +1213,8 @@ fn texts() -> Value {
     if let (Some(all), Value::Object(player)) = (texts.as_object_mut(), playing::texts()) {
         all.extend(player);
     }
+    // Here, not above: that list is as long as the json! macro allows.
+    texts["sign_in_google"] = json!(t("Sign in with Google"));
     texts
 }
 
