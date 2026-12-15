@@ -122,7 +122,7 @@ fn report(request: &Value, state: &mut State) -> Result<Value, Error> {
         description,
         contact: Some(contact).filter(|c| !c.is_empty()),
         // The system goes in the version too, so the report's title says which one it came from.
-        version: format!("{} Android", tinpan_core::version()),
+        version: format!("{} {}", tinpan_core::version(), if cfg!(target_os = "ios") { "iOS" } else { "Android" }),
         language: i18n::current().to_string(),
         windows: state.system.clone(),
         // A phone has no user name in its paths to take out.

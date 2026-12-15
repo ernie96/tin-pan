@@ -47,8 +47,9 @@ pub fn start(http: &Client, strategy: &str) -> Result<Started> {
 pub fn finish(http: &Client, started: &Started, came_back: &str) -> Result<SunoCookies> {
     let back = reqwest::Url::parse(came_back).ok().filter(|u| u.scheme() == RETURN_SCHEME);
     let Some(back) = back else { return Err(didnt_finish("no return address")) };
-    let names: Vec<String> = back.query_pairs().map(|(name, _)| name.into_owned()).collect();
-    log::info!("The Google sign-in came back with: {}", names.join(", "));
+    // Some servers put what they send back after "#" rather than "?": both are read.
+    let names: Vec<String> = pairs(&back).into_iter().map(|(name, _)| name).collect();
+    log::info!("The Google sign-in came back to {}{} with: {}", back.host_str().unwrap_or(""), back.path(), names.join(", "));
     if let Some(refused) = param(&back, "error_description").or_else(|| param(&back, "error")) {
         return Err(didnt_finish(&refused));
     }
@@ -81,6 +82,7 @@ pub fn finish(http: &Client, started: &Started, came_back: &str) -> Result<SunoC
     if status.is_empty() {
         status = body.pointer("/response/sign_in/status").and_then(Value::as_str).unwrap_or("none").to_string();
     }
+    log_sign_in(http, started, &cookies);
     let shown = if names.is_empty() { "nothing".to_string() } else { names.join(", ") };
     log::warn!("The Google sign-in didn't finish: came back with {shown}; sign-in {status}");
     Err(didnt_finish(&format!("came back with {shown}; sign-in {status}")))
@@ -95,8 +97,34 @@ fn client_signed_in(body: &Value) -> bool {
     active || sessions || complete
 }
 
+/// For the log when the sign-in didn't finish: what Clerk says of the sign-in itself. No values that sign in.
+fn log_sign_in(http: &Client, started: &Started, cookies: &SunoCookies) {
+    let url = format!("{}/v1/client/sign_ins/{}?_is_native=1&{CLERK_QUERY}", CLERK_BASES[0], started.sign_in_id);
+    let Ok(response) = http.get(url).header(COOKIE, cookies.to_header()).send() else { return };
+    let code = response.status();
+    let body: Value = response.json().unwrap_or(Value::Null);
+    let text = |path: &str| body.pointer(path).and_then(Value::as_str).unwrap_or("-").to_string();
+    log::info!(
+        "Clerk's sign-in ({code}): status {}, Google step {}, its error {}, session {}, error {}",
+        text("/response/status"),
+        text("/response/first_factor_verification/status"),
+        text("/response/first_factor_verification/error/code"),
+        if text("/response/created_session_id") == "-" { "none" } else { "made" },
+        error_code(&body).unwrap_or_else(|| "-".into())
+    );
+}
+
+/// The address's parameters, after "?" and after "#".
+fn pairs(url: &reqwest::Url) -> Vec<(String, String)> {
+    let mut all: Vec<(String, String)> = url.query_pairs().map(|(n, v)| (n.into_owned(), v.into_owned())).collect();
+    if let Some(fragment) = url.fragment() {
+        all.extend(reqwest::Url::parse(&format!("https://x/?{fragment}")).map(|u| u.query_pairs().map(|(n, v)| (n.into_owned(), v.into_owned())).collect::<Vec<_>>()).unwrap_or_default());
+    }
+    all
+}
+
 fn param(url: &reqwest::Url, name: &str) -> Option<String> {
-    url.query_pairs().find(|(n, _)| n == name).map(|(_, v)| v.into_owned()).filter(|v| !v.is_empty())
+    pairs(url).into_iter().find(|(n, _)| n == name).map(|(_, v)| v).filter(|v| !v.is_empty())
 }
 
 /// Clerk's answer, with the cookies it set kept. A refusal becomes an error with Clerk's own words when it has some.
@@ -170,6 +198,15 @@ mod tests {
         // No client cookie, or no page to open: there's nothing to go on with.
         assert!(super::started(&body, SunoCookies::default()).is_err());
         assert!(super::started(&json!({ "response": { "id": "sia_1" } }), cookies).is_err());
+    }
+
+    #[test]
+    fn parameters_are_read_after_the_hash_too() {
+        let url = reqwest::Url::parse("suno://callback?a=1#rotating_token_nonce=abc&b=").unwrap();
+        assert_eq!(param(&url, "a").as_deref(), Some("1"));
+        assert_eq!(param(&url, "rotating_token_nonce").as_deref(), Some("abc"));
+        assert_eq!(param(&url, "b"), None);
+        assert_eq!(param(&url, "c"), None);
     }
 
     #[test]

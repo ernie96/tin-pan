@@ -9,8 +9,7 @@ let safariAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleW
 /// page closes by itself when they work, as on the desktop.
 ///
 /// Google turns away its sign-in inside the page, so Sign in with Google, above it, uses the iPhone's own sign-in
-/// sheet instead ("Tin Pan wants to use suno.com to sign in"), where the Google accounts saved in Safari can be
-/// picked. Tin Pan's own code starts and finishes that sign-in with Suno; its cookies are then tried the same way.
+/// sheet instead ("Tin Pan wants to use suno.com to sign in"). Tin Pan's own code starts and finishes that sign-in with Suno; its cookies are then tried the same way.
 final class SignInViewController: UIViewController, ASWebAuthenticationPresentationContextProviding {
     private var web: WKWebView!
     private var timer: Timer?
@@ -107,8 +106,9 @@ final class SignInViewController: UIViewController, ASWebAuthenticationPresentat
             }
         }
         made.presentationContextProvider = self
-        // Safari's own: the Google accounts saved there are offered.
-        made.prefersEphemeralWebBrowserSession = false
+        // A clean sheet, without Safari's cookies: with them, Tin Pan's sign-in came back empty, likely
+        // because Suno's server finished it on the Suno sign-in Safari already had. Saved passwords and passkeys are still offered.
+        made.prefersEphemeralWebBrowserSession = true
         sheet = made
         if !made.start() {
             sheet = nil
