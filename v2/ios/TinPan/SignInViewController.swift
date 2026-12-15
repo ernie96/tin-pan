@@ -10,7 +10,7 @@ let safariAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleW
 ///
 /// Google turns away its sign-in inside the page, so Sign in with Google, above it, uses the iPhone's own sign-in
 /// sheet instead ("Tin Pan wants to use suno.com to sign in"). Tin Pan's own code starts and finishes that sign-in with Suno; its cookies are then tried the same way.
-final class SignInViewController: UIViewController, ASWebAuthenticationPresentationContextProviding {
+final class SignInViewController: UIViewController, ASWebAuthenticationPresentationContextProviding, WKNavigationDelegate {
     private var web: WKWebView!
     private var timer: Timer?
     private var tried = ""
@@ -28,6 +28,7 @@ final class SignInViewController: UIViewController, ASWebAuthenticationPresentat
         setup.websiteDataStore = .default()
         web = WKWebView(frame: .zero, configuration: setup)
         web.customUserAgent = safariAgent
+        web.navigationDelegate = self
         let google = UIButton(type: .system)
         google.setTitle(Core.text("sign_in_google"), for: .normal)
         google.titleLabel?.font = .preferredFont(forTextStyle: .headline)
@@ -142,6 +143,16 @@ final class SignInViewController: UIViewController, ASWebAuthenticationPresentat
         let message = UIAlertController(title: nil, message: text, preferredStyle: .alert)
         message.addAction(UIAlertAction(title: Core.text("close"), style: .default))
         (presentedViewController ?? self).present(message, animated: true)
+    }
+
+    /// The page stays in Tin Pan: once signed in, Suno's page goes on to a suno.com address the iPhone would
+    /// otherwise open in Suno's own app. Addresses for other apps (suno://) aren't followed at all.
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        let scheme = action.request.url?.scheme?.lowercased() ?? ""
+        guard ["http", "https", "about", "blob", "data"].contains(scheme) else { return decisionHandler(.cancel) }
+        // WebKit's "allow, without trying the app that claims the address" (allow + 2); plain allow elsewhere.
+        decisionHandler(WKNavigationActionPolicy(rawValue: WKNavigationActionPolicy.allow.rawValue + 2) ?? .allow)
     }
 
     /// VoiceOver's escape (a two-finger scrub) closes the sign-in page.
