@@ -31,6 +31,7 @@ mod helping;
 mod listening;
 mod making;
 mod native_sign_in;
+mod parts;
 mod personas;
 mod playing;
 mod playlists;
@@ -117,6 +118,8 @@ struct State {
     drafts: Vec<tinpan_core::create::LyricsDraft>,
     /// The Create form as last sent, and its model, for the next time it opens.
     create_values: Value,
+    /// A Create form's Lyrics box before Write lyrics or Rewrite replaced it, for Back to my words.
+    words_before: Option<String>,
     last_model: String,
     /// Songs Suno is still making, and since when each is followed.
     watching: HashMap<String, Instant>,
@@ -192,6 +195,7 @@ impl State {
             create_persona: None,
             drafts: Vec::new(),
             create_values: Value::Null,
+            words_before: None,
             last_model: String::new(),
             watching: HashMap::new(),
             checking: false,
@@ -470,6 +474,8 @@ fn answer_to(request: &Value, state: &mut State, network: &Network) -> Result<Va
         op if listening::OPS.contains(&op) => return listening::asked(op, request, state),
         op if helping::OPS.contains(&op) => return helping::asked(op, request, state),
         op if tools::OPS.contains(&op) => return tools::asked(op, request, state),
+        // Join the marked songs in Studio, and My taste.
+        op if parts::LIST_OPS.contains(&op) => return parts::list_asked(op, request, state),
         // A list ended and Settings allows it: songs Suno picks after the last one played.
         "autoplay" => network.send(Command::Autoplay { seed_id: text("seed").into() }),
         "mashup_form" => return Ok(personas::mashup_form()),
@@ -660,6 +666,7 @@ fn event(response: Response, state: &mut State) -> Option<Value> {
         Response::CommunityStyles { term, styles } if styles.is_empty() => say(tf("No community styles found for {0}.", &[&term])),
         Response::CommunityStyles { term, styles } => say(tf("Community styles for {0}: {1}", &[&term, &styles.join(", ")])),
         Response::LyricsWritten { title, text } => writing::written(title, &text),
+        Response::MyTaste(summary) => parts::my_taste(summary),
         Response::Cowritten { text, to_form } => writing::cowritten(&text, to_form),
         Response::LyricsDrafts(drafts) => writing::drafts(drafts, state),
         Response::DraftText { draft, text } => writing::draft_text(&draft, text),
@@ -957,8 +964,11 @@ fn actions(clip: &SunoClip, mine: bool) -> Vec<Value> {
     actions.push(action("Copy l_ink", json!({ "op": "copy_link" })));
     actions.push(action("Copy Suno share lin_k", json!({ "op": "share_link" })));
     actions.push(action("Add to playli_st...", json!({ "op": "pick_playlist" })));
-    // Extend, Cover, Remaster and the rest, as a list to pick from.
-    actions.push(action("_Make from it", json!({ "op": "make_from" })));
+    // Extend, Cover, Remaster and the rest, as a list to pick from. `marks`: the app sends the list's marked
+    // songs with it, for Mashup with the marked song.
+    let mut make_from = action("_Make from it", json!({ "op": "make_from" }));
+    make_from["marks"] = json!(true);
+    actions.push(make_from);
     actions.push(action("Download MP_3", json!({ "op": "download", "format": "mp3" })));
     actions.push(action("Download _WAV", json!({ "op": "download", "format": "wav" })));
     if clip.video_url.as_deref().is_some_and(|url| !url.is_empty()) {
@@ -1096,6 +1106,7 @@ fn menu() -> Value {
         with(entry("Add marked songs to a playlist", json!({ "op": "playlist_marked" })), "marks"),
         with(entry("_Batch edit marked songs...", json!({ "op": "batch_edit_form" })), "marks"),
         with(entry("Move marked songs to trash", json!({ "op": "trash_marked" })), "marks"),
+        with(entry("Join the marked songs in Studio...", json!({ "op": "join_studio_form" })), "marks"),
         entry("Cl_ear marks", json!({ "op": "clear_marks" })),
         search_library,
         entry("Library filters", json!({ "op": "filters_form" })),
@@ -1125,6 +1136,7 @@ fn menu() -> Value {
         entry("Hooks you li_ked...", json!({ "op": "hooks", "liked": true })),
         entry("_Credits left", json!({ "op": "account", "say": "credits" })),
         entry("_Plan and downloads", json!({ "op": "account", "say": "plan" })),
+        entry("My _taste", json!({ "op": "my_taste" })),
         entry("_Notifications", json!({ "op": "notifications" })),
         entry("Listen for Credits", json!({ "op": "listen_start" })),
         entry("Listen for credits _stats", json!({ "op": "listen_stats" })),

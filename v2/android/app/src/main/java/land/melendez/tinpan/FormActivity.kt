@@ -77,52 +77,16 @@ class FormActivity : Activity(), FormView.Host {
 
     override fun sent() = finish()
 
-    /** A file being chosen: the folder it's kept in, and what's told its name. */
-    private var picking: Pair<String, (String) -> Unit>? = null
+    /** A file chosen from the form (the reference song), kept in the app's own folder. */
+    private val picker = FolderPick(this, PICK_FILE) { text, level -> say(text, level) }
 
-    override fun pick(mime: String, folder: String, done: (String) -> Unit) {
-        picking = folder to done
-        val choose = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime)
-        try {
-            @Suppress("DEPRECATION")
-            startActivityForResult(choose, PICK_FILE)
-        } catch (e: android.content.ActivityNotFoundException) {
-            picking = null
-            say(Core.text("went_wrong"), "error")
-        }
-    }
+    override fun pick(mime: String, folder: String, done: (String) -> Unit) = picker.start(mime, folder, done)
 
-    /** The chosen file, copied into the app's own folder under its own name, which goes in the form. */
     @Deprecated("Deprecated in Java")
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != PICK_FILE) return
-        val (folder, done) = picking ?: return
-        picking = null
-        val uri = data?.data
-        if (resultCode != RESULT_OK || uri == null) return
-        val shown = try {
-            contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0).orEmpty() else "" }.orEmpty()
-        } catch (e: Exception) {
-            ""
-        }
-        // Only a plain file name: what a provider calls a file can't reach outside the folder.
-        val name = shown.substringAfterLast('/').substringAfterLast('\\').trim().ifEmpty { "reference" }
-        val dir = java.io.File(filesDir, folder).apply { mkdirs() }
-        kotlin.concurrent.thread(name = "picking") {
-            val copied = try {
-                // Written apart and put in place only when whole, so a copy that fails leaves the one in use as it
-                // was. The one in use stays until Settings is saved with another, which tidies the folder.
-                val part = java.io.File(dir, ".$name.part")
-                val whole = contentResolver.openInputStream(uri)?.use { from -> part.outputStream().use { from.copyTo(it) } } != null
-                whole && part.renameTo(java.io.File(dir, name))
-            } catch (e: Exception) {
-                android.util.Log.w("TinPan", "The chosen file wasn't copied", e)
-                false
-            }
-            runOnUiThread { if (copied) done(name) else say(Core.text("went_wrong"), "error") }
-        }
+        picker.finished(requestCode, resultCode, data)
     }
 
     /** Says one line, at the speech level Settings allows for it: "quiet" news, an "error", or asked for (""). */

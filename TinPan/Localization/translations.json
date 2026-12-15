@@ -5674,21 +5674,6 @@
   "Tin Pan безкоштовний. Якщо він вам корисний, пожертва допомагає його розвивати. Enter відкриває вибрану сторінку в браузері.",
   "Tin Pan es gratis. Si te resulta útil, una donación ayuda a que siga adelante. Intro abre la página seleccionada en tu navegador."
  ],
- "Let Suno choose": [
-  "Lasă Suno să aleagă",
-  "Хай Suno вибере",
-  "Que elija Suno"
- ],
- "0, closest to what you asked": [
-  "0, cel mai aproape de ce ai cerut",
-  "0, найближче до того, що ви просили",
-  "0, lo más cercano a lo que pediste"
- ],
- "4, the most varied": [
-  "4, cel mai variat",
-  "4, найрізноманітніше",
-  "4, lo más variado"
- ],
  "Models haven't loaded yet.": [
   "Modelele nu s-au încărcat încă.",
   "Моделі ще не завантажилися.",
@@ -6068,6 +6053,11 @@
   "Suno citește cu voce tare cuvintele tale, cu sau fără muzică dedesubt. Face două versiuni, ca la melodii.",
   "Suno читає ваші слова вголос голосом, з музикою під ними чи без. Створює дві версії, як і з піснями.",
   "Suno lee tus palabras en voz alta, con música de fondo o sin ella. Hace dos versiones, como con las canciones."
+ ],
+ "Let Suno choose": [
+  "Lasă Suno să aleagă",
+  "Хай Suno вибере",
+  "Que elija Suno"
  ],
  "Male": [
   "Masculină",
@@ -7394,6 +7384,16 @@
   "{0}, спільний з вами",
   "{0}, compartido contigo"
  ],
+ "0, closest to what you asked": [
+  "0, cel mai aproape de ce ai cerut",
+  "0, найближче до того, що ви просили",
+  "0, lo más cercano a lo que pediste"
+ ],
+ "4, the most varied": [
+  "4, cel mai variat",
+  "4, найрізноманітніше",
+  "4, lo más variado"
+ ],
  "Vocals": [
   "Voce",
   "Вокал",
@@ -7959,6 +7959,16 @@
   "«Створити пісню» і те, що ви робите з пісні, відкриваються як вкладки на панелі внизу екрана, поруч із вашим списком. Вкладка лишається відкритою після надсилання, тож ви можете її змінити й зробити ще один варіант. «Закрити вкладку» в кінці форми або в діях вкладки закриває її. Пісні, які ви створюєте, з'являються на початку бібліотеки, і ви почуєте, коли вони будуть готові.",
   "Crear una canción, y lo que haces a partir de una canción, se abren como pestañas en una barra en la parte de abajo de la pantalla, junto a tu lista. Una pestaña sigue abierta después de enviarla, para que puedas cambiarla y hacer otra variación. Cerrar pestaña, al final de su formulario o en las acciones de la pestaña, la cierra. Las canciones que haces van al principio de tu biblioteca, y oyes cuando están listas."
  ],
+ "Create a song is one form, with Create at the end. With the Lyrics box empty, Suno writes the words from the description; with words in the Lyrics box, the song uses them. Write lyrics and Rewrite my lyrics now put their result straight into the Lyrics box, and Back to my words puts back what was there. A MIDI file, chosen under the description, gives Suno a melody to follow. Variety, Song length, Mumble and Use my taste are there too, as in the desktop's Create window.": [
+  "Creează o melodie este un singur formular, cu Creează la sfârșit. Cu caseta Versuri goală, Suno scrie cuvintele după descriere; cu cuvinte în caseta Versuri, melodia le folosește. Generează versuri și Rescrie-mi versurile acum pun rezultatul direct în caseta Versuri, iar Înapoi la cuvintele mele pune la loc ce era acolo. Un fișier MIDI, ales sub descriere, îi dă lui Suno o melodie de urmat. Varietate, Lungimea melodiei, Mormăit și Folosește gustul meu sunt și ele acolo, ca în fereastra Creează a aplicației pentru calculator.",
+  "«Створити пісню» — це одна форма з кнопкою «Створити» в кінці. Коли поле «Текст» порожнє, Suno пише слова за описом; коли в полі «Текст» є слова, пісня використовує їх. «Написати текст» і «Переписати мій текст зараз» ставлять результат одразу в поле «Текст», а «Назад до моїх слів» повертає те, що там було. MIDI-файл, вибраний під описом, дає Suno мелодію, за якою слідувати. «Різноманітність», «Тривалість пісні», «Мугикання» і «Використати мій смак» теж там, як у вікні «Створити» настільної програми.",
+  "Crear una canción es un solo formulario, con Crear al final. Con el cuadro Letra vacío, Suno escribe la letra a partir de la descripción; con palabras en el cuadro Letra, la canción las usa. Escribir letra y Reescribir mi letra ahora ponen el resultado directamente en el cuadro Letra, y Volver a mis palabras devuelve lo que había. Un archivo MIDI, elegido bajo la descripción, le da a Suno una melodía que seguir. Variedad, Duración de la canción, Tarareo y Usar mi gusto también están ahí, como en la ventana Crear de la aplicación de escritorio."
+ ],
+ "Make from it can also split a song into 12 stems, pull out one part, add vocals or an instrumental, replace a section, sample a part, build a song around a stem, and make a mashup with a song you marked. Join the marked songs in Studio, in More options, joins the marked songs into one new song. My taste, in More options, reads out Suno's summary of your taste.": [
+  "Creează din el poate și să împartă o melodie în 12 stem-uri, să scoată o parte, să adauge voce sau un instrumental, să înlocuiască o secțiune, să folosească o parte ca sample, să construiască o melodie în jurul unui stem și să facă un mashup cu o melodie pe care ai marcat-o. Unește melodiile marcate în Studio, din Mai multe opțiuni, unește melodiile marcate într-o melodie nouă. Gustul meu, din Mai multe opțiuni, citește rezumatul pe care Suno îl face gustului tău.",
+  "«Створити з неї» також може розділити пісню на 12 стемів, витягти одну частину, додати вокал або інструментал, замінити фрагмент, використати частину як семпл, побудувати пісню навколо стему і зробити мешап із піснею, яку ви позначили. «Об’єднати позначені пісні в Studio» в «Додаткових параметрах» об’єднує позначені пісні в одну нову пісню. «Мій смак» у «Додаткових параметрах» читає підсумок Suno про ваш смак.",
+  "Crear a partir de ella también puede separar una canción en 12 stems, extraer una parte, añadir voz o un instrumental, reemplazar una sección, samplear una parte, crear una canción alrededor de un stem y hacer un mashup con una canción que marcaste. Unir las canciones marcadas en Studio, en Más opciones, une las canciones marcadas en una canción nueva. Mi gusto, en Más opciones, lee el resumen que Suno hace de tu gusto."
+ ],
  "Lists you open from a menu or from a song open over the library; Back closes them, and Back on a tab goes to your list. Refresh, in More options, reads the list showing again.": [
   "Listele pe care le deschizi dintr-un meniu sau dintr-o melodie se deschid peste bibliotecă; Înapoi le închide, iar Înapoi pe o filă te duce la listă. Reîmprospătează, din Mai multe opțiuni, citește din nou lista afișată.",
   "Списки, які ви відкриваєте з меню або з пісні, відкриваються поверх бібліотеки; «Назад» закриває їх, а «Назад» на вкладці веде до вашого списку. «Оновити» в «Додаткових параметрах» знову читає показаний список.",
@@ -8063,6 +8073,16 @@
   "Conectarea cu Google nu s-a încheiat. Încearcă din nou sau conectează-te pe pagina Suno.",
   "Вхід через Google не завершився. Спробуйте ще раз або увійдіть на сторінці Suno.",
   "El inicio de sesión con Google no terminó. Vuelve a intentarlo o inicia sesión en la página de Suno."
+ ],
+ "Mark the other song first (Mark or unmark, in its actions), then choose Mashup on this one.": [
+  "Marchează mai întâi cealaltă melodie (Marchează sau demarchează, în acțiunile ei), apoi alege Mashup pe aceasta.",
+  "Спершу позначте іншу пісню («Позначити або зняти позначку» в її діях), а потім виберіть «Мешап» на цій.",
+  "Marca primero la otra canción (Marcar o quitar la marca, en sus acciones) y luego elige Mashup en esta."
+ ],
+ "Mark at least two finished songs (Mark or unmark, in their actions), in the order to join them, then choose this again.": [
+  "Marchează cel puțin două melodii terminate (Marchează sau demarchează, în acțiunile lor), în ordinea în care să fie unite, apoi alege din nou asta.",
+  "Позначте щонайменше дві готові пісні («Позначити або зняти позначку» в їхніх діях) у порядку об’єднання, а потім виберіть це знову.",
+  "Marca al menos dos canciones terminadas (Marcar o quitar la marca, en sus acciones), en el orden en que se unirán, y luego vuelve a elegir esto."
  ],
  "Asking Suno to train {0}.": [
   "Îi cer lui Suno să antreneze {0}.",

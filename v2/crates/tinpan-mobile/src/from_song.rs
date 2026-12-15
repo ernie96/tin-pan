@@ -10,7 +10,7 @@ use tinpan_core::i18n::{t, tf};
 use tinpan_core::obfuscate::{self, ObfuscationMode};
 use tinpan_net::{Change, Command, EditJob};
 
-use crate::{State, plain, say, writing};
+use crate::{State, parts, plain, say, writing};
 
 /// Suno's own values for remaster strength (variation_category) and kind (style_profile), with their words.
 const STRENGTHS: [(&str, &str); 3] = [("subtle", "Subtle"), ("normal", "Normal"), ("high", "High")];
@@ -22,7 +22,19 @@ const LONGEST_TITLE: usize = 100;
 const LONGEST_PERSONA_NAME: usize = 80;
 
 /// The forms that need the plan's models before they can be shown.
-const NEEDS_PLAN: [&str; 5] = ["extend_form", "cover_form", "inspire_form", "remaster_form", "reuse_prompt"];
+const NEEDS_PLAN: [&str; 11] = [
+    "around_form",
+    "extend_form",
+    "cover_form",
+    "inspire_form",
+    "remaster_form",
+    "reuse_prompt",
+    "add_vocals_form",
+    "add_instrumental_form",
+    "section_form",
+    "song_mashup_form",
+    "sample_form",
+];
 
 /// One request about a song that isn't among the plain ones in lib.rs. Requests to Suno go in
 /// `state.then`, which is sent as soon as this returns.
@@ -35,7 +47,7 @@ pub fn asked(op: &str, request: &Value, clip: SunoClip, mine: bool, state: &mut 
     }
     let sent = Sent { request, values: &request["values"] };
     match op {
-        "make_from" => Ok(menu(&clip, mine, state)),
+        "make_from" => Ok(menu(&clip, mine, &request["clips"], state)),
         "edit_form" => Ok(edit_form(&clip, mine)),
         "edit" => edit(&sent, clip, mine, state),
         "extend_form" => finished(&clip).and_then(|()| extend_form(&clip, state)),
@@ -89,22 +101,30 @@ pub fn asked(op: &str, request: &Value, clip: SunoClip, mine: bool, state: &mut 
             state.then.push(Command::MakePersona { clip_id: clip.id, name, description: sent.text("description"), public: sent.ticked("public") });
             Ok(json!({}))
         }
+        op if parts::OPS.contains(&op) => parts::asked(op, request, &clip, state),
         other => Err(Error::api(format!("Unknown request: {other}"))),
     }
 }
 
 /// Suno only extends, covers or remasters a song once it's finished.
-fn finished(clip: &SunoClip) -> Result<(), Error> {
+pub(crate) fn finished(clip: &SunoClip) -> Result<(), Error> {
     if clip.is_complete() {
         return Ok(());
     }
     Err(Error::api(if clip.has_failed() { t("That song failed to generate.") } else { t("That song isn't finished yet.") }))
 }
 
-/// Make from it, as a list to pick from; picking one closes it.
-fn menu(clip: &SunoClip, mine: bool, state: &State) -> Value {
+/// Make from it, as a list to pick from; picking one closes it. `marked`: the marked songs of the list the song
+/// is in, which Mashup is made with.
+fn menu(clip: &SunoClip, mine: bool, marked: &Value, state: &State) -> Value {
     // The desktop's dots can come before what the plan allows ("Remaster... (2 free left)"); the phone shows none.
-    let row = |(label, op): &(&str, &str)| json!({ "id": "", "text": plain(menu_label(label, op, state).replace("...", "")), "open": { "op": op, "clip": clip, "mine": mine }, "once": true });
+    let row = |(label, op): &(&str, &str)| {
+        let mut open = json!({ "op": op, "clip": clip, "mine": mine });
+        if *op == "song_mashup_form" {
+            open["clips"] = marked.clone();
+        }
+        json!({ "id": "", "text": plain(menu_label(label, op, state).replace("...", "")), "open": open, "once": true })
+    };
     let entries = [
         ("_Extend...", "extend_form"),
         ("_Cover...", "cover_form"),
@@ -113,6 +133,14 @@ fn menu(clip: &SunoClip, mine: bool, state: &State) -> Value {
         ("Re_master...", "remaster_form"),
         ("_Get whole song", "whole_song"),
         ("S_tems", "stems"),
+        ("Split into _12 stems (50 credits)", "twelve_stems"),
+        ("Pu_ll out one part...", "pull_out_form"),
+        ("_Add vocals...", "add_vocals_form"),
+        ("Add i_nstrumental...", "add_instrumental_form"),
+        ("Replace a section...", "section_form"),
+        ("Mashup with the marked song...", "song_mashup_form"),
+        ("Sample it...", "sample_form"),
+        ("Build a song around it...", "around_form"),
         ("Change s_peed...", "speed_form"),
         ("Re_verse...", "reverse_form"),
         ("Cr_op...", "crop_form"),
@@ -139,11 +167,11 @@ fn menu_label(label: &str, op: &str, state: &State) -> String {
 
 // ── What a form is made of ──────────────────────────────────────────
 
-fn text(id: &str, label: &str, value: &str) -> Value {
+pub(crate) fn text(id: &str, label: &str, value: &str) -> Value {
     json!({ "id": id, "label": plain(t(label)), "kind": "text", "value": value })
 }
 
-fn lines(id: &str, label: &str, value: &str) -> Value {
+pub(crate) fn lines(id: &str, label: &str, value: &str) -> Value {
     json!({ "id": id, "label": plain(t(label)), "kind": "lines", "value": value })
 }
 
@@ -151,11 +179,11 @@ fn number(id: &str, label: &str, value: i64) -> Value {
     json!({ "id": id, "label": plain(t(label)), "kind": "number", "value": value.to_string() })
 }
 
-fn check(id: &str, label: &str, value: bool) -> Value {
+pub(crate) fn check(id: &str, label: &str, value: bool) -> Value {
     json!({ "id": id, "label": plain(t(label)), "kind": "check", "value": value })
 }
 
-fn choice(id: &str, label: &str, choices: Vec<String>, at: usize) -> Value {
+pub(crate) fn choice(id: &str, label: &str, choices: Vec<String>, at: usize) -> Value {
     json!({ "id": id, "label": plain(t(label)), "kind": "choice", "choices": choices, "value": at })
 }
 
@@ -165,7 +193,7 @@ fn slider(id: &str, label: &str, suno_label: &str) -> [Value; 2] {
 }
 
 /// A form about one song. Its one button sends `op` with the song and whatever else `carried` holds.
-fn form(title: String, intro: String, mut fields: Vec<Value>, button: &str, op: &str, clip: &SunoClip, mut carried: Value) -> Value {
+pub(crate) fn form(title: String, intro: String, mut fields: Vec<Value>, button: &str, op: &str, clip: &SunoClip, mut carried: Value) -> Value {
     carried["op"] = json!(op);
     carried["clip"] = json!(clip);
     fields.push(json!({ "kind": "button", "label": plain(t(button)), "request": carried }));
@@ -174,21 +202,21 @@ fn form(title: String, intro: String, mut fields: Vec<Value>, button: &str, op: 
 }
 
 /// A form as it came back: the request its button carried and every field's value.
-struct Sent<'a> {
-    request: &'a Value,
-    values: &'a Value,
+pub(crate) struct Sent<'a> {
+    pub(crate) request: &'a Value,
+    pub(crate) values: &'a Value,
 }
 
 impl Sent<'_> {
-    fn text(&self, id: &str) -> String {
+    pub(crate) fn text(&self, id: &str) -> String {
         self.values[id].as_str().unwrap_or("").trim().to_string()
     }
 
-    fn ticked(&self, id: &str) -> bool {
+    pub(crate) fn ticked(&self, id: &str) -> bool {
         self.values[id].as_bool().unwrap_or(false)
     }
 
-    fn chosen(&self, id: &str) -> usize {
+    pub(crate) fn chosen(&self, id: &str) -> usize {
         self.values[id].as_u64().unwrap_or(0) as usize
     }
 
@@ -226,7 +254,7 @@ impl Sent<'_> {
     }
 
     /// The chosen model, as the plan has it now.
-    fn model(&self, state: &State) -> Result<SunoModel, Error> {
+    pub(crate) fn model(&self, state: &State) -> Result<SunoModel, Error> {
         let key = self.carried("models", self.chosen("model"));
         let plan = state.billing.as_ref().map(|billing| create::usable(&billing.models)).unwrap_or_default();
         plan.into_iter().find(|model| Some(&model.external_key) == key.as_ref()).ok_or_else(|| Error::api(t("Models haven't loaded yet.")))
@@ -238,17 +266,17 @@ impl Sent<'_> {
     }
 
     /// The chosen workspace; None for My Workspace, where new songs go anyway.
-    fn workspace(&self) -> Option<String> {
+    pub(crate) fn workspace(&self) -> Option<String> {
         self.carried("workspaces", self.chosen("workspace")).filter(|id| id != "default")
     }
 
-    fn lyrics(&self) -> String {
+    pub(crate) fn lyrics(&self) -> String {
         obfuscate::obfuscate_lyrics(&self.text("lyrics"), ObfuscationMode::from_index(self.chosen("obfuscate")), true)
     }
 }
 
 /// Seconds, or minutes:seconds; "." or "," before the fraction.
-fn seconds(text: &str) -> Option<f64> {
+pub(crate) fn seconds(text: &str) -> Option<f64> {
     let number = |text: &str| text.trim().replace(',', ".").parse::<f64>().ok().filter(|n| n.is_finite() && *n >= 0.0);
     match text.split_once(':') {
         Some((minutes, rest)) => Some(f64::from(minutes.trim().parse::<u32>().ok()?) * 60.0 + number(rest).filter(|s| *s < 60.0)?),
@@ -269,17 +297,17 @@ fn trim(value: f64) -> String {
     format!("{value:.2}").trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
-fn style_of(clip: &SunoClip) -> &str {
+pub(crate) fn style_of(clip: &SunoClip) -> &str {
     clip.metadata.as_ref().and_then(|m| m.tags.as_deref()).unwrap_or("")
 }
 
-fn voices() -> Vec<String> {
+pub(crate) fn voices() -> Vec<String> {
     vec![t("Any voice"), t("Male vocals"), t("Female vocals")]
 }
 
 /// The models that can make `what` with these sources, as Suno's web client offers them, and the one to
 /// start on. Picking one Suno can't use was a way to get "song failed".
-fn models_for(state: &State, task: &str, what: &str, conditions: &[&str]) -> Result<(Vec<SunoModel>, usize), Error> {
+pub(crate) fn models_for(state: &State, task: &str, what: &str, conditions: &[&str]) -> Result<(Vec<SunoModel>, usize), Error> {
     let plan = state.billing.as_ref().map(|billing| create::usable(&billing.models)).unwrap_or_default();
     if plan.is_empty() {
         return Err(Error::api(t("Models haven't loaded yet.")));
@@ -292,11 +320,11 @@ fn models_for(state: &State, task: &str, what: &str, conditions: &[&str]) -> Res
     Ok((fits, at))
 }
 
-fn model_choice(models: &[SunoModel], at: usize) -> Value {
+pub(crate) fn model_choice(models: &[SunoModel], at: usize) -> Value {
     choice("model", "_Model", models.iter().map(SunoModel::display_name).collect(), at)
 }
 
-fn keys(models: &[SunoModel]) -> Vec<&str> {
+pub(crate) fn keys(models: &[SunoModel]) -> Vec<&str> {
     models.iter().map(|model| model.external_key.as_str()).collect()
 }
 
@@ -319,7 +347,7 @@ pub(crate) fn workspace_choice(state: &State) -> (Value, Vec<&str>) {
 }
 
 /// Sends a song made from another (extend, cover, inspiration), saying what started.
-fn start(starting: String, request: GenerateRequest, model: &SunoModel, state: &mut State) -> Result<Value, Error> {
+pub(crate) fn start(starting: String, request: GenerateRequest, model: &SunoModel, state: &mut State) -> Result<Value, Error> {
     if request.has_sliders() && model.takes_sliders() == Some(false) {
         return Err(Error::api(tf("{0} doesn't take weirdness or influence numbers. Tick Let Suno choose for each, or choose another model.", &[&model.display_name()])));
     }
@@ -427,6 +455,7 @@ pub fn cover_form(clip: &SunoClip, original: &str, state: &State) -> Result<Valu
         writing::button("_Rewrite the lyrics now", json!({ "op": "cowrite", "into": "lyrics" })),
         writing::button("Back to the ori_ginal words", json!({ "op": "original_words", "words": original })),
         check("instrumental", "_Instrumental (no singing)", was_instrumental),
+        check("mumble", "M_umble: sing sounds instead of words", false),
         writing::boost_button(),
         writing::ideas_button(),
         text("exclude", "_Exclude styles", ""),
@@ -434,6 +463,7 @@ pub fn cover_form(clip: &SunoClip, original: &str, state: &State) -> Result<Valu
     fields.extend(slider("audio", "_Audio influence: how closely to follow the original", "Let Suno choose the audio influence"));
     fields.extend(slider("weirdness", "_Weirdness", "Let Suno choose the weirdness"));
     fields.extend(slider("influence", "Style in_fluence", "Let Suno choose the style influence"));
+    fields.extend([choice("variety", "Variety (v6 and later)", create::variety_choices(), 0), choice("length", "Song length (v6 and later)", create::length_choices(), 0)]);
     fields.extend([model_choice(&models, at), persona, choice("voice", "_Voice", voices(), 0), check("max_mode", "Ma_x mode", false), workspace]);
     let intro = tf("Makes a new version of {0} in another style, keeping its melody. The lyrics start as the original words.", &[&clip.display_title()]);
     let carried = json!({ "models": keys(&models), "personas": personas, "workspaces": workspaces });
@@ -442,10 +472,14 @@ pub fn cover_form(clip: &SunoClip, original: &str, state: &State) -> Result<Valu
 
 fn cover(sent: &Sent, clip: &SunoClip, state: &mut State) -> Result<Value, Error> {
     let no_words = sent.ticked("instrumental");
-    if !no_words && sent.text("lyrics").is_empty() {
-        return Err(Error::api(t("Add lyrics, or tick Instrumental.")));
+    let mumbling = !no_words && sent.ticked("mumble");
+    if !no_words && !mumbling && sent.text("lyrics").is_empty() {
+        return Err(Error::api(t("Add lyrics, or tick Instrumental or Mumble.")));
     }
     let model = sent.model(state)?;
+    if mumbling && !model.takes_mumble() {
+        return Err(Error::api(t("The model you chose can't mumble. Choose v4.5+ or newer, or untick Mumble.")));
+    }
     let persona = sent.persona();
     if persona.is_some() && !model.supports("cover", &["persona", "cover"]) && !model.supports("cover", &["vox", "cover"]) {
         return Err(Error::api(tf("{0} can't make a cover with a persona. Choose No persona, or another model.", &[&model.display_name()])));
@@ -464,6 +498,9 @@ fn cover(sent: &Sent, clip: &SunoClip, state: &mut State) -> Result<Value, Error
     request.style_influence = sent.percent("influence");
     request.max_mode = sent.ticked("max_mode");
     request.vocal_gender = if no_words { None } else { create::vocal_gender(sent.chosen("voice")) };
+    request.mumble = mumbling;
+    request.variety = create::chosen_variety(&model, sent.chosen("variety"));
+    request.length = model.variety_default().and(create::chosen_length(sent.chosen("length")));
     request.is_remix = true;
     request.workspace_id = sent.workspace();
     start(tf("Covering {0}.", &[&clip.display_title()]), request, &model, state)
@@ -699,7 +736,7 @@ mod tests {
     fn the_menu_offers_every_way_to_make_something_and_carries_the_song() {
         let list = asked("make_from", &json!({}), rain(), true, &mut state()).unwrap();
         let rows = list["rows"].as_array().unwrap();
-        assert_eq!((list["event"].as_str(), rows.len()), (Some("list"), 13), "the desktop's Make from it, Reuse prompt among them");
+        assert_eq!((list["event"].as_str(), rows.len()), (Some("list"), 21), "the desktop's Make from it, Reuse prompt among them");
         assert!(rows.iter().all(|row| row["open"]["clip"]["id"] == "abc" && row["once"] == true && !row["text"].as_str().unwrap().contains(['_', '.'])));
     }
 

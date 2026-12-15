@@ -28,6 +28,10 @@
   exports one song: the first part of Studio in Tin Pan. Joining hasn't been tried against Suno yet.
 - Mumble hasn't worked on the account it was tried on: Suno turned it off for that account, as it does for
   accounts without the feature. The rest was tried against Suno before release.
+- The Android and iPhone apps have all of the above too: the one-form Create tab with a MIDI melody, Variety,
+  Song length, Mumble and My taste, the new entries in Make from it, Mumble, Variety and Song length in Cover, and
+  My taste and Join the marked songs in Studio in More options. For Mashup, mark the other song first; Make from
+  it takes the marked song with it. None of this has been tried on a phone yet.
 
 ## 2.13.0
 

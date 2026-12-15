@@ -106,29 +106,8 @@ fn button(parent: &ScrolledWindow, sizer: &BoxSizer, label: &str, run: impl Fn(&
     sizer.add(&button, 0, SizerFlag::Left | SizerFlag::Top, 6);
 }
 
-/// Song length's list: Let Suno choose, then 0:10 to 6:00 in steps of 5 seconds, as Suno's form offers it.
-pub fn length_choices() -> Vec<String> {
-    let mut items = vec![t("Let Suno choose")];
-    items.extend((10..=360).step_by(5).map(|s| format!("{}:{:02}", s / 60, s % 60)));
-    items
-}
-
-/// The length chosen, in seconds; None for Let Suno choose.
-pub(crate) fn chosen_length(selection: usize) -> Option<u32> {
-    selection.checked_sub(1).map(|i| 10 + 5 * i as u32)
-}
-
-/// Variety's list: Let Suno choose (the model's own starting point), then 0 to 4.
-pub fn variety_choices() -> Vec<String> {
-    vec![t("Let Suno choose"), t("0, closest to what you asked"), "1".into(), "2".into(), "3".into(), t("4, the most varied")]
-}
-
-/// The Variety to send: the chosen number, or the model's starting point for Let Suno choose. None for a model
-/// without Variety, which Suno's own form leaves out too.
-pub fn chosen_variety(model: &SunoModel, selection: usize) -> Option<u8> {
-    let default = model.variety_default()?;
-    Some(selection.checked_sub(1).map_or(default, |n| n.min(4) as u8))
-}
+// Variety and Song length's lists, shared with the phone apps.
+pub use tinpan_core::create::{chosen_length, chosen_variety, length_choices, variety_choices};
 
 pub fn voice_choices() -> Vec<String> {
     vec![t("Any voice"), t("Male vocals"), t("Female vocals")]
@@ -676,8 +655,7 @@ impl App {
         window.instrumental.set_value(meta.make_instrumental == Some(true));
         window.mumble.set_value(meta.is_mumble == Some(true));
         window.variety.set_selection(meta.variety().map_or(0, |v| u32::from(v) + 1));
-        let length = meta.gen_duration.filter(|d| *d >= 10.0).map(|d| tinpan_core::create::song_length(d.round() as u32));
-        window.length.set_selection(length.map_or(0, |s| (s - 10) / 5 + 1));
+        window.length.set_selection(create::length_position(meta.gen_duration) as u32);
         // A slider the song doesn't say goes back to Let Suno choose.
         let [weirdness, influence, _] = meta.sliders();
         for (value, slider, let_suno) in [(weirdness, window.weirdness, window.suno_weirdness), (influence, window.influence, window.suno_influence)] {

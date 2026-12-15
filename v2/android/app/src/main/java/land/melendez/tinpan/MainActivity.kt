@@ -332,7 +332,11 @@ class MainActivity : Activity() {
         // A line from a tab not on screen (lyrics written while you're in the list) says which tab it's from.
         override fun say(text: String, level: String) = this@MainActivity.say(if (current === this || text.isEmpty()) text else "$label: $text", level)
         override fun sent() {}
+        // A file chosen from the tab's form (Create's MIDI melody), kept in the app's own folder.
+        override fun pick(mime: String, folder: String, done: (String) -> Unit) = tabPicker.start(mime, folder, done)
     }
+
+    private val tabPicker = FolderPick(this, PICK_INTO_FOLDER) { text, level -> say(text, level) }
 
     private val tabs = ArrayList<Tab>()
     /** The tab on screen; null for the list. */
@@ -713,6 +717,8 @@ class MainActivity : Activity() {
             }
         }
         if (row.isSong) request.put("clip", row.json.getJSONObject("clip")).put("mine", row.json.optBoolean("mine"))
+        // Make from it goes with the list's marked songs, for Mashup with the marked song.
+        if (action.optBoolean("marks")) request.put("clips", clipsOf(onlyMarked = true))
         perform(action, request)
     }
 
@@ -948,6 +954,7 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (tabPicker.finished(requestCode, resultCode, data)) return
         if (requestCode == SAVE_FILE) {
             val written = saving ?: return
             saving = null
@@ -1042,6 +1049,7 @@ class MainActivity : Activity() {
         const val LOAD_MORE_BEFORE_END = 5
         const val PICK_FILE = 1
         const val SAVE_FILE = 2
+        const val PICK_INTO_FOLDER = 3
         const val DAY_MS = 24 * 60 * 60 * 1000L
         /** A chosen file's extension from its kind, when its name has none. */
         val EXTENSIONS = mapOf(

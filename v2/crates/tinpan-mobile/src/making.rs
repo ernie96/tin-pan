@@ -22,15 +22,18 @@ fn models(state: &State) -> Vec<SunoModel> {
     state.billing.as_ref().map(|billing| create::usable(&billing.models)).unwrap_or_default()
 }
 
-/// The Create form, in the desktop window's order and words, filled in as it was last sent. A field is
-/// `text`, `lines`, `number`, `check` or `choice`; a `button` sends its request with every field's value.
+/// Where the app keeps the MIDI file chosen for a melody, under its files folder.
+pub const MIDI_FOLDER: &str = "midi";
+
+/// The Create form, in the desktop window's order and words: one form, laid out like Cover's, filled in as it
+/// was last sent. A field is `text`, `lines`, `number`, `check` or `choice`; a `button` sends its request with
+/// every field's value.
 pub fn form(state: &State) -> Value {
     let models = models(state);
     if models.is_empty() {
         return say(t("Models haven't loaded yet."));
     }
     let was = |id: &str, new: Value| state.create_values.get(id).cloned().unwrap_or(new);
-    let heading = |label: &str| json!({ "kind": "heading", "label": t(label) });
     let field = |id: &str, label: &str, kind: &str, new: Value| json!({ "id": id, "label": plain(t(label)), "kind": kind, "value": was(id, new) });
     let choice = |id: &str, label: &str, choices: Vec<String>, at: Value| json!({ "id": id, "label": plain(t(label)), "kind": "choice", "choices": choices, "value": at });
     // The persona and workspace ids behind the lists' lines go with the request, as they were when it opened.
@@ -41,52 +44,64 @@ pub fn form(state: &State) -> Value {
     let (mut workspace, workspaces) = from_song::workspace_choice(state);
     let chosen_workspace = state.create_workspace.as_deref().and_then(|id| workspaces.iter().position(|w| *w == id)).unwrap_or(0);
     workspace["value"] = json!(chosen_workspace);
-    let button = |label: &str, mode: &str| json!({ "kind": "button", "label": plain(t(label)), "request": { "op": "create", "mode": mode, "personas": personas, "workspaces": workspaces } });
+    let create = json!({ "kind": "button", "label": plain(t("_Create")), "request": { "op": "create", "personas": personas, "workspaces": workspaces } });
     let names: Vec<String> = models.iter().map(SunoModel::display_name).collect();
     let takes = vec![t("1 take (2 songs)"), t("2 takes (4 songs)"), t("3 takes (6 songs)"), t("5 takes (10 songs)")];
+    // The MIDI file is chosen on the phone and kept in the app's own folder; the box holds its name.
+    let midi_pick = json!({ "kind": "button", "label": plain(t("Choose a MIDI file fo_r the melody...")).replace("...", ""),
+        "pick": { "mime": "audio/midi", "folder": MIDI_FOLDER, "field": "midi", "said": t("The MIDI file is chosen. Describe the song, then Create.") } });
+    let no_midi = json!({ "kind": "button", "label": plain(t("No MIDI file")), "stay": true, "fill": { "fields": { "midi": "" }, "if_empty": {}, "said": t("No MIDI file.") }, "request": {} });
     json!({
         "event": "form",
         // Opens as a tab of its own that stays after sending, so variations can be made one after another.
         "tab": true,
         "title": t("Create a song"),
         "fields": [
-            heading("Settings for both ways of making a song"),
-            choice("model", "_Model", names, json!(create::starting_model(&models, &state.last_model))),
+            field("description", "_Description: Suno writes the words from it (leave empty to use your own lyrics)", "lines", json!("")),
+            json!({ "id": "midi", "label": plain(t("Melody from a MIDI file, with a description (optional)")), "kind": "text", "read_only": true, "value": was("midi", json!("")) }),
+            midi_pick,
+            no_midi,
+            field("title", "_Title", "text", json!("")),
+            field("lyrics", "_Lyrics: your own words (leave empty for Suno's)", "lines", json!("")),
+            choice("obfuscate", "Lyrics obfuscation", obfuscate::choices(), was("obfuscate", json!(0))),
+            field("topic", "_Generate lyrics about (a topic)", "text", json!("")),
+            writing::button("Write l_yrics", json!({ "op": "write_lyrics" })),
+            writing::button("Lyrics drafts...", json!({ "op": "lyrics_drafts" })),
+            field("cowrite", "What to c_hange in the lyrics (for example: make the chorus rhyme)", "text", json!("")),
+            writing::button("Rewrite my lyrics _now", json!({ "op": "cowrite", "into": "create" })),
+            writing::button("Back to my w_ords", json!({ "op": "lyrics_back" })),
+            field("instrumental", "_Instrumental (no singing)", "check", json!(false)),
+            field("mumble", "M_umble: sing sounds instead of words", "check", json!(false)),
             field("style", "_Style", "text", json!("")),
             writing::boost_button(),
             writing::ideas_button(),
             field("exclude", "_Exclude styles", "text", json!("")),
-            choice("voice", "_Voice", vec![t("Any voice"), t("Male vocals"), t("Female vocals")], was("voice", json!(0))),
-            field("instrumental", "_Instrumental (no singing)", "check", json!(false)),
-            field("max_mode", "Ma_x mode (Suno's highest quality)", "check", json!(false)),
             field("suno_weirdness", "Let Suno choose the weirdness", "check", json!(true)),
             field("weirdness", "_Weirdness", "number", json!("50")),
             field("suno_influence", "Let Suno choose the style influence", "check", json!(true)),
             field("influence", "Style in_fluence", "number", json!("50")),
+            choice("variety", "Variety (v6 and later)", create::variety_choices(), was("variety", json!(0))),
+            field("my_taste", "Use my taste (Suno shapes the song by what you make and like)", "check", json!(false)),
+            field("taste_lyrics", "Use my taste for the lyrics too", "check", json!(false)),
+            field("newer_mode", "Suno's newer description mode, as on its Create page (off for the older one)", "check", json!(true)),
+            choice("length", "Song length, with your own lyrics (v6 and later)", create::length_choices(), was("length", json!(0))),
+            choice("model", "_Model", names, json!(create::starting_model(&models, &state.last_model))),
             persona,
             field("persona_id", "Or type _a persona ID", "text", json!("")),
+            choice("voice", "_Voice", vec![t("Any voice"), t("Male vocals"), t("Female vocals")], was("voice", json!(0))),
+            field("max_mode", "Ma_x mode (Suno's highest quality)", "check", json!(false)),
             choice("takes", "Takes", takes, was("takes", json!(0))),
             choice("vary", "Vary across takes", vec![t("None"), t("Weirdness"), t("Style influence")], was("vary", json!(0))),
             workspace,
-            heading("Describe a song"),
-            field("description", "_Description", "lines", json!("")),
-            button("_Create from description", "simple"),
-            heading("Your own lyrics"),
-            field("title", "_Title", "text", json!("")),
-            field("lyrics", "_Lyrics", "lines", json!("")),
-            choice("obfuscate", "Lyrics obfuscation", obfuscate::choices(), was("obfuscate", json!(0))),
-            button("C_reate with my lyrics", "custom"),
-            heading("Write lyrics for me"),
-            field("topic", "T_opic", "text", json!("")),
-            writing::button("Write l_yrics", json!({ "op": "write_lyrics" })),
-            writing::button("Lyrics drafts...", json!({ "op": "lyrics_drafts" })),
-            json!({ "id": "generated", "label": plain(t("_Generated lyrics")), "kind": "lines", "read_only": true, "value": was("generated", json!("")) }),
-            writing::button("_Use these lyrics", json!({ "op": "use_lyrics" })),
-            heading("Change my lyrics"),
-            field("cowrite", "What to c_hange (for example: make the chorus rhyme)", "text", json!("")),
-            writing::button("Rewrite my lyrics _now", json!({ "op": "cowrite", "into": "generated" })),
+            create,
         ],
     })
+}
+
+/// The MIDI file the form names, in the app's folder: a plain name only, never a way out of the folder.
+fn midi_path(name: &str, state: &State) -> Option<std::path::PathBuf> {
+    let name = name.trim();
+    (!name.is_empty() && !name.contains(['/', '\\']) && name != ".." && name != ".").then(|| state.files_dir.join(MIDI_FOLDER).join(name))
 }
 
 /// Make from it, Reuse prompt: the Create form filled with the song's title, lyrics or description, style,
@@ -103,6 +118,9 @@ pub fn reuse(clip: &SunoClip, state: &mut State) -> Value {
     values["style"] = json!(text(&meta.tags));
     values["exclude"] = json!(text(&meta.negative_tags));
     values["instrumental"] = json!(meta.make_instrumental == Some(true));
+    values["mumble"] = json!(meta.is_mumble == Some(true));
+    values["variety"] = json!(meta.variety().map_or(0, |v| usize::from(v) + 1));
+    values["length"] = json!(create::length_position(meta.gen_duration));
     // A slider the song doesn't say goes back to Let Suno choose.
     let [weirdness, influence, _] = meta.sliders();
     for (value, id, suno) in [(weirdness, "weirdness", "suno_weirdness"), (influence, "influence", "suno_influence")] {
@@ -127,21 +145,27 @@ pub fn reuse(clip: &SunoClip, state: &mut State) -> Value {
     filled
 }
 
-/// Create from description, or Create with my lyrics: checks the form as the desktop does and sends it
-/// to Suno, once for each take.
+/// Create: your own lyrics when the Lyrics box has words (or Mumble is ticked, or Instrumental with no
+/// description), otherwise the description, which Suno writes the words from. Checked as the desktop does, and
+/// sent to Suno once for each take.
 pub fn start(request: &Value, state: &mut State, network: &Network) -> Result<Value, Error> {
     let values = &request["values"];
     let text = |id: &str| values[id].as_str().unwrap_or("").trim().to_string();
     let ticked = |id: &str| values[id].as_bool().unwrap_or(false);
     let chosen = |id: &str| values[id].as_u64().unwrap_or(0) as usize;
-    let simple = request["mode"] == "simple";
+    let (words, described) = (!text("lyrics").is_empty(), !text("description").is_empty());
+    let simple = if words || ticked("mumble") || (!described && ticked("instrumental")) {
+        false
+    } else if described {
+        true
+    } else {
+        return Err(Error::api(t("Describe the song, or put your own words in the Lyrics box.")));
+    };
+    let midi = if text("midi").is_empty() { None } else { Some(midi_path(&text("midi"), state).filter(|path| path.is_file()).ok_or_else(|| Error::api(tf("There's no MIDI file at {0}.", &[&text("midi")])))?) };
+    if midi.is_some() && !simple {
+        return Err(Error::api(t("A MIDI melody goes with a description. Empty the Lyrics box, or choose No MIDI file.")));
+    }
     let instrumental = ticked("instrumental");
-    if simple && text("description").is_empty() {
-        return Err(Error::api(t("Describe the song first.")));
-    }
-    if !simple && text("lyrics").is_empty() && !instrumental {
-        return Err(Error::api(t("Add lyrics, or tick Instrumental.")));
-    }
     let models = models(state);
     let Some(model) = models.get(chosen("model")) else { return Err(Error::api(t("Models haven't loaded yet."))) };
     // A number that isn't one counts as the middle.
@@ -160,6 +184,16 @@ pub fn start(request: &Value, state: &mut State, network: &Network) -> Result<Va
     generate.max_mode = ticked("max_mode");
     generate.weirdness = percent("weirdness", "suno_weirdness");
     generate.style_influence = percent("influence", "suno_influence");
+    generate.variety = create::chosen_variety(model, chosen("variety"));
+    generate.mumble = !simple && !instrumental && ticked("mumble");
+    generate.use_personalization = ticked("my_taste");
+    generate.personalize_lyrics = generate.use_personalization && ticked("taste_lyrics");
+    generate.newer_description = simple && ticked("newer_mode");
+    // Length goes with your own lyrics, on the models with Variety (v6 and later), as Suno's form offers it.
+    generate.length = if simple || model.variety_default().is_none() { None } else { create::chosen_length(chosen("length")) };
+    if generate.mumble && !model.takes_mumble() {
+        return Err(Error::api(t("The model you chose can't mumble. Choose v4.5+ or newer, or untick Mumble.")));
+    }
     // A typed persona ID goes before the one chosen; the list's first line is No persona.
     let carried = |list: &str, at: usize| request[list].get(at).and_then(Value::as_str).map(str::to_string);
     let typed = text("persona_id");
@@ -180,9 +214,13 @@ pub fn start(request: &Value, state: &mut State, network: &Network) -> Result<Va
         3 => 5,
         _ => 1,
     };
+    let send = |one: GenerateRequest| match &midi {
+        Some(path) => network.send(Command::GenerateWithMidi { request: Box::new(one), midi: path.clone(), model_takes_voice: takes_voice }),
+        None => network.send(Command::Generate { request: Box::new(one), model_takes_voice: takes_voice, job: false }),
+    };
     if takes == 1 {
-        network.send(Command::Generate { request: Box::new(generate), model_takes_voice: takes_voice, job: false });
-        return Ok(say(t("Sending to Suno.")));
+        send(generate);
+        return Ok(say(if midi.is_some() { t("Sending the MIDI file and the song to Suno.") } else { t("Sending to Suno.") }));
     }
     for take in 0..takes {
         let mut one = generate.clone();
@@ -192,7 +230,7 @@ pub fn start(request: &Value, state: &mut State, network: &Network) -> Result<Va
             2 => one.style_influence = Some(along),
             _ => {}
         }
-        network.send(Command::Generate { request: Box::new(one), model_takes_voice: takes_voice, job: false });
+        send(one);
     }
     Ok(say(tf("Starting {0} ({1}).", &[&plural(takes as i64, "{0} take", "{0} takes"), &plural(takes as i64 * 2, "{0} song", "{0} songs")])))
 }
@@ -352,9 +390,11 @@ mod tests {
         let form = form(&state);
         let fields = form["fields"].as_array().unwrap();
         assert_eq!(form["event"], "form");
-        assert_eq!(fields[1]["choices"], json!(["v5"]));
+        assert_eq!(fields.iter().find(|f| f["id"] == "model").unwrap()["choices"], json!(["v5"]));
         assert!(fields.iter().all(|f| !f["label"].as_str().unwrap().contains('_')));
-        assert_eq!(fields.iter().filter(|f| f["kind"] == "button" && f["stay"] != true).count(), 2, "the two that make songs; the rest help and stay");
+        let makes: Vec<&Value> = fields.iter().filter(|f| f["kind"] == "button" && f["stay"] != true && f["pick"].is_null()).collect();
+        assert_eq!((makes.len(), &makes[0]["request"]["op"]), (1, &json!("create")), "one Create, at the end; the rest help and stay");
+        assert_eq!(fields.last().unwrap()["request"]["op"], "create");
         state.create_values = json!({ "style": "folk", "instrumental": true });
         let again = super::form(&state);
         let value = |id: &str| again["fields"].as_array().unwrap().iter().find(|f| f["id"] == id).unwrap()["value"].clone();
@@ -395,6 +435,41 @@ mod tests {
         let again = super::form(&state);
         let value = |id: &str| again["fields"].as_array().unwrap().iter().find(|f| f["id"] == id).unwrap()["value"].clone();
         assert_eq!((value("workspace"), value("persona")), (json!(1), json!(2)));
+    }
+
+    #[test]
+    fn create_uses_the_lyrics_box_or_the_description_as_the_desktop_does() {
+        let mut state = state();
+        let network = Network::start();
+        let create = |values: Value| json!({ "op": "create", "personas": [], "workspaces": ["default"], "values": values });
+        assert!(start(&create(json!({})), &mut state, &network).is_err(), "nothing to make a song from");
+        assert!(start(&create(json!({ "lyrics": "la la", "midi": "tune.mid" })), &mut state, &network).is_err(), "no such MIDI file");
+        assert!(start(&create(json!({ "lyrics": "la la", "mumble": true })), &mut state, &network).is_err(), "this model can't mumble");
+        assert!(state.create_values.is_null(), "nothing was sent");
+        start(&create(json!({ "description": "a waltz", "lyrics": " " })), &mut state, &network).unwrap();
+        start(&create(json!({ "description": "a waltz", "lyrics": "la la" })), &mut state, &network).unwrap();
+        start(&create(json!({ "instrumental": true })), &mut state, &network).unwrap();
+        assert_eq!(state.create_values["instrumental"], true);
+        // A MIDI melody goes with a description only.
+        let dir = std::env::temp_dir().join(format!("tinpan-midi-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join(MIDI_FOLDER)).unwrap();
+        std::fs::write(dir.join(MIDI_FOLDER).join("tune.mid"), b"MThd").unwrap();
+        state.files_dir = dir.clone();
+        assert!(start(&create(json!({ "lyrics": "la la", "midi": "tune.mid" })), &mut state, &network).is_err());
+        assert!(start(&create(json!({ "description": "a waltz", "midi": "../tune.mid" })), &mut state, &network).is_err(), "never out of the folder");
+        let said = start(&create(json!({ "description": "a waltz", "midi": "tune.mid" })), &mut state, &network).unwrap();
+        assert!(said["said"].as_str().unwrap().contains("MIDI"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn reuse_prompt_brings_variety_length_and_mumble() {
+        let mut state = state();
+        let song = SunoClip::from_value(&json!({ "id": "a", "title": "Rain", "status": "complete",
+            "metadata": { "prompt": "", "is_mumble": true, "gen_duration": 92.0, "control_sliders": { "aug_creativity": 3 } } })).unwrap();
+        let filled = reuse(&song, &mut state);
+        let value = |id: &str| filled["fields"].as_array().unwrap().iter().find(|f| f["id"] == id).unwrap()["value"].clone();
+        assert_eq!((value("mumble"), value("variety"), value("length")), (json!(true), json!(4), json!(17)), "1:30 is the 17th line");
     }
 
     #[test]

@@ -406,6 +406,35 @@ pub fn song_length(seconds: u32) -> u32 {
     ((seconds.clamp(10, 360) + 2) / 5 * 5).clamp(10, 360)
 }
 
+/// Song length's list: Let Suno choose, then 0:10 to 6:00 in steps of 5 seconds, as Suno's form offers it.
+pub fn length_choices() -> Vec<String> {
+    let mut items = vec![t("Let Suno choose")];
+    items.extend((10..=360).step_by(5).map(|s| format!("{}:{:02}", s / 60, s % 60)));
+    items
+}
+
+/// The length chosen, in seconds; None for Let Suno choose.
+pub fn chosen_length(selection: usize) -> Option<u32> {
+    selection.checked_sub(1).map(|i| (10 + 5 * i as u32).min(360))
+}
+
+/// Where a length (as a song's details say it) is in Song length's list; 0, Let Suno choose, for none.
+pub fn length_position(seconds: Option<f64>) -> usize {
+    seconds.filter(|d| *d >= 10.0).map_or(0, |d| (song_length(d.round() as u32) as usize - 10) / 5 + 1)
+}
+
+/// Variety's list: Let Suno choose (the model's own starting point), then 0 to 4.
+pub fn variety_choices() -> Vec<String> {
+    vec![t("Let Suno choose"), t("0, closest to what you asked"), "1".into(), "2".into(), "3".into(), t("4, the most varied")]
+}
+
+/// The Variety to send: the chosen number, or the model's starting point for Let Suno choose. None for a model
+/// without Variety, which Suno's own form leaves out too.
+pub fn chosen_variety(model: &SunoModel, selection: usize) -> Option<u8> {
+    let default = model.variety_default()?;
+    Some(selection.checked_sub(1).map_or(default, |n| n.min(4) as u8))
+}
+
 /// Split from Mix's parts: Suno's group key, the stem name it sends with it, and the English label.
 pub const STEM_GROUPS: [(&str, &str, &str); 12] = [
     ("Vocals", "Lead Vocal", "Vocals"),

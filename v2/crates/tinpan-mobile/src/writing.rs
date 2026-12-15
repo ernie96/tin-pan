@@ -1,6 +1,6 @@
 //! Help with the words and the style while a form is open, as in the desktop's Create window and its
-//! Extend, Cover and inspiration forms: Style boost, Style ideas, Write lyrics, Use these lyrics, Rewrite my
-//! lyrics, Back to the original words and Suno's lyrics drafts.
+//! Extend, Cover and inspiration forms: Style boost, Style ideas, Write lyrics, Rewrite my lyrics, Back to my
+//! words, Back to the original words and Suno's lyrics drafts.
 //!
 //! Their buttons are `stay` buttons: the form sends its values and stays open. What comes back goes into
 //! the form's boxes as a `fill` event (`fields` set, `if_empty` set only where the box is empty), or is
@@ -17,7 +17,7 @@ use crate::{State, plain, say};
 
 /// The requests handled here.
 pub const OPS: [&str; 13] =
-    ["boost_style", "style_ideas", "write_lyrics", "use_lyrics", "cowrite", "original_words", "lyrics_drafts", "draft", "draft_text", "save_draft", "new_draft", "rename_draft", "delete_draft"];
+    ["boost_style", "style_ideas", "write_lyrics", "lyrics_back", "cowrite", "original_words", "lyrics_drafts", "draft", "draft_text", "save_draft", "new_draft", "rename_draft", "delete_draft"];
 
 /// A button that sends `request` with the form's values and leaves the form open.
 pub fn button(label: &str, request: Value) -> Value {
@@ -66,13 +66,15 @@ pub fn asked(op: &str, request: &Value, state: &mut State) -> Result<Value, Erro
             if topic.is_empty() {
                 return Err(Error::api(t("Type a topic first.")));
             }
+            keep_words(&raw("lyrics"), state);
             state.then.push(Command::WriteLyrics { topic });
             Ok(say(t("Writing lyrics.")))
         }
-        "use_lyrics" => {
-            let generated = raw("generated");
-            Ok(if generated.trim().is_empty() { json!({}) } else { fill(json!({ "lyrics": generated }), json!({}), t("Copied into Lyrics.")) })
-        }
+        // Back to my words: the Lyrics box as it was before the last Write lyrics or Rewrite.
+        "lyrics_back" => Ok(match state.words_before.take() {
+            Some(words) => fill(json!({ "lyrics": words }), json!({}), t("Your words are back in the Lyrics box.")),
+            None => say(t("There are no earlier words to go back to.")),
+        }),
         "cowrite" => cowrite(request, state),
         "original_words" => Ok(fill(json!({ "lyrics": request["words"] }), json!({}), t("The original words are back in the Lyrics box."))),
         "lyrics_drafts" => {
@@ -83,8 +85,17 @@ pub fn asked(op: &str, request: &Value, state: &mut State) -> Result<Value, Erro
     }
 }
 
-/// Change my lyrics: Suno changes the Lyrics box the way you ask. In Create the result goes to Generated
-/// lyrics; in the Cover form (`into` "lyrics") it replaces the Lyrics box.
+/// What the Lyrics box held before new words replace it, for Back to my words; an empty box keeps what was
+/// kept before, as the desktop's does.
+fn keep_words(lyrics: &str, state: &mut State) {
+    if !lyrics.trim().is_empty() {
+        state.words_before = Some(lyrics.to_string());
+    }
+}
+
+/// Change my lyrics: Suno changes the Lyrics box the way you ask, and the result replaces it. In Create
+/// (`into` "create") Back to my words puts back what was there; in the Cover form (`into` "lyrics") Back to the
+/// original words does.
 fn cowrite(request: &Value, state: &mut State) -> Result<Value, Error> {
     let values = &request["values"];
     let into_lyrics = request["into"] == "lyrics";
@@ -96,6 +107,9 @@ fn cowrite(request: &Value, state: &mut State) -> Result<Value, Error> {
     }
     if instruction.is_empty() {
         return Err(Error::api(if into_lyrics { t("Say how to change them in the How to change box first.") } else { t("Say what to change, for example: make the chorus rhyme.") }));
+    }
+    if !into_lyrics {
+        keep_words(&lyrics, state);
     }
     state.then.push(Command::Cowrite { lyrics, instruction, title: raw("title"), style: raw("style"), to_form: into_lyrics });
     Ok(say(t("Rewriting the lyrics.")))
@@ -113,19 +127,17 @@ pub fn ideas(ideas: &[String]) -> Value {
     choose(t("Style ideas. Pick one to put it in the Style box."), choices)
 }
 
-/// Written lyrics go in Generated lyrics; their title goes in Title when that's empty.
+/// Written lyrics go straight into the Lyrics box; their title goes in Title when that's empty.
 pub fn written(title: Option<String>, text: &str) -> Value {
     let title = title.map(|title| title.trim().to_string()).filter(|title| !title.is_empty());
-    fill(json!({ "generated": text }), title.map_or_else(|| json!({}), |title| json!({ "title": title })), t("Lyrics ready."))
+    fill(json!({ "lyrics": text }), title.map_or_else(|| json!({}), |title| json!({ "title": title })), t("New lyrics are in the Lyrics box. Back to my words undoes it."))
 }
 
-/// `into_lyrics`: asked for by the Cover form, whose Lyrics box it replaces.
+/// The rewritten words replace the Lyrics box. `into_lyrics`: asked for by the Cover form, whose Back to the
+/// original words undoes it; otherwise Create's Back to my words does.
 pub fn cowritten(text: &str, into_lyrics: bool) -> Value {
-    if into_lyrics {
-        fill(json!({ "lyrics": text }), json!({}), t("New lyrics are in the Lyrics box. Back to the original words undoes it."))
-    } else {
-        fill(json!({ "generated": text }), json!({}), t("New lyrics ready in Generated lyrics. Use these lyrics copies them in."))
-    }
+    let said = if into_lyrics { t("New lyrics are in the Lyrics box. Back to the original words undoes it.") } else { t("New lyrics are in the Lyrics box. Back to my words undoes it.") };
+    fill(json!({ "lyrics": text }), json!({}), said)
 }
 
 // ── Lyrics drafts ───────────────────────────────────────────────────
@@ -245,10 +257,13 @@ mod tests {
     #[test]
     fn rewritten_lyrics_go_where_the_form_asked() {
         let mut state = state();
-        let create = json!({ "op": "cowrite", "into": "generated", "values": { "lyrics": "La la", "cowrite": "rhyme" } });
+        let create = json!({ "op": "cowrite", "into": "create", "values": { "lyrics": "La la", "cowrite": "rhyme" } });
         asked("cowrite", &create, &mut state).unwrap();
         assert!(matches!(state.then.last(), Some(Command::Cowrite { to_form: false, .. })));
-        assert!(cowritten("Fa la", false)["fields"]["generated"] == "Fa la");
+        assert!(cowritten("Fa la", false)["fields"]["lyrics"] == "Fa la");
+        let back = asked("lyrics_back", &json!({ "values": {} }), &mut state).unwrap();
+        assert_eq!(back["fields"]["lyrics"], "La la", "Back to my words puts back what the box held");
+        assert_eq!(asked("lyrics_back", &json!({ "values": {} }), &mut state).unwrap()["event"], "say", "once only");
         let cover = json!({ "op": "cowrite", "into": "lyrics", "values": { "lyrics": "La la", "cowrite": "rhyme" } });
         assert!(asked("cowrite", &cover, &mut state).is_err(), "the Cover form's box is How to change");
         let cover = json!({ "op": "cowrite", "into": "lyrics", "values": { "lyrics": "La la", "change": "rhyme" } });
@@ -261,7 +276,7 @@ mod tests {
     #[test]
     fn written_lyrics_bring_a_title_only_for_an_empty_title_box() {
         let written = written(Some(" Rain ".into()), "La la");
-        assert_eq!((&written["fields"]["generated"], &written["if_empty"]["title"]), (&json!("La la"), &json!("Rain")));
+        assert_eq!((&written["fields"]["lyrics"], &written["if_empty"]["title"]), (&json!("La la"), &json!("Rain")));
         assert_eq!(super::written(None, "La la")["if_empty"], json!({}));
     }
 

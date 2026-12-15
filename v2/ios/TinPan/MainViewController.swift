@@ -568,6 +568,8 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
             request["clip"] = row.clip
             request["mine"] = row.json.bool("mine")
         }
+        // Make from it goes with the list's marked songs, for Mashup with the marked song.
+        if action.bool("marks") { request["clips"] = clips(onlyMarked: true) }
         perform(action, request)
     }
 
@@ -712,6 +714,11 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
             let name = urls.first?.lastPathComponent ?? written.str("name")
             return say(written.str("said").replacingOccurrences(of: "{name}", with: name), "")
         }
+        if let into = pickingInto {
+            pickingInto = nil
+            if let chosen = urls.first { keepPicked(chosen, into) }
+            return
+        }
         guard let waiting = picking, let chosen = urls.first else { return }
         picking = nil
         // Copied where Tin Pan's own code reads it, under a name of its own, so one still being sent isn't written over.
@@ -733,6 +740,7 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         if let written = saving { try? FileManager.default.removeItem(atPath: written.str("path")) }
         saving = nil
         picking = nil
+        pickingInto = nil
     }
 
     /// Navigation at the top left; Make and More options at the top right. Close is there while a list or a tab is
@@ -857,6 +865,37 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         }
 
         func sent() {}
+
+        // A file chosen from the tab's form (Create's MIDI melody), kept in the app's own folder.
+        func pick(types: [String], folder: String, done: @escaping (String) -> Void) {
+            owner?.pickIntoFolder(types: types, folder: folder, done: done)
+        }
+    }
+
+    /// A file being chosen from a tab's form: the folder it's kept in, and what's told its name.
+    private var pickingInto: (folder: String, done: (String) -> Void)?
+
+    fileprivate func pickIntoFolder(types: [String], folder: String, done: @escaping (String) -> Void) {
+        pickingInto = (folder, done)
+        let kinds = types.compactMap { UTType(mimeType: $0) }
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: kinds.isEmpty ? [.item] : kinds, asCopy: true)
+        picker.delegate = self
+        presentOnTop(picker)
+    }
+
+    /// The chosen file, kept in the app's own folder under its own name, which goes in the form.
+    private func keepPicked(_ chosen: URL, _ waiting: (folder: String, done: (String) -> Void)) {
+        let dir = Core.folder(.applicationSupportDirectory, "Tin Pan").appendingPathComponent(waiting.folder, isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let name = chosen.lastPathComponent
+        let kept = dir.appendingPathComponent(name)
+        do {
+            if FileManager.default.fileExists(atPath: kept.path) { try FileManager.default.removeItem(at: kept) }
+            try FileManager.default.copyItem(at: chosen, to: kept)
+            waiting.done(name)
+        } catch {
+            say(Core.text("went_wrong"), "error")
+        }
     }
 
     private var tabs: [Tab] = []
