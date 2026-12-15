@@ -169,6 +169,13 @@ impl SunoApi {
             .ok_or_else(|| Error::api(t("Suno didn't make a picture. Try another description.")))
     }
 
+    /// My taste: Suno's own summary of what you make and like (GET /api/personalization/memory,
+    /// generated_tldr), which it uses when a song is made with My taste. None when Suno has none yet.
+    pub fn my_taste(&self) -> Result<Option<String>> {
+        let reply = self.send(Method::GET, "/api/personalization/memory", None)?;
+        Ok(sj::try_read_string(&reply, "generated_tldr").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()))
+    }
+
     /// Get whole song: joins an extended song's parts into one.
     pub fn whole_song(&self, clip_id: &str) -> Result<Vec<SunoClip>> {
         Ok(new_clip(&self.send(Method::POST, "/api/generate/concat/v2/", Some(&json!({ "clip_id": clip_id })))?).into_iter().collect())

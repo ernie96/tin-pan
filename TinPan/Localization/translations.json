@@ -4,96 +4,6 @@
   "Щось пішло не так. Подробиці в журналі.",
   "Algo salió mal. Los detalles están en el registro."
  ],
- "Library. Double-tap a song to play it; its actions are in your screen reader's actions menu. The buttons below play, pause, skip and seek. Navigation, at the top left, goes to other lists, Make makes songs, and More options has the rest.": [
-  "Biblioteca. Atinge de două ori o melodie ca s-o redai; acțiunile ei sunt în meniul de acțiuni al cititorului de ecran. Butoanele de dedesubt redau, pun pe pauză, sar și derulează. Navigare, în stânga sus, duce la alte liste, Creează face melodii, iar Mai multe opțiuni are restul.",
-  "Бібліотека. Двічі торкніться пісні, щоб її відтворити; її дії — в меню дій вашого екранного читача. Кнопки нижче відтворюють, призупиняють, перемикають і перемотують. «Навігація» вгорі ліворуч веде до інших списків, «Створити» створює пісні, а «Додаткові параметри» містять решту.",
-  "Biblioteca. Toca dos veces una canción para reproducirla; sus acciones están en el menú de acciones de tu lector de pantalla. Los botones de abajo reproducen, pausan, saltan y avanzan o retroceden. Navegación, arriba a la izquierda, lleva a otras listas, Crear hace canciones y Más opciones tiene el resto."
- ],
- "A list opened over your library. Double-tap a song to play it; its actions are in your screen reader's actions menu. Back closes the list.": [
-  "O listă deschisă peste bibliotecă. Atinge de două ori o melodie ca s-o redai; acțiunile ei sunt în meniul de acțiuni al cititorului de ecran. Înapoi închide lista.",
-  "Список, відкритий поверх бібліотеки. Двічі торкніться пісні, щоб її відтворити; її дії — в меню дій вашого екранного читача. «Назад» закриває список.",
-  "Una lista abierta sobre tu biblioteca. Toca dos veces una canción para reproducirla; sus acciones están en el menú de acciones de tu lector de pantalla. Atrás cierra la lista."
- ],
- "Up next: the songs that play after this one. Double-tap one to play it now; Remove from Up next is in its actions. Back closes the list.": [
-  "Urmează: melodiile care se redau după aceasta. Atinge de două ori una ca s-o redai acum; Elimină din Urmează este în acțiunile ei. Înapoi închide lista.",
-  "«Далі»: пісні, що гратимуть після цієї. Двічі торкніться однієї, щоб відтворити її зараз; «Прибрати з черги» — в її діях. «Назад» закриває список.",
-  "A continuación: las canciones que suenan después de esta. Toca dos veces una para reproducirla ahora; Quitar de A continuación está en sus acciones. Atrás cierra la lista."
- ],
- "A form in a tab. Fill it in and send it; the tab stays open for another variation. The tabs are in the bar at the bottom, and Close tab is at the end of the form. Back goes to your list.": [
-  "Un formular într-o filă. Completează-l și trimite-l; fila rămâne deschisă pentru o altă variantă. Filele sunt în bara de jos, iar Închide fila este la sfârșitul formularului. Înapoi te duce la listă.",
-  "Форма у вкладці. Заповніть її та надішліть; вкладка лишається відкритою для ще одного варіанта. Вкладки — на панелі внизу, а «Закрити вкладку» — в кінці форми. «Назад» веде до вашого списку.",
-  "Un formulario en una pestaña. Rellénalo y envíalo; la pestaña sigue abierta para otra variación. Las pestañas están en la barra de abajo, y Cerrar pestaña está al final del formulario. Atrás te lleva a tu lista."
- ],
- "sunscreen {0}, by Alan Bradburne (MIT license), cleans up on this phone; nothing is uploaded. The result is always a 24-bit WAV, named like the download with (clean) added.": [
-  "sunscreen {0}, de Alan Bradburne (licență MIT), curăță pe acest telefon; nu se încarcă nimic. Rezultatul este mereu un WAV pe 24 de biți, numit ca descărcarea, cu (clean) adăugat.",
-  "sunscreen {0} від Alan Bradburne (ліцензія MIT) очищує на цьому телефоні; нічого не вивантажується. Результат — завжди 24-бітний WAV із назвою завантаження та доданим (clean).",
-  "sunscreen {0}, de Alan Bradburne (licencia MIT), limpia en este teléfono; no se sube nada. El resultado es siempre un WAV de 24 bits, con el nombre de la descarga y (clean) añadido."
- ],
- "More options": [
-  "Mai multe opțiuni",
-  "Додаткові параметри",
-  "Más opciones"
- ],
- "No": [
-  "Nu",
-  "Ні",
-  "No"
- ],
- "Navigation": [
-  "Navigare",
-  "Навігація",
-  "Navegación"
- ],
- "Make": [
-  "Creează",
-  "Створити",
-  "Crear"
- ],
- "Close tab": [
-  "Închide fila",
-  "Закрити вкладку",
-  "Cerrar pestaña"
- ],
- "Download {0} as WAV?": [
-  "Descarci {0} ca WAV?",
-  "Завантажити «{0}» як WAV?",
-  "¿Descargar {0} como WAV?"
- ],
- "You've downloaded these songs before, so they won't count against your downloads.": [
-  "Ai mai descărcat aceste melodii, așa că nu se scad din descărcările tale.",
-  "Ви вже завантажували ці пісні, тож вони не рахуються у ваші завантаження.",
-  "Ya descargaste estas canciones, así que no cuentan en tus descargas."
- ],
- "Suno counts {0} against your downloads; you have {1} left.": [
-  "Suno scade {0} din descărcările tale; mai ai {1}.",
-  "Suno зарахує {0} у ваші завантаження; залишилося {1}.",
-  "Suno descuenta {0} de tus descargas; te quedan {1}."
- ],
- "Suno counts {0} against your downloads.": [
-  "Suno scade {0} din descărcările tale.",
-  "Suno зарахує {0} у ваші завантаження.",
-  "Suno descuenta {0} de tus descargas."
- ],
- "Phone speaker": [
-  "Difuzorul telefonului",
-  "Динамік телефона",
-  "Altavoz del teléfono"
- ],
- "Headphones": [
-  "Căști",
-  "Навушники",
-  "Auriculares"
- ],
- "Second output: {0}.": [
-  "A doua ieșire: {0}.",
-  "Другий вихід: {0}.",
-  "Segunda salida: {0}."
- ],
- "No second output.": [
-  "Nicio a doua ieșire.",
-  "Другого виходу немає.",
-  "Sin segunda salida."
- ],
  "{0} isn't available right now.": [
   "{0} nu e disponibil acum.",
   "«{0}» зараз недоступно.",
@@ -1644,151 +1554,6 @@
   "Зараз у Suno немає ідей стилю.",
   "Suno no tiene ideas de estilo ahora."
  ],
- "Live lyrics: read each line aloud as it is sung": [
-  "Versuri live: citește cu voce tare fiecare vers pe măsură ce e cântat",
-  "Живий текст: читати вголос кожен рядок, щойно його співають",
-  "Letra en vivo: leer en voz alta cada línea mientras se canta"
- ],
- "Live lyrics: also read hums, \"ooh\"s and backing vocals Suno didn't time": [
-  "Versuri live: citește și fredonările, „ooh”-urile și vocile de fundal pe care Suno nu le-a sincronizat",
-  "Живий текст: читати також мугикання, «у-у» та бек-вокал, які Suno не розмітив у часі",
-  "Letra en vivo: leer también tarareos, «uh» y coros que Suno no sincronizó"
- ],
- "The language changes once Tin Pan is closed completely and opened again.": [
-  "Limba se schimbă după ce Tin Pan este închis complet și deschis din nou.",
-  "Мова зміниться, коли Tin Pan повністю закрити й відкрити знову.",
-  "El idioma cambia cuando Tin Pan se cierra por completo y se vuelve a abrir."
- ],
- "Download format for Download all and the marked songs (WAV needs Pro or Premier)": [
-  "Formatul pentru Descarcă tot și melodiile marcate (WAV necesită Pro sau Premier)",
-  "Формат для «Завантажити все» та позначених пісень (WAV потребує Pro або Premier)",
-  "Formato para Descargar todo y las canciones marcadas (WAV necesita Pro o Premier)"
- ],
- "Suno's check wasn't passed, so the rating wasn't sent. You can try again.": [
-  "Verificarea Suno nu a trecut, așa că evaluarea nu a fost trimisă. Poți încerca din nou.",
-  "Перевірку Suno не пройдено, тож оцінку не надіслано. Можна спробувати ще раз.",
-  "No se superó la verificación de Suno, así que la valoración no se envió. Puedes volver a intentarlo."
- ],
- "Asking Suno to train {0}.": [
-  "Îi cer lui Suno să antreneze {0}.",
-  "Просимо Suno навчити {0}.",
-  "Pidiendo a Suno que entrene {0}."
- ],
- "Tin Pan help": [
-  "Ajutor Tin Pan",
-  "Довідка Tin Pan",
-  "Ayuda de Tin Pan"
- ],
- "The main page is your library. Double-tap a song to play it. The buttons below the list play or pause, go to the previous or next song, go back or forward 10 seconds, and stop. Songs go on playing with the screen off, and the lock screen and a headset's buttons work too.": [
-  "Pagina principală este biblioteca ta. Atinge de două ori o melodie ca s-o asculți. Butoanele de sub listă pornesc sau pun pe pauză, trec la melodia anterioară sau următoare, dau înapoi sau înainte 10 secunde și opresc. Melodiile continuă și cu ecranul stins, iar ecranul de blocare și butoanele căștilor funcționează și ele.",
-  "Головна сторінка — це ваша бібліотека. Двічі торкніться пісні, щоб відтворити її. Кнопки під списком відтворюють або ставлять на паузу, переходять до попередньої чи наступної пісні, перемотують на 10 секунд назад чи вперед і зупиняють. Пісні грають і з вимкненим екраном, а екран блокування та кнопки гарнітури теж працюють.",
-  "La página principal es tu biblioteca. Toca dos veces una canción para reproducirla. Los botones bajo la lista reproducen o pausan, van a la canción anterior o siguiente, retroceden o avanzan 10 segundos y detienen. Las canciones siguen sonando con la pantalla apagada, y la pantalla de bloqueo y los botones de los auriculares también funcionan."
- ],
- "Each song has actions: in your screen reader's actions menu, or by double-tapping and holding. They include Like, Download, Lyrics, Add to queue, Related songs, Comments and Make from it, which extends, covers, remasters or changes a song. Mark or unmark marks songs, so the marked songs entries in More options act on them all.": [
-  "Fiecare melodie are acțiuni: în meniul de acțiuni al cititorului de ecran sau atingând de două ori și ținând apăsat. Printre ele sunt Apreciază, Descarcă, Versuri, Adaugă în coadă, Melodii înrudite, Comentarii și Creează din ea, care extinde, reinterpretează, remasterizează sau schimbă o melodie. Marchează sau demarchează marchează melodii, ca intrările pentru melodiile marcate din Mai multe opțiuni să se aplice tuturor.",
-  "Кожна пісня має дії: у меню дій вашого екранного читача або подвійним торканням з утриманням. Серед них «Подобається», «Завантажити», «Текст», «Додати до черги», «Схожі пісні», «Коментарі» та «Створити з неї», що продовжує, переспівує, ремастерує або змінює пісню. «Позначити або зняти позначку» позначає пісні, щоб пункти для позначених пісень у «Додаткових параметрах» діяли на всі них.",
-  "Cada canción tiene acciones: en el menú de acciones de tu lector de pantalla, o tocando dos veces y manteniendo. Entre ellas están Me gusta, Descargar, Letra, Añadir a la cola, Canciones relacionadas, Comentarios y Crear a partir de ella, que extiende, versiona, remasteriza o cambia una canción. Marcar o desmarcar marca canciones, para que las entradas de canciones marcadas de Más opciones actúen sobre todas."
- ],
- "There are three menus. Navigation, the button at the top left, goes to your library, playlists, the trash, personas, Explore, contests, searching and the rest of Suno. Make has Create a song, uploading and the other ways of making songs and sounds. More options, at the top right, has Playback, Download all, the marked songs, your account, Settings and this help.": [
-  "Există trei meniuri. Navigare, butonul din stânga sus, duce la biblioteca ta, listele de redare, coșul de gunoi, personas, Explorează, concursuri, căutare și restul Suno. Creează are Creează o melodie, încărcarea și celelalte feluri de a face melodii și sunete. Mai multe opțiuni, în dreapta sus, are Redare, Descarcă tot, melodiile marcate, contul tău, Setări și acest ajutor.",
-  "Є три меню. «Навігація», кнопка вгорі ліворуч, веде до вашої бібліотеки, списків відтворення, кошика, персон, «Огляду», конкурсів, пошуку та решти Suno. «Створити» містить «Створити пісню», вивантаження та інші способи створювати пісні й звуки. «Додаткові параметри» вгорі праворуч містять «Відтворення», «Завантажити все», позначені пісні, ваш обліковий запис, налаштування і цю довідку.",
-  "Hay tres menús. Navegación, el botón de arriba a la izquierda, lleva a tu biblioteca, listas de reproducción, la papelera, personas, Explorar, concursos, la búsqueda y el resto de Suno. Crear tiene Crear una canción, subir canciones y las demás formas de hacer canciones y sonidos. Más opciones, arriba a la derecha, tiene Reproducción, Descargar todo, las canciones marcadas, tu cuenta, Ajustes y esta ayuda."
- ],
- "Create a song, and what you make from a song, open as tabs in a bar at the bottom of the screen, next to your list. A tab stays open after you send it, so you can change it and make another variation. Close tab, at the end of its form or in the tab's actions, closes it. Songs you make go to the top of your library, and you hear when they're ready.": [
-  "Creează o melodie, și ce faci dintr-o melodie, se deschid ca file într-o bară în partea de jos a ecranului, lângă lista ta. O filă rămâne deschisă după ce o trimiți, ca să o poți schimba și să faci o altă variantă. Închide fila, la sfârșitul formularului sau în acțiunile filei, o închide. Melodiile pe care le faci ajung în capul bibliotecii, iar tu auzi când sunt gata.",
-  "«Створити пісню» і те, що ви робите з пісні, відкриваються як вкладки на панелі внизу екрана, поруч із вашим списком. Вкладка лишається відкритою після надсилання, тож ви можете її змінити й зробити ще один варіант. «Закрити вкладку» в кінці форми або в діях вкладки закриває її. Пісні, які ви створюєте, з'являються на початку бібліотеки, і ви почуєте, коли вони будуть готові.",
-  "Crear una canción, y lo que haces a partir de una canción, se abren como pestañas en una barra en la parte de abajo de la pantalla, junto a tu lista. Una pestaña sigue abierta después de enviarla, para que puedas cambiarla y hacer otra variación. Cerrar pestaña, al final de su formulario o en las acciones de la pestaña, la cierra. Las canciones que haces van al principio de tu biblioteca, y oyes cuando están listas."
- ],
- "Lists you open from a menu or from a song open over the library; Back closes them, and Back on a tab goes to your list. Refresh, in More options, reads the list showing again.": [
-  "Listele pe care le deschizi dintr-un meniu sau dintr-o melodie se deschid peste bibliotecă; Înapoi le închide, iar Înapoi pe o filă te duce la listă. Reîmprospătează, din Mai multe opțiuni, citește din nou lista afișată.",
-  "Списки, які ви відкриваєте з меню або з пісні, відкриваються поверх бібліотеки; «Назад» закриває їх, а «Назад» на вкладці веде до вашого списку. «Оновити» в «Додаткових параметрах» знову читає показаний список.",
-  "Las listas que abres desde un menú o desde una canción se abren sobre la biblioteca; Atrás las cierra, y Atrás en una pestaña te lleva a tu lista. Actualizar, en Más opciones, vuelve a leer la lista que se muestra."
- ],
- "Playback, in More options, says what's playing, jumps 10 percent at a time, resumes the last song where you left it, shows Up next, turns on reading lyrics as they're sung, and chooses the audio output.": [
-  "Redare, din Mai multe opțiuni, spune ce se aude, sare câte 10 la sută, reia ultima melodie de unde ai lăsat-o, arată Urmează, pornește citirea versurilor pe măsură ce sunt cântate și alege ieșirea audio.",
-  "«Відтворення» в «Додаткових параметрах» каже, що грає, перескакує на 10 відсотків, продовжує останню пісню з місця, де ви зупинилися, показує «Далі», вмикає читання тексту під час співу та вибирає аудіовихід.",
-  "Reproducción, en Más opciones, dice qué suena, salta un 10 por ciento cada vez, reanuda la última canción donde la dejaste, muestra A continuación, activa la lectura de la letra mientras se canta y elige la salida de audio."
- ],
- "Settings has the language, how much Tin Pan says, the playing song's cue, reading lyrics, Suno's picks when a list ends, the audio output and the downloads. Repeat last message and Message history are in More options.": [
-  "Setări are limba, cât spune Tin Pan, semnalul melodiei care se aude, citirea versurilor, alegerile Suno când se termină o listă, ieșirea audio și descărcările. Repetă ultimul mesaj și Istoricul mesajelor sunt în Mai multe opțiuni.",
-  "У налаштуваннях є мова, скільки говорить Tin Pan, сигнал пісні, що грає, читання тексту, добірки Suno після кінця списку, аудіовихід і завантаження. «Повторити останнє повідомлення» та «Історія повідомлень» — у «Додаткових параметрах».",
-  "Ajustes tiene el idioma, cuánto dice Tin Pan, el aviso de la canción que suena, la lectura de la letra, las selecciones de Suno cuando termina una lista, la salida de audio y las descargas. Repetir el último mensaje e Historial de mensajes están en Más opciones."
- ],
- "Report a problem and Suggest a feature send a message privately to Tin Pan's author; no account is needed. A problem report can include Tin Pan's log, which has no passwords.": [
-  "Raportează o problemă și Sugerează o funcție trimit un mesaj privat autorului Tin Pan; nu e nevoie de cont. Un raport de problemă poate include jurnalul Tin Pan, care nu are parole.",
-  "«Повідомити про проблему» та «Запропонувати функцію» надсилають повідомлення приватно авторові Tin Pan; обліковий запис не потрібен. Звіт про проблему може містити журнал Tin Pan, у якому немає паролів.",
-  "Informar de un problema y Sugerir una función envían un mensaje privado al autor de Tin Pan; no hace falta cuenta. Un informe de problema puede incluir el registro de Tin Pan, que no tiene contraseñas."
- ],
- "Remove from Up next": [
-  "Scoate din Urmează",
-  "Прибрати з «Далі»",
-  "Quitar de A continuación"
- ],
- "Credits for {0}": [
-  "Mențiuni pentru {0}",
-  "Подяки для {0}",
-  "Créditos de {0}"
- ],
- "Playlists of {0}": [
-  "Listele de redare ale lui {0}",
-  "Списки відтворення {0}",
-  "Listas de reproducción de {0}"
- ],
- "Download marked songs": [
-  "Descarcă melodiile marcate",
-  "Завантажити позначені пісні",
-  "Descargar las canciones marcadas"
- ],
- "Add marked songs to a playlist": [
-  "Adaugă melodiile marcate într-o listă de redare",
-  "Додати позначені пісні до списку відтворення",
-  "Añadir las canciones marcadas a una lista de reproducción"
- ],
- "Move marked songs to trash": [
-  "Mută melodiile marcate în coșul de gunoi",
-  "Перемістити позначені пісні до кошика",
-  "Mover las canciones marcadas a la papelera"
- ],
- "Mark at least one song first.": [
-  "Marchează mai întâi cel puțin o melodie.",
-  "Спершу позначте хоча б одну пісню.",
-  "Marca primero al menos una canción."
- ],
- "Download {0}?": [
-  "Descarci {0}?",
-  "Завантажити {0}?",
-  "¿Descargar {0}?"
- ],
- "Downloaded {0} of {1}.": [
-  "S-au descărcat {0} din {1}.",
-  "Завантажено {0} з {1}.",
-  "Se descargaron {0} de {1}."
- ],
- "Couldn't download: {0}.": [
-  "Nu s-au putut descărca: {0}.",
-  "Не вдалося завантажити: {0}.",
-  "No se pudo descargar: {0}."
- ],
- "Uploads {0} to your Suno account, where it becomes a song you can play, extend, cover and remaster. Suno takes MP3, M4A, WAV, FLAC, OGG and AAC files, and checks each upload; it may refuse music it finds is copyrighted.": [
-  "Încarcă {0} în contul tău Suno, unde devine o melodie pe care o poți asculta, extinde, reinterpreta și remasteriza. Suno acceptă fișiere MP3, M4A, WAV, FLAC, OGG și AAC și verifică fiecare încărcare; poate refuza muzica pe care o consideră protejată de drepturi de autor.",
-  "Завантажує {0} до вашого облікового запису Suno, де він стає піснею, яку можна слухати, продовжувати, переспівувати й ремастерувати. Suno приймає файли MP3, M4A, WAV, FLAC, OGG і AAC і перевіряє кожне завантаження; він може відхилити музику, яку вважає захищеною авторським правом.",
-  "Sube {0} a tu cuenta de Suno, donde se convierte en una canción que puedes escuchar, extender, versionar y remasterizar. Suno acepta archivos MP3, M4A, WAV, FLAC, OGG y AAC, y revisa cada subida; puede rechazar la música que considere protegida por derechos de autor."
- ],
- "A picture from this phone": [
-  "O imagine de pe acest telefon",
-  "Зображення з цього телефона",
-  "Una imagen de este teléfono"
- ],
- "Style ideas. Pick one to put it in the Style box.": [
-  "Idei de stil. Alege una ca s-o pui în caseta Stil.",
-  "Ідеї стилю. Виберіть одну, щоб вставити її в поле «Стиль».",
-  "Ideas de estilo. Elige una para ponerla en el cuadro Estilo."
- ],
- "Lyrics drafts. {0} draft; pick one for what to do with it.|Lyrics drafts. {0} drafts; pick one for what to do with it.": [
-  "Ciorne de versuri. {0} ciornă; alege una ca să vezi ce poți face cu ea.|Ciorne de versuri. {0} ciorne; alege una ca să vezi ce poți face cu ea.|Ciorne de versuri. {0} de ciorne; alege una ca să vezi ce poți face cu ea.",
-  "Чернетки тексту. {0} чернетка; виберіть її, щоб побачити, що з нею зробити.|Чернетки тексту. {0} чернетки; виберіть одну, щоб побачити, що з нею зробити.|Чернетки тексту. {0} чернеток; виберіть одну, щоб побачити, що з нею зробити.",
-  "Borradores de letras. {0} borrador; elige uno para ver qué hacer con él.|Borradores de letras. {0} borradores; elige uno para ver qué hacer con él."
- ],
  "Style ideas. Enter puts one in the Style box.": [
   "Idei de stil. Enter pune una în caseta Stil.",
   "Ідеї стилю. Enter вставляє одну в поле «Стиль».",
@@ -2448,11 +2213,6 @@
   "Nicio melodie.",
   "Пісень немає.",
   "No hay canciones."
- ],
- "More songs": [
-  "Mai multe melodii",
-  "Більше пісень",
-  "Más canciones"
  ],
  "No songs match {0}.": [
   "Nicio melodie nu se potrivește cu {0}.",
@@ -5014,26 +4774,6 @@
   "Вхід у Suno",
   "Iniciar sesión en Suno"
  ],
- "Sign in with Google": [
-  "Conectare cu Google",
-  "Увійти через Google",
-  "Iniciar sesión con Google"
- ],
- "The Google sign-in didn't finish. Try again, or sign in on Suno's page.": [
-  "Conectarea cu Google nu s-a încheiat. Încearcă din nou sau conectează-te pe pagina Suno.",
-  "Вхід через Google не завершився. Спробуйте ще раз або увійдіть на сторінці Suno.",
-  "El inicio de sesión con Google no terminó. Vuelve a intentarlo o inicia sesión en la página de Suno."
- ],
- "The Google sign-in didn't finish ({0}). Try again, or sign in on Suno's page.": [
-  "Conectarea cu Google nu s-a încheiat ({0}). Încearcă din nou sau conectează-te pe pagina Suno.",
-  "Вхід через Google не завершився ({0}). Спробуйте ще раз або увійдіть на сторінці Suno.",
-  "El inicio de sesión con Google no terminó ({0}). Vuelve a intentarlo o inicia sesión en la página de Suno."
- ],
- "Suno's sign-in service didn't accept the sign-in. Try again later.": [
-  "Serviciul de conectare Suno nu a acceptat conectarea. Încearcă din nou mai târziu.",
-  "Служба входу Suno не прийняла вхід. Спробуйте пізніше.",
-  "El servicio de inicio de sesión de Suno no aceptó el inicio de sesión. Vuelve a intentarlo más tarde."
- ],
  "playing": [
   "se redă",
   "грає",
@@ -5679,6 +5419,51 @@
   "Повторно використати з_апит",
   "Re_utilizar indicaciones"
  ],
+ "Split into _12 stems (50 credits)": [
+  "Împarte în _12 stem-uri (50 de credite)",
+  "Розділити на _12 стемів (50 кредитів)",
+  "Separar en _12 stems (50 créditos)"
+ ],
+ "Pu_ll out one part...": [
+  "Sc_oate o parte...",
+  "Витягти одну ча_стину...",
+  "Extraer una p_arte..."
+ ],
+ "_Add vocals...": [
+  "_Adaugă voce...",
+  "_Додати вокал...",
+  "Añadir vo_z..."
+ ],
+ "Add i_nstrumental...": [
+  "Adaugă instrumenta_l...",
+  "Додати інструмента_л...",
+  "Añadir instrumenta_l..."
+ ],
+ "Replace a section...": [
+  "Înlocuiește o secțiune...",
+  "Замінити фрагмент...",
+  "Reemplazar una sección..."
+ ],
+ "Mashup with the marked song...": [
+  "Mashup cu melodia marcată...",
+  "Мешап із позначеною піснею...",
+  "Mashup con la canción marcada..."
+ ],
+ "Sample it...": [
+  "Folosește-o ca sample...",
+  "Використати як семпл...",
+  "Samplearla..."
+ ],
+ "Build a song around it...": [
+  "Construiește o melodie în jurul ei...",
+  "Побудувати пісню навколо неї...",
+  "Crear una canción alrededor..."
+ ],
+ "Join the marked songs in Studio...": [
+  "Unește melodiile marcate în Studio...",
+  "Об’єднати позначені пісні в Studio...",
+  "Unir las canciones marcadas en Studio..."
+ ],
  "_Check Suno watermark...": [
   "_Verifică watermark Suno...",
   "_Перевірити водяний знак Suno...",
@@ -5804,6 +5589,11 @@
   "Від_криття",
   "_Descubrir"
  ],
+ "My _taste": [
+  "_Gustul meu",
+  "_Мій смак",
+  "Mi gust_o"
+ ],
  "_Listen for credits...": [
   "_Ascultă pentru credite...",
   "С_лухати за кредити...",
@@ -5884,6 +5674,21 @@
   "Tin Pan безкоштовний. Якщо він вам корисний, пожертва допомагає його розвивати. Enter відкриває вибрану сторінку в браузері.",
   "Tin Pan es gratis. Si te resulta útil, una donación ayuda a que siga adelante. Intro abre la página seleccionada en tu navegador."
  ],
+ "Let Suno choose": [
+  "Lasă Suno să aleagă",
+  "Хай Suno вибере",
+  "Que elija Suno"
+ ],
+ "0, closest to what you asked": [
+  "0, cel mai aproape de ce ai cerut",
+  "0, найближче до того, що ви просили",
+  "0, lo más cercano a lo que pediste"
+ ],
+ "4, the most varied": [
+  "4, cel mai variat",
+  "4, найрізноманітніше",
+  "4, lo más variado"
+ ],
  "Models haven't loaded yet.": [
   "Modelele nu s-au încărcat încă.",
   "Моделі ще не завантажилися.",
@@ -5909,15 +5714,80 @@
   "5 дублів (10 пісень)",
   "5 tomas (10 canciones)"
  ],
+ "Create a song. Describe it and Suno writes the words, or put your own words in the Lyrics box, then set the style and model and press Create. Tab moves between fields. F5 reloads the models. F8 plays or pauses from here. The window stays open until you press Escape.": [
+  "Creează o melodie. Descrie-o și Suno scrie cuvintele, sau pune cuvintele tale în caseta Versuri, apoi alege stilul și modelul și apasă Creează. Tab trece de la un câmp la altul. F5 reîncarcă modelele. F8 pornește sau oprește redarea de aici. Fereastra rămâne deschisă până apeși Escape.",
+  "Створити пісню. Опишіть її, і Suno напише слова, або впишіть власні слова в поле «Текст», потім виберіть стиль і модель і натисніть «Створити». Tab переходить між полями. F5 перезавантажує моделі. F8 відтворює або призупиняє звідси. Вікно лишається відкритим, доки ви не натиснете Escape.",
+  "Crear una canción. Descríbela y Suno escribe la letra, o pon tus propias palabras en el cuadro Letra; luego elige el estilo y el modelo y pulsa Crear. Tab pasa de un campo a otro. F5 vuelve a cargar los modelos. F8 reproduce o pausa desde aquí. La ventana sigue abierta hasta que pulses Escape."
+ ],
  "Refreshing.": [
   "Se reîmprospătează.",
   "Оновлення.",
   "Actualizando."
  ],
+ "The model you chose can't mumble. Choose v4.5+ or newer, or untick Mumble.": [
+  "Modelul ales nu poate mormăi. Alege v4.5+ sau mai nou, sau debifează Mormăit.",
+  "Вибрана модель не вміє мугикати. Виберіть v4.5+ або новішу чи зніміть позначку «Мугикання».",
+  "El modelo que elegiste no puede tararear. Elige v4.5+ o uno más nuevo, o desmarca Tarareo."
+ ],
+ "Describe the song, or put your own words in the Lyrics box.": [
+  "Descrie melodia sau pune cuvintele tale în caseta Versuri.",
+  "Опишіть пісню або впишіть власні слова в поле «Текст».",
+  "Describe la canción o pon tus propias palabras en el cuadro Letra."
+ ],
+ "A MIDI melody goes with a description. Empty the Lyrics box, or choose No MIDI file.": [
+  "O melodie MIDI merge împreună cu o descriere. Golește caseta Versuri sau alege Fără fișier MIDI.",
+  "MIDI-мелодія працює з описом. Очистіть поле «Текст» або виберіть «Без MIDI-файлу».",
+  "Una melodía MIDI va con una descripción. Vacía el cuadro Letra o elige Sin archivo MIDI."
+ ],
+ "There's no MIDI file at {0}.": [
+  "Nu există niciun fișier MIDI la {0}.",
+  "За адресою {0} немає MIDI-файлу.",
+  "No hay ningún archivo MIDI en {0}."
+ ],
  "Starting {0} ({1}).": [
   "Se pornesc {0} ({1}).",
   "Запускаю {0} ({1}).",
   "Iniciando {0} ({1})."
+ ],
+ "Sending the MIDI file and the song to Suno.": [
+  "Se trimit fișierul MIDI și melodia la Suno.",
+  "Надсилаю MIDI-файл і пісню до Suno.",
+  "Enviando el archivo MIDI y la canción a Suno."
+ ],
+ "MIDI files": [
+  "Fișiere MIDI",
+  "MIDI-файли",
+  "Archivos MIDI"
+ ],
+ "Choose a MIDI file for the melody": [
+  "Alege un fișier MIDI pentru melodie",
+  "Виберіть MIDI-файл для мелодії",
+  "Elige un archivo MIDI para la melodía"
+ ],
+ "The MIDI file is chosen. Describe the song, then Create.": [
+  "Fișierul MIDI e ales. Descrie melodia, apoi Creează.",
+  "MIDI-файл вибрано. Опишіть пісню, а потім «Створити».",
+  "El archivo MIDI está elegido. Describe la canción y luego Crear."
+ ],
+ "No MIDI file.": [
+  "Fără fișier MIDI.",
+  "Без MIDI-файлу.",
+  "Sin archivo MIDI."
+ ],
+ "New lyrics are in the Lyrics box. Back to my words undoes it.": [
+  "Versurile noi sunt în caseta Versuri. Înapoi la cuvintele mele anulează asta.",
+  "Новий текст у полі «Текст». «Назад до моїх слів» скасовує це.",
+  "La letra nueva está en el cuadro Letra. Volver a mis palabras lo deshace."
+ ],
+ "Your words are back in the Lyrics box.": [
+  "Cuvintele tale sunt din nou în caseta Versuri.",
+  "Ваші слова знову в полі «Текст».",
+  "Tus palabras están de nuevo en el cuadro Letra."
+ ],
+ "There are no earlier words to go back to.": [
+  "Nu există cuvinte anterioare la care să te întorci.",
+  "Немає попередніх слів, до яких можна повернутися.",
+  "No hay palabras anteriores a las que volver."
  ],
  "Replace what's in the Create window with this song's prompt?": [
   "Înlocuiești ce e în fereastra Creează cu promptul acestei melodii?",
@@ -5939,6 +5809,41 @@
   "{0} дубль|{0} дублі|{0} дублів",
   "{0} toma|{0} tomas"
  ],
+ "_Description: Suno writes the words from it (leave empty to use your own lyrics)": [
+  "_Descriere: Suno scrie cuvintele după ea (las-o goală ca să folosești versurile tale)",
+  "_Опис: Suno пише слова за ним (залиште порожнім, щоб використати свій текст)",
+  "_Descripción: Suno escribe la letra a partir de ella (déjala vacía para usar tu propia letra)"
+ ],
+ "Melody from a MIDI file, with a description (optional)": [
+  "Melodie dintr-un fișier MIDI, împreună cu o descriere (opțional)",
+  "Мелодія з MIDI-файлу, разом з описом (необов’язково)",
+  "Melodía de un archivo MIDI, junto con una descripción (opcional)"
+ ],
+ "_Lyrics: your own words (leave empty for Suno's)": [
+  "Vers_uri: cuvintele tale (lasă gol pentru cele de la Suno)",
+  "Т_екст: ваші власні слова (залиште порожнім для слів Suno)",
+  "_Letra: tus propias palabras (déjala vacía para la de Suno)"
+ ],
+ "Lyrics obfuscation": [
+  "Ofuscare versuri",
+  "Обфускація тексту пісні",
+  "Ofuscación de letra"
+ ],
+ "_Generate lyrics about (a topic)": [
+  "Ge_nerează versuri despre (un subiect)",
+  "_Згенерувати текст про (тему)",
+  "_Generar letra sobre (un tema)"
+ ],
+ "What to c_hange in the lyrics (for example: make the chorus rhyme)": [
+  "Ce sc_himbi în versuri (de exemplu: fă refrenul să rimeze)",
+  "_Що змінити в тексті (наприклад: зробити риму в приспіві)",
+  "_Qué cambiar en la letra (por ejemplo: haz que el estribillo rime)"
+ ],
+ "M_umble: sing sounds instead of words": [
+  "Mo_rmăit: cântă sunete în loc de cuvinte",
+  "М_угикання: співати звуки замість слів",
+  "Tarareo: cantar so_nidos en vez de palabras"
+ ],
  "_Weirdness": [
   "_Ciudățenie",
   "_Дивність",
@@ -5948,6 +5853,31 @@
   "Influența st_ilului",
   "_Вплив стилю",
   "_Influencia del estilo"
+ ],
+ "Variety (v6 and later)": [
+  "Varietate (v6 și mai nou)",
+  "Різноманітність (v6 і новіші)",
+  "Variedad (v6 y posteriores)"
+ ],
+ "Use my taste (Suno shapes the song by what you make and like)": [
+  "Folosește gustul meu (Suno potrivește melodia după ce faci și îți place)",
+  "Використати мій смак (Suno формує пісню за тим, що ви робите й любите)",
+  "Usar mi gusto (Suno da forma a la canción según lo que haces y te gusta)"
+ ],
+ "Use my taste for the lyrics too": [
+  "Folosește gustul meu și pentru versuri",
+  "Використати мій смак і для тексту",
+  "Usar mi gusto también para la letra"
+ ],
+ "Suno's newer description mode, as on its Create page (off for the older one)": [
+  "Modul de descriere mai nou al Suno, ca pe pagina Create (debifat pentru cel vechi)",
+  "Новіший режим опису Suno, як на його сторінці Create (зніміть для старішого)",
+  "El modo de descripción más nuevo de Suno, como en su página Create (desmárcalo para el anterior)"
+ ],
+ "Song length, with your own lyrics (v6 and later)": [
+  "Lungimea melodiei, cu versurile tale (v6 și mai nou)",
+  "Тривалість пісні, з вашим текстом (v6 і новіші)",
+  "Duración de la canción, con tu propia letra (v6 y posteriores)"
  ],
  "Takes": [
   "Duble",
@@ -5964,10 +5894,25 @@
   "Робочий простір",
   "Espacio de trabajo"
  ],
- "Lyrics obfuscation": [
-  "Ofuscare versuri",
-  "Обфускація тексту пісні",
-  "Ofuscación de letra"
+ "_Create": [
+  "Crea_ză",
+  "С_творити",
+  "_Crear"
+ ],
+ "Choose a MIDI file fo_r the melody...": [
+  "Alege un fișier MIDI pentru me_lodie...",
+  "Ви_брати MIDI-файл для мелодії...",
+  "Elegir un _archivo MIDI para la melodía..."
+ ],
+ "No MIDI file": [
+  "Fără fișier MIDI",
+  "Без MIDI-файлу",
+  "Sin archivo MIDI"
+ ],
+ "Back to my w_ords": [
+  "Înapoi la cu_vintele mele",
+  "Н_азад до моїх слів",
+  "Volver a mi_s palabras"
  ],
  "_Yes": [
   "D_a",
@@ -6123,11 +6068,6 @@
   "Suno citește cu voce tare cuvintele tale, cu sau fără muzică dedesubt. Face două versiuni, ca la melodii.",
   "Suno читає ваші слова вголос голосом, з музикою під ними чи без. Створює дві версії, як і з піснями.",
   "Suno lee tus palabras en voz alta, con música de fondo o sin ella. Hace dos versiones, como con las canciones."
- ],
- "Let Suno choose": [
-  "Lasă Suno să aleagă",
-  "Хай Suno вибере",
-  "Que elija Suno"
  ],
  "Male": [
   "Masculină",
@@ -6304,10 +6244,20 @@
   "Ctrl+Пробіл позначає вибрану пісню або знімає з неї позначку. Shift+Вгору і Shift+Вниз позначають пісні, поки ви рухаєтеся. Ctrl+A позначає всі пісні, завантажені в списку. Позначені пісні мають слово «позначено», і кожен список зберігає власні позначки.\nКоли пісні позначено, ці команди діють на всі: Delete (у кошик, назад із кошика, зі списку відтворення або з «Далі»), Shift+Delete, Ctrl+P, Додати в чергу, Грати наступною, а також Ctrl+D, Завантажити MP3 і Завантажити WAV, які завантажують їх так само, як «Завантажити все». Інші команди діють на вибрану пісню.\nEscape прибирає позначки.",
   "Ctrl+Espacio marca o desmarca la canción seleccionada. Mayús+Arriba y Mayús+Abajo marcan canciones mientras te mueves. Ctrl+A marca todas las canciones cargadas en la lista. Las canciones marcadas dicen «marcada», y cada lista guarda sus propias marcas.\nCon canciones marcadas, estas acciones se aplican a todas: Suprimir (a la papelera, fuera de ella, fuera de una lista o fuera de A continuación), Mayús+Suprimir, Ctrl+P, Añadir a la cola, Reproducir a continuación, y Ctrl+D, Descargar MP3 y Descargar WAV, que las descargan como Descargar todo. Las demás órdenes se aplican a la canción seleccionada.\nEscape quita las marcas."
  ],
- "Ctrl+N or New song on the Library tab opens this window, which stays open beside the Library until you close it (Escape or Close). F6 goes to the main window and back, and the playback keys work here, so you can listen to what you made and make another.\nModel, style, styles to exclude, voice, instrumental, max mode, weirdness, style influence and persona (pick one of yours, or type an ID) apply to both ways of making a song.\nDescribe a song lets Suno write the words. Your own lyrics uses your title and lyrics. Write lyrics makes lyrics from a topic, and Use these lyrics copies them in.\nStyle boost rewrites the Style box into a fuller description.\nChange my lyrics: say what to change, then Rewrite my lyrics now. The result goes into Generated lyrics; Use these lyrics copies it in.\nNew songs appear at the top of your library. You'll hear when they're ready.\nIf Suno asks for a captcha, Tin Pan passes it itself. If Suno wants a click, a Suno check window comes forward with the check box.": [
-  "Ctrl+N sau Melodie nouă în fila Bibliotecă deschide această fereastră, care rămâne deschisă lângă Bibliotecă până o închizi (Escape sau Închide). F6 te duce la fereastra principală și înapoi, iar tastele de redare funcționează aici, ca să asculți ce ai făcut și să faci alta.\nModelul, stilul, stilurile de exclus, vocea, instrumentalul, modul Max, ciudățenia, influența stilului și persona (alege una de-a ta sau scrie un ID) se aplică ambelor feluri de a crea o melodie.\nDescrie o melodie o lasă pe Suno să scrie cuvintele. Versurile tale folosește titlul și versurile tale. Scrie versuri face versuri dintr-o temă, iar Folosește aceste versuri le copiază.\nAmplificare stil rescrie caseta Stil într-o descriere mai bogată.\nSchimbă-mi versurile: spune ce să schimbe, apoi Rescrie-mi versurile acum. Rezultatul ajunge în Versuri generate; Folosește aceste versuri îl copiază.\nMelodiile noi apar în capul bibliotecii. Vei auzi când sunt gata.\nDacă Suno cere un captcha, Tin Pan trece singur de el. Dacă Suno vrea un clic, apare o fereastră de verificare Suno cu căsuța.",
-  "Ctrl+N або «Нова пісня» на вкладці «Бібліотека» відкриває це вікно; воно лишається відкритим поруч із бібліотекою, доки ви його не закриєте (Escape або «Закрити»). F6 переходить до головного вікна й назад, а клавіші відтворення працюють тут, тож можна послухати створене й зробити ще одну.\nМодель, стиль, стилі для виключення, голос, інструментал, режим Max, дивність, вплив стилю й персона (виберіть свою або введіть ID) стосуються обох способів створення пісні.\n«Опишіть пісню» дає Suno написати слова. «Ваш текст» використовує вашу назву й текст. «Написати текст» створює текст за темою, а «Використати цей текст» копіює його.\n«Посилення стилю» переписує поле «Стиль» у повніший опис.\n«Змінити мій текст»: скажіть, що змінити, потім «Переписати мій текст зараз». Результат з'являється в «Згенерованому тексті»; «Використати цей текст» копіює його.\nНові пісні з'являються вгорі бібліотеки. Ви почуєте, коли вони будуть готові.\nЯкщо Suno просить капчу, Tin Pan проходить її сам. Якщо Suno хоче клацання, з'являється вікно перевірки Suno з прапорцем.",
-  "Ctrl+N o Canción nueva en la pestaña Biblioteca abre esta ventana, que se queda abierta junto a la Biblioteca hasta que la cierras (Escape o Cerrar). F6 lleva a la ventana principal y de vuelta, y las teclas de reproducción funcionan aquí, para escuchar lo que hiciste y hacer otra.\nEl modelo, el estilo, los estilos a excluir, la voz, el modo instrumental, el modo Max, la rareza, la influencia del estilo y la persona (elige una tuya o escribe un ID) sirven para las dos formas de crear una canción.\nDescribe una canción deja que Suno escriba la letra. Tu propia letra usa tu título y tu letra. Escribir letra crea una letra a partir de un tema, y Usar esta letra la copia.\nMejorar estilo reescribe el cuadro Estilo con una descripción más completa.\nCambiar mi letra: di qué cambiar y luego Reescribir mi letra ahora. El resultado va a Letra generada; Usar esta letra la copia.\nLas canciones nuevas aparecen arriba en tu biblioteca. Oirás cuando estén listas.\nSi Suno pide un captcha, Tin Pan lo pasa solo. Si Suno quiere un clic, aparece una ventana de verificación de Suno con la casilla."
+ "Ctrl+N or New song on the Library tab opens this window, which stays open beside the Library until you close it (Escape or Close). F6 goes to the main window and back, and the playback keys work here, so you can listen to what you made and make another.\nIt is one form, laid out like Cover's: what the song says, then how it sounds, then the model and the rest, and Create at the end. With the Lyrics box empty, Suno writes the words from the Description. With words in the Lyrics box, the song uses them (the description is then left out). Instrumental with no description makes music from the style alone.\nWrite lyrics makes words about the topic you type, and Rewrite my lyrics now changes them the way you say. Both put the result straight into the Lyrics box; Back to my words puts back what was there.\nStyle boost rewrites the Style box into a fuller description.\nA MIDI file, chosen under the description, gives Suno a melody to follow; it goes with a description, not your own lyrics. Tin Pan sends the file to Suno when you press Create.\nNew songs appear at the top of your library. You'll hear when they're ready.\nIf Suno asks for a captcha, Tin Pan passes it itself. If Suno wants a click, a Suno check window comes forward with the check box.": [
+  "Ctrl+N sau Melodie nouă din fila Bibliotecă deschide această fereastră, care rămâne deschisă lângă Bibliotecă până o închizi (Escape sau Închide). F6 trece la fereastra principală și înapoi, iar tastele de redare merg și aici, ca să asculți ce ai făcut și să faci alta.\nEste un singur formular, așezat ca cel de Cover: ce spune melodia, apoi cum sună, apoi modelul și restul, iar Creează la sfârșit. Cu caseta Versuri goală, Suno scrie cuvintele după Descriere. Cu cuvinte în caseta Versuri, melodia le folosește (descrierea nu mai e trimisă). Instrumental fără descriere face muzică doar din stil.\nScrie versuri face cuvinte despre subiectul pe care îl scrii, iar Rescrie-mi versurile acum le schimbă cum spui. Amândouă pun rezultatul direct în caseta Versuri; Înapoi la cuvintele mele pune înapoi ce era acolo.\nStyle boost rescrie caseta Stil într-o descriere mai bogată.\nUn fișier MIDI, ales sub descriere, îi dă lui Suno o melodie de urmat; merge împreună cu o descriere, nu cu versurile tale. Tin Pan trimite fișierul la Suno când apeși Creează.\nMelodiile noi apar în capul bibliotecii. Vei auzi când sunt gata.\nDacă Suno cere un captcha, Tin Pan îl trece singur. Dacă Suno vrea un clic, o fereastră de verificare Suno vine în față cu caseta de bifat.",
+  "Ctrl+N або «Нова пісня» на вкладці «Бібліотека» відкриває це вікно, яке лишається відкритим поряд із бібліотекою, доки ви його не закриєте (Escape або «Закрити»). F6 переходить до головного вікна й назад, а клавіші відтворення працюють і тут, тож можна послухати зроблене і зробити ще.\nЦе одна форма, побудована як форма кавера: що пісня каже, потім як вона звучить, потім модель і решта, і «Створити» в кінці. Якщо поле «Текст» порожнє, Suno пише слова за описом. Якщо в полі «Текст» є слова, пісня використовує їх (опис тоді не надсилається). «Інструментальна» без опису робить музику лише зі стилю.\n«Написати текст» робить слова на тему, яку ви вводите, а «Переписати мій текст зараз» змінює їх так, як ви скажете. Обидва вставляють результат просто в поле «Текст»; «Назад до моїх слів» повертає те, що там було.\nStyle boost переписує поле «Стиль» у повніший опис.\nMIDI-файл, вибраний під описом, дає Suno мелодію, якої слід дотримуватися; він працює з описом, а не з вашим текстом. Tin Pan надсилає файл до Suno, коли ви натискаєте «Створити».\nНові пісні з’являються вгорі бібліотеки. Ви почуєте, коли вони будуть готові.\nЯкщо Suno просить капчу, Tin Pan проходить її сам. Якщо Suno хоче клацання, вперед виходить вікно перевірки Suno з прапорцем.",
+  "Ctrl+N o Canción nueva en la pestaña Biblioteca abre esta ventana, que sigue abierta junto a la Biblioteca hasta que la cierras (Escape o Cerrar). F6 va a la ventana principal y vuelve, y las teclas de reproducción funcionan aquí, así que puedes escuchar lo que hiciste y hacer otra.\nEs un solo formulario, ordenado como el de Cover: lo que dice la canción, luego cómo suena, luego el modelo y lo demás, y Crear al final. Con el cuadro Letra vacío, Suno escribe la letra a partir de la Descripción. Con palabras en el cuadro Letra, la canción las usa (y la descripción no se envía). Instrumental sin descripción hace música solo con el estilo.\nEscribir letra crea palabras sobre el tema que escribes, y Reescribir mi letra ahora las cambia como digas. Los dos ponen el resultado directamente en el cuadro Letra; Volver a mis palabras devuelve lo que había.\nStyle boost reescribe el cuadro Estilo en una descripción más completa.\nUn archivo MIDI, elegido bajo la descripción, le da a Suno una melodía que seguir; va con una descripción, no con tu propia letra. Tin Pan envía el archivo a Suno cuando pulsas Crear.\nLas canciones nuevas aparecen arriba en tu biblioteca. Oirás cuando estén listas.\nSi Suno pide un captcha, Tin Pan lo pasa solo. Si Suno quiere un clic, aparece delante una ventana de comprobación de Suno con la casilla."
+ ],
+ "Variety, for v6 and later models, sets how far each song may stray from what you asked, from 0 (closest) to 4 (most varied). Let Suno choose starts where Suno's own form does: 0 for v6.1, 1 for v6. Older models have no Variety, so it isn't sent for them. Mumble, under your own lyrics, has the singer sing sounds instead of words; the lyrics aren't sung. It needs v4.5+ or newer, and Suno ignores it on accounts that don't have it. Song length, under your own lyrics, asks for a length from 10 seconds to 6 minutes, on v6 and later; Let Suno choose leaves it to Suno.": [
+  "Varietatea, pentru modelele v6 și mai noi, stabilește cât de departe se poate abate fiecare melodie de ce ai cerut, de la 0 (cel mai aproape) la 4 (cel mai variat). Lasă Suno să aleagă pornește de unde pornește formularul Suno: 0 pentru v6.1, 1 pentru v6. Modelele mai vechi nu au Varietate, așa că nu se trimite pentru ele. Mormăit, sub versurile tale, face cântărețul să cânte sunete în loc de cuvinte; versurile nu se cântă. Are nevoie de v4.5+ sau mai nou, iar Suno îl ignoră pe conturile care nu îl au. Lungimea melodiei, sub versurile tale, cere o lungime între 10 secunde și 6 minute, pe v6 și mai nou; Lasă Suno să aleagă o lasă în seama lui Suno.",
+  "Різноманітність для моделей v6 і новіших визначає, наскільки кожна пісня може відходити від того, що ви просили: від 0 (найближче) до 4 (найрізноманітніше). «Хай Suno вибере» починає там, де й власна форма Suno: 0 для v6.1, 1 для v6. Старіші моделі не мають різноманітності, тож для них вона не надсилається. «Мугикання» під вашим текстом змушує співака співати звуки замість слів; текст не співається. Потрібна v4.5+ або новіша, і Suno ігнорує це на облікових записах, які цього не мають. «Тривалість пісні» під вашим текстом задає тривалість від 10 секунд до 6 хвилин на v6 і новіших; «Хай Suno вибере» залишає це Suno.",
+  "Variedad, para los modelos v6 y posteriores, fija cuánto puede alejarse cada canción de lo que pediste, de 0 (lo más cercano) a 4 (lo más variado). Que elija Suno empieza donde empieza el formulario de Suno: 0 para v6.1, 1 para v6. Los modelos más antiguos no tienen Variedad, así que no se envía para ellos. Tarareo, bajo tu propia letra, hace que el cantante cante sonidos en vez de palabras; la letra no se canta. Necesita v4.5+ o uno más nuevo, y Suno lo ignora en las cuentas que no lo tienen. Duración de la canción, bajo tu propia letra, pide una duración de 10 segundos a 6 minutos, en v6 y posteriores; Que elija Suno lo deja en manos de Suno."
+ ],
+ "Use my taste lets Suno shape the song by what you make and like; Use my taste for the lyrics too does the same for the words. Account menu, My taste, reads out Suno's own summary of your taste. Suno's newer description mode, ticked to start, is the one Suno's Create page uses for descriptions; untick it for the older one. A persona always uses the older one.": [
+  "Folosește gustul meu îl lasă pe Suno să potrivească melodia după ce faci și îți place; Folosește gustul meu și pentru versuri face la fel pentru cuvinte. Meniul Cont, Gustul meu, citește rezumatul pe care Suno îl face gustului tău. Modul de descriere mai nou al Suno, bifat de la început, este cel pe care pagina Create a Suno îl folosește pentru descrieri; debifează-l pentru cel vechi. O persona folosește mereu modul vechi.",
+  "«Використати мій смак» дає Suno формувати пісню за тим, що ви робите й любите; «Використати мій смак і для тексту» робить те саме для слів. Меню «Обліковий запис», «Мій смак», читає власний підсумок Suno про ваш смак. Новіший режим опису Suno, позначений із самого початку, — це той, що його сторінка Create використовує для описів; зніміть позначку для старішого. Персона завжди використовує старіший.",
+  "Usar mi gusto deja que Suno dé forma a la canción según lo que haces y te gusta; Usar mi gusto también para la letra hace lo mismo con las palabras. Menú Cuenta, Mi gusto, lee el resumen que Suno hace de tu gusto. El modo de descripción más nuevo de Suno, marcado desde el principio, es el que usa la página Create de Suno para las descripciones; desmárcalo para el anterior. Una persona siempre usa el anterior."
  ],
  "Song menu, Make from it. Each opens a form that stays open until you close it (Escape or Close); its button starts it, and you can change something and start another. The playback keys work in the form, so you can listen while you fine-tune.\nExtend continues a song from a time you choose; Get whole song joins the parts afterwards. Cover keeps the melody in a new style; its lyrics start as the original words, Rewrite the lyrics now changes them the way the How to change box says, and Back to the original words undoes it. Remaster makes a cleaner version with a newer model. Use as inspiration makes a new song that takes after the selected one. Each form only offers the models your plan can use for it.\nWeirdness, style influence and audio influence are sliders, each followed by Let Suno choose, ticked until you move the slider.": [
   "Meniul Melodie, Fă din ea. Fiecare deschide un formular care rămâne deschis până îl închizi (Escape sau Închide); butonul lui pornește lucrul și poți schimba ceva și porni altul. Tastele de redare merg în formular, ca să asculți în timp ce reglezi.\nExtinde continuă o melodie de la un moment ales de tine; Obține melodia întreagă unește apoi părțile. Preluarea păstrează melodia într-un stil nou; versurile ei pornesc de la cuvintele originale, Rescrie versurile acum le schimbă cum spune caseta Cum să schimbi, iar Înapoi la cuvintele originale anulează. Remasterizarea face o versiune mai curată cu un model mai nou. Folosește ca inspirație face o melodie nouă care seamănă cu cea aleasă. Fiecare formular oferă doar modelele pe care planul tău le poate folosi pentru el.\nCiudățenia, influența stilului și influența audio sunt glisoare, fiecare urmat de Lasă Suno să aleagă, bifat până miști glisorul.",
@@ -6318,6 +6268,16 @@
   "Refolosește promptul (Ctrl+Alt+Shift+R), în același submeniu, deschide fereastra Creează completată cu titlul, versurile sau descrierea melodiei, stilul, stilurile de exclus, glisoarele, persona și modelul, fără să facă un cover. Schimbă ce vrei, apoi creează o melodie nouă ca de obicei. Dacă fereastra Creează are deja text, Tin Pan întreabă mai întâi.",
   "«Повторно використати запит» (Ctrl+Alt+Shift+R) у тому самому підменю відкриває вікно «Створити», заповнене назвою пісні, текстом або описом, стилем, стилями для виключення, повзунками, персоною і моделлю, без кавера. Змініть що хочете, а потім створіть нову пісню як зазвичай. Якщо у вікні «Створити» вже є текст, Tin Pan спершу запитає.",
   "Reutilizar indicaciones (Ctrl+Alt+Shift+R), en el mismo submenú, abre la ventana Crear con el título, la letra o la descripción de la canción, el estilo, los estilos a excluir, los deslizadores, la persona y el modelo, sin hacer un cover. Cambia lo que quieras y crea una canción nueva como siempre. Si la ventana Crear ya tiene texto, Tin Pan pregunta antes."
+ ],
+ "Stems (Ctrl+Shift+S) splits a song into vocals and instrumental. Split into 12 stems is Suno's Auto Split: up to 12 parts, such as vocals, backing vocals, drums, bass, guitar and keyboard; Suno charges 50 credits for it and keeps it to Pro and Premier plans. Pull out one part takes out one group, such as drums (Split from Mix, Pro and Premier), or one of about 240 instruments (Advanced Split, Premier), and sends back the part and the song without it. Suno makes two versions of every stem. Stems stay out of the Library; Its stems, under Related songs, lists them. Add vocals sings the lyrics you type over a song's music; Add instrumental makes music under a song's singing, in the style you describe. Both make new songs.": [
+  "Stem-uri (Ctrl+Shift+S) împarte o melodie în voce și instrumental. Împarte în 12 stem-uri este Auto Split de la Suno: până la 12 părți, cum ar fi vocea, vocile de fundal, tobele, basul, chitara și clapele; Suno ia 50 de credite pentru asta și îl oferă doar planurilor Pro și Premier. Scoate o parte scoate un grup, cum ar fi tobele (Split from Mix, Pro și Premier), sau unul din cele aproape 240 de instrumente (Advanced Split, Premier) și trimite înapoi partea și melodia fără ea. Suno face două versiuni ale fiecărui stem. Stem-urile nu apar în Bibliotecă; Stem-urile ei, la Cântece înrudite, le arată. Adaugă voce cântă versurile pe care le scrii peste muzica unei melodii; Adaugă instrumental face muzică sub vocea unei melodii, în stilul pe care îl descrii. Amândouă fac melodii noi.",
+  "«Стеми» (Ctrl+Shift+S) розділяє пісню на вокал та інструментал. «Розділити на 12 стемів» — це Auto Split від Suno: до 12 частин, як-от вокал, бек-вокал, ударні, бас, гітара і клавішні; Suno бере за це 50 кредитів і дає це лише планам Pro і Premier. «Витягти одну частину» виймає одну групу, як-от ударні (Split from Mix, Pro і Premier), або один із близько 240 інструментів (Advanced Split, Premier) і повертає цю частину та пісню без неї. Suno робить дві версії кожного стему. Стеми не з’являються в бібліотеці; «Її стеми» в «Пов’язані пісні» показує їх. «Додати вокал» співає набраний вами текст поверх музики пісні; «Додати інструментал» робить музику під співом пісні в описаному вами стилі. Обидва роблять нові пісні.",
+  "Stems (Ctrl+Shift+S) separa una canción en voz e instrumental. Separar en 12 stems es el Auto Split de Suno: hasta 12 partes, como voz, coros, batería, bajo, guitarra y teclados; Suno cobra 50 créditos por ello y lo reserva a los planes Pro y Premier. Extraer una parte saca un grupo, como la batería (Split from Mix, Pro y Premier), o uno de unos 240 instrumentos (Advanced Split, Premier), y devuelve la parte y la canción sin ella. Suno hace dos versiones de cada stem. Los stems no aparecen en la Biblioteca; Sus stems, en Canciones relacionadas, los muestra. Añadir voz canta la letra que escribes sobre la música de una canción; Añadir instrumental hace música bajo el canto de una canción, en el estilo que describas. Los dos crean canciones nuevas."
+ ],
+ "Replace a section makes the part of a song between two times again, up to two minutes, with new words if you type some; Suno sends it back with up to 15 seconds of the song either side, as a song of its own. Mashup with the marked song makes one song from two: mark the other song with Ctrl+Space, then choose it on the first. Sample it builds a new song on a part of the selected one, in the style you describe. The Cover form also has Mumble, Variety and Song length. Build a song around it keeps the selected song, best a stem such as a drum or vocal part, and makes a song around it with what you say to add. Join the marked songs in Studio places the marked songs one after another in a Suno Studio project and exports them as one new song; it is the first part of Studio in Tin Pan.": [
+  "Înlocuiește o secțiune face din nou partea unei melodii dintre două momente, până la două minute, cu cuvinte noi dacă scrii; Suno o trimite înapoi cu până la 15 secunde din melodie de fiecare parte, ca melodie separată. Mashup cu melodia marcată face o melodie din două: marchează cealaltă melodie cu Ctrl+Space, apoi alege-l pe prima. Folosește-o ca sample construiește o melodie nouă pe o parte a celei selectate, în stilul pe care îl descrii. Formularul Cover are și Mormăit, Varietate și Lungimea melodiei. Construiește o melodie în jurul ei păstrează melodia selectată, cel mai bine un stem cum ar fi o parte de tobe sau de voce, și face o melodie în jurul ei cu ce spui să adauge. Unește melodiile marcate în Studio pune melodiile marcate una după alta într-un proiect Suno Studio și le exportă ca o melodie nouă; este prima parte din Studio în Tin Pan.",
+  "«Замінити фрагмент» робить заново частину пісні між двома моментами, до двох хвилин, з новими словами, якщо ви їх введете; Suno повертає її з до 15 секунд пісні з кожного боку як окрему пісню. «Мешап із позначеною піснею» робить одну пісню з двох: позначте іншу пісню через Ctrl+Space, а потім виберіть це на першій. «Використати як семпл» будує нову пісню на частині вибраної в описаному вами стилі. Форма кавера теж має «Мугикання», «Різноманітність» і «Тривалість пісні». «Побудувати пісню навколо неї» зберігає вибрану пісню, найкраще стем, як-от партію ударних чи вокалу, і робить навколо неї пісню з тим, що ви скажете додати. «Об’єднати позначені пісні в Studio» ставить позначені пісні одну за одною в проєкті Suno Studio і експортує їх як одну нову пісню; це перша частина Studio в Tin Pan.",
+  "Reemplazar una sección vuelve a hacer la parte de una canción entre dos momentos, hasta dos minutos, con palabras nuevas si escribes alguna; Suno la devuelve con hasta 15 segundos de la canción a cada lado, como una canción aparte. Mashup con la canción marcada hace una canción con dos: marca la otra canción con Ctrl+Espacio y luego elígelo en la primera. Samplearla crea una canción nueva sobre una parte de la seleccionada, en el estilo que describas. El formulario de Cover también tiene Tarareo, Variedad y Duración de la canción. Crear una canción alrededor mantiene la canción seleccionada, mejor un stem como una parte de batería o de voz, y crea una canción alrededor con lo que digas que añada. Unir las canciones marcadas en Studio pone las canciones marcadas una tras otra en un proyecto de Suno Studio y las exporta como una canción nueva; es la primera parte de Studio en Tin Pan."
  ],
  "Song menu: Not interested asks Suno to suggest fewer songs like it. Cover picture uses a picture from your computer, one Suno draws from a description, or Suno's own again. Delete forever (Shift+Delete) removes a song in the trash for good; Delete on a song in the trash restores it. Make from it has Make a video and Make a persona. Related songs has Its stems, Credits and remix count, and the creator's playlists, which you can like or save. Sharing can show or hide the list of remixes on the song's page.\nLibrary menu: Personas (yours, loved or followed: their songs, source song, rename, public or private, love, trash), Custom models (train one from a playlist of 6 to 100 of your songs, rename, archive) and Lyrics mashup. On a playlist in the Library's lists, the Applications key adds Cover picture and Make an album from it.\nDiscover menu, Find a creator: type a handle or paste a link, and that creator's songs open as a list in the Discover tab, newest first. On that list, the Applications key has About this creator.": [
   "Meniul Melodie: Nu mă interesează îi cere lui Suno să sugereze mai puține melodii ca ea. Imagine de copertă folosește o imagine de pe calculator, una desenată de Suno după o descriere, sau din nou coperta lui Suno. Șterge definitiv (Shift+Delete) elimină pentru totdeauna o melodie din coș; Delete pe o melodie din coș o restaurează. Creează din el are Fă un videoclip și Fă un persona. Cântece înrudite are Stem-urile ei, Credite și număr de remixuri, și listele de redare ale autorului, pe care le poți aprecia sau salva. Partajare poate arăta sau ascunde lista de remixuri de pe pagina melodiei.\nMeniul Bibliotecă: Persona (ale tale, îndrăgite sau urmărite: melodiile lor, melodia sursă, redenumire, public sau privat, îndrăgire, coș), Modele personalizate (antrenează unul dintr-o listă de redare cu 6 până la 100 de melodii de-ale tale, redenumește, arhivează) și Combinare de versuri. Pe o listă de redare din listele Bibliotecii, tasta Aplicații adaugă Copertă și Fă un album din ea.\nMeniul Descoperă, Găsește un creator: scrie un nume sau lipește un link, iar melodiile acelui creator se deschid ca listă în fila Descoperă, cele mai noi întâi. Pe acea listă, tasta Aplicații are Despre acest creator.",
@@ -6574,10 +6534,20 @@
   "Продовжити з моменту",
   "Extender desde"
  ],
+ "Add lyrics, or tick Instrumental or Mumble.": [
+  "Adaugă versuri sau bifează Instrumental ori Mormăit.",
+  "Додайте текст або позначте «Інструментальна» чи «Мугикання».",
+  "Añade letra o marca Instrumental o Tarareo."
+ ],
  "_Audio influence: how closely to follow the original": [
   "Influența _audio: cât de aproape să rămână de original",
   "Вплив _аудіо: наскільки близько до оригіналу",
   "Influencia del _audio: qué tanto seguir el original"
+ ],
+ "Song length (v6 and later)": [
+  "Lungimea melodiei (v6 și mai nou)",
+  "Тривалість пісні (v6 і новіші)",
+  "Duración de la canción (v6 y posteriores)"
  ],
  "_Freedom (Suno uses 0)": [
   "_Libertate (Suno folosește 0)",
@@ -6704,121 +6674,6 @@
   "_Видимість",
   "_Visibilidad"
  ],
- "You've rated as many songs as Suno takes today. Try again tomorrow.": [
-  "Ai evaluat câte melodii acceptă Suno azi. Încearcă din nou mâine.",
-  "Ви оцінили стільки пісень, скільки Suno приймає за день. Спробуйте завтра.",
-  "Has valorado todas las canciones que Suno acepta hoy. Vuelve a intentarlo mañana."
- ],
- "Suno has no songs to rate right now. Try again later.": [
-  "Suno nu are acum melodii de evaluat. Încearcă mai târziu.",
-  "Зараз у Suno немає пісень для оцінювання. Спробуйте пізніше.",
-  "Suno no tiene canciones para valorar ahora. Inténtalo más tarde."
- ],
- "The songs are being made, but Suno didn't put them in the workspace you chose, so they're in My Workspace.": [
-  "Melodiile se fac, dar Suno nu le-a pus în spațiul de lucru ales, așa că sunt în Spațiul meu de lucru.",
-  "Пісні створюються, але Suno не додав їх до вибраного робочого простору, тому вони в «Мій робочий простір».",
-  "Las canciones se están creando, pero Suno no las puso en el espacio de trabajo que elegiste, así que están en Mi espacio de trabajo."
- ],
- "Suno is training {0} on {1}. It joins your model list when it's ready.": [
-  "Suno antrenează {0} pe {1}. Apare în lista ta de modele când e gata.",
-  "Suno навчає {0} ({1}). Вона з'явиться у вашому списку моделей, коли буде готова.",
-  "Suno está entrenando {0} con {1}. Se sumará a tu lista de modelos cuando esté listo."
- ],
- "{0} Try again later with a new recording of your singing.": [
-  "{0} Încearcă mai târziu cu o nouă înregistrare a cântecului tău.",
-  "{0} Спробуйте пізніше з новим записом свого співу.",
-  "{0} Inténtalo más tarde con una nueva grabación de tu canto."
- ],
- "Your voice {0} is ready. It's in Personas.": [
-  "Vocea ta {0} e gata. E în Persona.",
-  "Ваш голос {0} готовий. Він у Персонах.",
-  "Tu voz {0} está lista. Está en Personas."
- ],
- "Suno didn't hear the phrase in that recording.": [
-  "Suno nu a auzit fraza în acea înregistrare.",
-  "Suno не почув фразу в цьому записі.",
-  "Suno no oyó la frase en esa grabación."
- ],
- "Suno found the phrase recording didn't sound like the same voice as the singing.": [
-  "Suno a găsit că înregistrarea frazei nu sună ca aceeași voce ca a cântecului.",
-  "Suno вважає, що запис фрази звучить не тим самим голосом, що й спів.",
-  "Suno vio que la grabación de la frase no sonaba con la misma voz que el canto."
- ],
- "Suno is taking long to check the voice. Try again later.": [
-  "Suno verifică vocea de mult timp. Încearcă mai târziu.",
-  "Suno довго перевіряє голос. Спробуйте пізніше.",
-  "Suno tarda en comprobar la voz. Inténtalo más tarde."
- ],
- "Updating song {0} of {1}.": [
-  "Se actualizează melodia {0} din {1}.",
-  "Оновлюю пісню {0} із {1}.",
-  "Actualizando la canción {0} de {1}."
- ],
- "No stems have been made from {0} yet.": [
-  "Încă nu s-au făcut stem-uri din {0}.",
-  "Зі {0} ще не зроблено стемів.",
-  "Aún no se han hecho stems de {0}."
- ],
- "That song isn't on Suno any more.": [
-  "Melodia aceea nu mai e pe Suno.",
-  "Цієї пісні вже немає на Suno.",
-  "Esa canción ya no está en Suno."
- ],
- "Suno couldn't find that song. It may be private or deleted.": [
-  "Suno nu a găsit melodia. Poate fi privată sau ștearsă.",
-  "Suno не знайшов цю пісню. Можливо, вона приватна або видалена.",
-  "Suno no encontró esa canción. Puede que sea privada o se haya eliminado."
- ],
- "Suno found no songs for {0}.": [
-  "Suno nu a găsit melodii pentru {0}.",
-  "Suno не знайшов пісень за запитом {0}.",
-  "Suno no encontró canciones para {0}."
- ],
- "Suno search: {0}": [
-  "Căutare Suno: {0}",
-  "Пошук Suno: {0}",
-  "Búsqueda en Suno: {0}"
- ],
- "Your listen history is empty.": [
-  "Istoricul ascultărilor e gol.",
-  "Ваша історія прослуховувань порожня.",
-  "Tu historial de escucha está vacío."
- ],
- "Listen history": [
-  "Istoric ascultări",
-  "Історія прослуховувань",
-  "Historial de escucha"
- ],
- "No songs in the Hooks you liked.": [
-  "Nicio melodie în Hook-urile apreciate.",
-  "У хуках, що вам сподобалися, немає пісень.",
-  "No hay canciones en los Hooks que te gustaron."
- ],
- "No songs in your Hooks.": [
-  "Nicio melodie în Hook-urile tale.",
-  "У ваших хуках немає пісень.",
-  "No hay canciones en tus Hooks."
- ],
- "Hooks you liked": [
-  "Hook-uri apreciate",
-  "Хуки, що вам сподобалися",
-  "Hooks que te gustaron"
- ],
- "Your hooks": [
-  "Hook-urile tale",
-  "Ваші хуки",
-  "Tus hooks"
- ],
- "Rating sent.": [
-  "Evaluarea a fost trimisă.",
-  "Оцінку надіслано.",
-  "Valoración enviada."
- ],
- "That one isn't available any more. Here's another.": [
-  "Aceasta nu mai e disponibilă. Iată alta.",
-  "Це завдання вже недоступне. Ось інше.",
-  "Esa ya no está disponible. Aquí tienes otra."
- ],
  "Default output": [
   "Ieșirea implicită",
   "Типовий вихід",
@@ -6843,6 +6698,11 @@
   "Melodii apreciate",
   "Вподобані пісні",
   "Canciones que te gustan"
+ ],
+ "Listen history": [
+  "Istoric ascultări",
+  "Історія прослуховувань",
+  "Historial de escucha"
  ],
  "You have no personas yet.": [
   "Încă nu ai persona.",
@@ -6914,6 +6774,211 @@
   "«Далі» очищено.",
   "A continuación vaciada."
  ],
+ "Makes the part of {0} from Start to End again, fitting it to the music around it. Suno sends back the new part with up to 15 seconds of the song either side, as a song of its own. Type the words for that part, or leave Words empty for music only. Up to two minutes.": [
+  "Face din nou partea din {0} de la Început la Sfârșit, potrivind-o cu muzica din jur. Suno trimite înapoi partea nouă cu până la 15 secunde din melodie de fiecare parte, ca melodie separată. Scrie cuvintele pentru partea aceea sau lasă Cuvinte gol doar pentru muzică. Până la două minute.",
+  "Робить частину «{0}» від Початку до Кінця заново, підганяючи її до музики довкола. Suno повертає нову частину з до 15 секунд пісні з кожного боку як окрему пісню. Впишіть слова для цієї частини або залиште «Слова» порожнім лише для музики. До двох хвилин.",
+  "Vuelve a hacer la parte de {0} desde Inicio hasta Final, ajustándola a la música de alrededor. Suno devuelve la parte nueva con hasta 15 segundos de la canción a cada lado, como una canción aparte. Escribe las palabras de esa parte o deja Palabras vacío solo para música. Hasta dos minutos."
+ ],
+ "Replace a section of {0}": [
+  "Înlocuiește o secțiune din {0}",
+  "Замінити фрагмент «{0}»",
+  "Reemplazar una sección de {0}"
+ ],
+ "Replace section": [
+  "Înlocuiește secțiunea",
+  "Замінити фрагмент",
+  "Reemplazar sección"
+ ],
+ "Type the start and end as seconds, or minutes:seconds.": [
+  "Scrie începutul și sfârșitul în secunde sau minute:secunde.",
+  "Введіть початок і кінець у секундах або хвилинах:секундах.",
+  "Escribe el inicio y el final en segundos o minutos:segundos."
+ ],
+ "The end has to come after the start, inside the song.": [
+  "Sfârșitul trebuie să vină după început, în interiorul melodiei.",
+  "Кінець має бути після початку, у межах пісні.",
+  "El final tiene que ir después del inicio, dentro de la canción."
+ ],
+ "Suno replaces up to two minutes at a time.": [
+  "Suno înlocuiește cel mult două minute o dată.",
+  "Suno замінює до двох хвилин за раз.",
+  "Suno reemplaza hasta dos minutos cada vez."
+ ],
+ "Section": [
+  "Secțiune",
+  "Фрагмент",
+  "Sección"
+ ],
+ "{0} (Section)": [
+  "{0} (Secțiune)",
+  "{0} (Фрагмент)",
+  "{0} (Sección)"
+ ],
+ "Replacing a section of {0}.": [
+  "Se înlocuiește o secțiune din {0}.",
+  "Замінюю фрагмент «{0}».",
+  "Reemplazando una sección de {0}."
+ ],
+ "Mark the other song first (Ctrl+Space), then choose Mashup on this one.": [
+  "Marchează mai întâi cealaltă melodie (Ctrl+Space), apoi alege Mashup pe aceasta.",
+  "Спершу позначте іншу пісню (Ctrl+Space), а потім виберіть «Мешап» на цій.",
+  "Marca primero la otra canción (Ctrl+Espacio) y luego elige Mashup en esta."
+ ],
+ "Makes a new song from {0} and {1} together. Leave Lyrics empty for an instrumental, or type the words to sing.": [
+  "Face o melodie nouă din {0} și {1} împreună. Lasă Versuri gol pentru un instrumental sau scrie cuvintele de cântat.",
+  "Робить нову пісню з «{0}» і «{1}» разом. Залиште «Текст» порожнім для інструменталу або впишіть слова для співу.",
+  "Crea una canción nueva con {0} y {1} juntas. Deja Letra vacía para un instrumental o escribe las palabras que se cantarán."
+ ],
+ "Mashup of {0} and {1}": [
+  "Mashup din {0} și {1}",
+  "Мешап «{0}» і «{1}»",
+  "Mashup de {0} y {1}"
+ ],
+ "Make mashup": [
+  "Fă mashup-ul",
+  "Зробити мешап",
+  "Crear mashup"
+ ],
+ "Making a mashup of {0} and {1}.": [
+  "Se face un mashup din {0} și {1}.",
+  "Роблю мешап «{0}» і «{1}».",
+  "Creando un mashup de {0} y {1}."
+ ],
+ "Keeps {0} and makes a song around it. Works best on a stem, such as a drum or vocal part. Say what to add, for example: add bass, piano. Suno makes two songs.": [
+  "Păstrează {0} și face o melodie în jurul ei. Merge cel mai bine pe un stem, cum ar fi o parte de tobe sau de voce. Spune ce să adauge, de exemplu: add bass, piano. Suno face două melodii.",
+  "Зберігає «{0}» і робить навколо неї пісню. Найкраще працює зі стемом, як-от партією ударних чи вокалу. Скажіть, що додати, наприклад: add bass, piano. Suno робить дві пісні.",
+  "Mantiene {0} y crea una canción alrededor. Funciona mejor con un stem, como una parte de batería o de voz. Di qué añadir, por ejemplo: add bass, piano. Suno crea dos canciones."
+ ],
+ "Build a song around {0}": [
+  "Construiește o melodie în jurul {0}",
+  "Побудувати пісню навколо «{0}»",
+  "Crear una canción alrededor de {0}"
+ ],
+ "Build song": [
+  "Construiește",
+  "Побудувати",
+  "Crear"
+ ],
+ "Say what to add first, for example: add bass, piano.": [
+  "Spune mai întâi ce să adauge, de exemplu: add bass, piano.",
+  "Спершу скажіть, що додати, наприклад: add bass, piano.",
+  "Di primero qué añadir, por ejemplo: add bass, piano."
+ ],
+ "Building a song around {0}.": [
+  "Se construiește o melodie în jurul {0}.",
+  "Будую пісню навколо «{0}».",
+  "Creando una canción alrededor de {0}."
+ ],
+ "Mark at least two finished songs (Ctrl+Space), in the order to join them, then choose this again.": [
+  "Marchează cel puțin două melodii terminate (Ctrl+Space), în ordinea în care să fie unite, apoi alege din nou asta.",
+  "Позначте щонайменше дві готові пісні (Ctrl+Space) у порядку об’єднання, а потім виберіть це знову.",
+  "Marca al menos dos canciones terminadas (Ctrl+Espacio), en el orden en que se unirán, y luego vuelve a elegir esto."
+ ],
+ "Suno hasn't said how long one of the marked songs is. Refresh the list, then try again.": [
+  "Suno nu a spus cât de lungă e una dintre melodiile marcate. Reîmprospătează lista, apoi încearcă din nou.",
+  "Suno не повідомив, яка тривалість однієї з позначених пісень. Оновіть список і спробуйте ще раз.",
+  "Suno no ha dicho cuánto dura una de las canciones marcadas. Actualiza la lista y vuelve a intentarlo."
+ ],
+ "{0} (Joined)": [
+  "{0} (Unite)",
+  "{0} (Об’єднано)",
+  "{0} (Unidas)"
+ ],
+ "Joins {0} songs one after another, in the list's order, in a Suno Studio project, and exports them as one new song.": [
+  "Unește {0} melodii una după alta, în ordinea din listă, într-un proiect Suno Studio și le exportă ca o melodie nouă.",
+  "Об’єднує {0} пісні одну за одною, у порядку списку, у проєкті Suno Studio і експортує їх як одну нову пісню.",
+  "Une {0} canciones una tras otra, en el orden de la lista, en un proyecto de Suno Studio, y las exporta como una canción nueva."
+ ],
+ "Join the marked songs in Studio": [
+  "Unește melodiile marcate în Studio",
+  "Об’єднати позначені пісні в Studio",
+  "Unir las canciones marcadas en Studio"
+ ],
+ "Join": [
+  "Unește",
+  "Об’єднати",
+  "Unir"
+ ],
+ "Joining {0} songs in Suno Studio. This can take a minute or two.": [
+  "Se unesc {0} melodii în Suno Studio. Poate dura un minut sau două.",
+  "Об’єдную {0} пісні в Suno Studio. Це може тривати хвилину чи дві.",
+  "Uniendo {0} canciones en Suno Studio. Puede tardar uno o dos minutos."
+ ],
+ "Suno has no summary of your taste yet. It writes one once you've made and liked more songs.": [
+  "Suno nu are încă un rezumat al gustului tău. Scrie unul după ce faci și apreciezi mai multe melodii.",
+  "Suno ще не має підсумку вашого смаку. Він напише його, коли ви зробите й вподобаєте більше пісень.",
+  "Suno aún no tiene un resumen de tu gusto. Escribe uno cuando hayas hecho y marcado como favoritas más canciones."
+ ],
+ "My taste, as Suno sums it up": [
+  "Gustul meu, rezumat de Suno",
+  "Мій смак у підсумку Suno",
+  "Mi gusto, según el resumen de Suno"
+ ],
+ "Makes a new song built on the part of {0} from Start to End. Leave Lyrics empty for an instrumental.": [
+  "Face o melodie nouă construită pe partea din {0} de la Început la Sfârșit. Lasă Versuri gol pentru un instrumental.",
+  "Робить нову пісню на основі частини «{0}» від Початку до Кінця. Залиште «Текст» порожнім для інструменталу.",
+  "Crea una canción nueva basada en la parte de {0} desde Inicio hasta Final. Deja Letra vacía para un instrumental."
+ ],
+ "Sample {0}": [
+  "Sample din {0}",
+  "Семпл із «{0}»",
+  "Samplear {0}"
+ ],
+ "Describe the new song in Style first.": [
+  "Descrie mai întâi melodia nouă la Stil.",
+  "Спершу опишіть нову пісню в полі «Стиль».",
+  "Describe primero la canción nueva en Estilo."
+ ],
+ "Making a song built on {0}.": [
+  "Se face o melodie construită pe {0}.",
+  "Роблю пісню на основі «{0}».",
+  "Creando una canción basada en {0}."
+ ],
+ "replaced sections": [
+  "secțiuni înlocuite",
+  "замінені фрагменти",
+  "secciones reemplazadas"
+ ],
+ "songs built around a stem": [
+  "melodii construite în jurul unui stem",
+  "пісні навколо стему",
+  "canciones creadas alrededor de un stem"
+ ],
+ "songs built on a sample": [
+  "melodii construite pe un sample",
+  "пісні на основі семплу",
+  "canciones basadas en un sample"
+ ],
+ "St_art (seconds, or minutes:seconds)": [
+  "Înce_put (secunde sau minute:secunde)",
+  "_Початок (секунди або хвилини:секунди)",
+  "_Inicio (segundos o minutos:segundos)"
+ ],
+ "_End (seconds, or minutes:seconds)": [
+  "Sfâr_șit (secunde sau minute:secunde)",
+  "_Кінець (секунди або хвилини:секунди)",
+  "_Final (segundos o minutos:segundos)"
+ ],
+ "_Words for the section": [
+  "_Cuvinte pentru secțiune",
+  "Сл_ова для фрагмента",
+  "_Palabras para la sección"
+ ],
+ "What to a_dd (for example: add bass, piano)": [
+  "Ce să a_dauge (de exemplu: add bass, piano)",
+  "Що _додати (наприклад: add bass, piano)",
+  "_Qué añadir (por ejemplo: add bass, piano)"
+ ],
+ "_Lyrics (empty for an instrumental)": [
+  "_Versuri (gol pentru un instrumental)",
+  "_Текст (порожній для інструменталу)",
+  "_Letra (vacía para un instrumental)"
+ ],
+ "E_xclude styles": [
+  "Exclude st_iluri",
+  "Виключити ст_илі",
+  "E_xcluir estilos"
+ ],
  "Already signed in. Sign out first to use another account.": [
   "Ești deja conectat. Deconectează-te mai întâi ca să folosești alt cont.",
   "Ви вже ввійшли. Щоб скористатися іншим обліковим записом, спершу вийдіть.",
@@ -6959,6 +7024,101 @@
   "ваш екранний диктор",
   "tu lector de pantalla"
  ],
+ "Splitting {0} into up to 12 stems. Its stems, under Related songs, lists them once they're ready.": [
+  "Se împarte {0} în până la 12 stem-uri. Stem-urile ei, la Cântece înrudite, le arată când sunt gata.",
+  "Розділяю «{0}» на до 12 стемів. «Її стеми» в «Пов’язані пісні» покаже їх, коли вони будуть готові.",
+  "Separando {0} en hasta 12 stems. Sus stems, en Canciones relacionadas, los muestra cuando estén listos."
+ ],
+ "Pulls one part out of {0}. Suno sends back the part and the song without it, each in two versions, under Its stems. The first 12 parts are Split from Mix (Pro and Premier plans); the instruments after them are Advanced Split (Premier). Each costs credits.": [
+  "Scoate o parte din {0}. Suno trimite înapoi partea și melodia fără ea, fiecare în două versiuni, la Stem-urile ei. Primele 12 părți sunt Split from Mix (planurile Pro și Premier); instrumentele de după ele sunt Advanced Split (Premier). Fiecare costă credite.",
+  "Витягує одну частину з «{0}». Suno повертає цю частину та пісню без неї, кожну у двох версіях, у «Її стеми». Перші 12 частин — це Split from Mix (плани Pro і Premier); інструменти після них — Advanced Split (Premier). Кожне коштує кредити.",
+  "Extrae una parte de {0}. Suno devuelve la parte y la canción sin ella, cada una en dos versiones, en Sus stems. Las primeras 12 partes son Split from Mix (planes Pro y Premier); los instrumentos que siguen son Advanced Split (Premier). Cada una cuesta créditos."
+ ],
+ "Pull out one part of {0}": [
+  "Scoate o parte din {0}",
+  "Витягти одну частину з «{0}»",
+  "Extraer una parte de {0}"
+ ],
+ "Pull out": [
+  "Scoate",
+  "Витягти",
+  "Extraer"
+ ],
+ "Pulling {0} out of {1}. Its stems, under Related songs, lists it once it's ready.": [
+  "Se scoate {0} din {1}. Stem-urile ei, la Cântece înrudite, o arată când e gata.",
+  "Витягую «{0}» з «{1}». «Її стеми» в «Пов’язані пісні» покаже це, коли буде готово.",
+  "Extrayendo {0} de {1}. Sus stems, en Canciones relacionadas, lo muestra cuando esté listo."
+ ],
+ "Makes a new song with singing over the music of {0}. Type the words to sing.": [
+  "Face o melodie nouă cu voce peste muzica melodiei {0}. Scrie cuvintele de cântat.",
+  "Робить нову пісню зі співом поверх музики «{0}». Наберіть слова для співу.",
+  "Crea una canción nueva con canto sobre la música de {0}. Escribe las palabras que se cantarán."
+ ],
+ "Add vocals to {0}": [
+  "Adaugă voce la {0}",
+  "Додати вокал до «{0}»",
+  "Añadir voz a {0}"
+ ],
+ "Add vocals": [
+  "Adaugă voce",
+  "Додати вокал",
+  "Añadir voz"
+ ],
+ "Type the lyrics to sing first.": [
+  "Scrie mai întâi versurile de cântat.",
+  "Спершу наберіть текст для співу.",
+  "Escribe primero la letra que se cantará."
+ ],
+ "Adding vocals to {0}.": [
+  "Se adaugă voce la {0}.",
+  "Додаю вокал до «{0}».",
+  "Añadiendo voz a {0}."
+ ],
+ "Makes a new song with music under the singing of {0}. Describe the music in Style.": [
+  "Face o melodie nouă cu muzică sub vocea melodiei {0}. Descrie muzica la Stil.",
+  "Робить нову пісню з музикою під співом «{0}». Опишіть музику в полі «Стиль».",
+  "Crea una canción nueva con música bajo el canto de {0}. Describe la música en Estilo."
+ ],
+ "Add an instrumental to {0}": [
+  "Adaugă un instrumental la {0}",
+  "Додати інструментал до «{0}»",
+  "Añadir un instrumental a {0}"
+ ],
+ "Add instrumental": [
+  "Adaugă instrumental",
+  "Додати інструментал",
+  "Añadir instrumental"
+ ],
+ "Describe the music in Style first.": [
+  "Descrie mai întâi muzica la Stil.",
+  "Спершу опишіть музику в полі «Стиль».",
+  "Describe primero la música en Estilo."
+ ],
+ "Adding an instrumental to {0}.": [
+  "Se adaugă un instrumental la {0}.",
+  "Додаю інструментал до «{0}».",
+  "Añadiendo un instrumental a {0}."
+ ],
+ "songs with vocals added": [
+  "melodii cu voce adăugată",
+  "пісні з доданим вокалом",
+  "canciones con voz añadida"
+ ],
+ "songs with music added": [
+  "melodii cu muzică adăugată",
+  "пісні з доданою музикою",
+  "canciones con música añadida"
+ ],
+ "_Part": [
+  "_Partea",
+  "_Частина",
+  "_Parte"
+ ],
+ "Lyrics of the sin_ging": [
+  "Versurile _cântate",
+  "Текст сп_іву",
+  "Letra del _canto"
+ ],
  "Message about Tin Pan": [
   "Mesaj despre Tin Pan",
   "Повідомлення про Tin Pan",
@@ -7003,6 +7163,11 @@
   "Nu ai melodii apreciate.",
   "У вас немає вподобаних пісень.",
   "No tienes canciones que te gusten."
+ ],
+ "Your listen history is empty.": [
+  "Istoricul ascultărilor e gol.",
+  "Ваша історія прослуховувань порожня.",
+  "Tu historial de escucha está vacío."
  ],
  "No songs to export.": [
   "Nicio melodie de exportat.",
@@ -7134,55 +7299,25 @@
   "Інших вікон не відкрито.",
   "No hay otra ventana abierta."
  ],
- "Tin Pan can't turn this kind of file into M4A on this system. Try an MP3, WAV or M4A file.": [
-  "Tin Pan nu poate transforma acest tip de fișier în M4A pe acest sistem. Încearcă un fișier MP3, WAV sau M4A.",
-  "Tin Pan не може перетворити такий файл на M4A в цій системі. Спробуйте файл MP3, WAV або M4A.",
-  "Tin Pan no puede convertir este tipo de archivo a M4A en este sistema. Prueba con un archivo MP3, WAV o M4A."
+ "Download {0} as WAV?": [
+  "Descarci {0} ca WAV?",
+  "Завантажити «{0}» як WAV?",
+  "¿Descargar {0} como WAV?"
  ],
- "Suno says too many requests. Trying part {0} again in {1}.": [
-  "Suno spune că sunt prea multe cereri. Partea {0} se reîncearcă peste {1}.",
-  "Suno каже, що забагато запитів. До нової спроби частини {0}: {1}.",
-  "Suno dice que hay demasiadas solicitudes. La parte {0} se reintenta en {1}."
+ "You've downloaded these songs before, so they won't count against your downloads.": [
+  "Ai mai descărcat aceste melodii, așa că nu se scad din descărcările tale.",
+  "Ви вже завантажували ці пісні, тож вони не рахуються у ваші завантаження.",
+  "Ya descargaste estas canciones, así que no cuentan en tus descargas."
  ],
- "Suno couldn't render the song in Studio.": [
-  "Suno nu a putut reda melodia în Studio.",
-  "Suno не зміг відрендерити пісню в Studio.",
-  "Suno no pudo renderizar la canción en Studio."
+ "Suno counts {0} against your downloads; you have {1} left.": [
+  "Suno scade {0} din descărcările tale; mai ai {1}.",
+  "Suno зарахує {0} у ваші завантаження; залишилося {1}.",
+  "Suno descuenta {0} de tus descargas; te quedan {1}."
  ],
- "Uploading part {0} of {1}.": [
-  "Se încarcă partea {0} din {1}.",
-  "Надсилаю частину {0} із {1}.",
-  "Subiendo la parte {0} de {1}."
- ],
- "Suno turned down part {0}. Trying it again at {1} seconds long.": [
-  "Suno a refuzat partea {0}. Se reîncearcă cu o lungime de {1} secunde.",
-  "Suno відхилив частину {0}. Пробую ще раз із тривалістю {1} с.",
-  "Suno rechazó la parte {0}. Se reintenta con {1} segundos de duración."
- ],
- "Suno turned down the audio at {0}. Skipping that part and carrying on.": [
-  "Suno a refuzat sunetul de la {0}. Partea aceea se sare și încărcarea continuă.",
-  "Suno відхилив аудіо на {0}. Пропускаю цю частину й надсилаю далі.",
-  "Suno rechazó el audio en {0}. Se salta esa parte y la subida sigue."
- ],
- "Failed to upload part {0} after multiple attempts.": [
-  "Nu s-a putut încărca partea {0} după mai multe încercări.",
-  "Не вдалося завантажити частину {0} після кількох спроб.",
-  "Error al subir la parte {0} tras varios intentos."
- ],
- "Suno turned down every part of the audio.": [
-  "Suno a refuzat toate părțile sunetului.",
-  "Suno відхилив усі частини аудіо.",
-  "Suno rechazó todas las partes del audio."
- ],
- "{0} second|{0} seconds": [
-  "{0} secundă|{0} secunde|{0} de secunde",
-  "{0} секунда|{0} секунди|{0} секунд",
-  "{0} segundo|{0} segundos"
- ],
- "All parts uploaded; {0} that Suno turned down was skipped.|All parts uploaded; {0} that Suno turned down were skipped.": [
-  "Toate părțile s-au încărcat; {0} parte refuzată de Suno a fost sărită.|Toate părțile s-au încărcat; {0} părți refuzate de Suno au fost sărite.|Toate părțile s-au încărcat; {0} de părți refuzate de Suno au fost sărite.",
-  "Усі частини надіслано; {0} частину, яку відхилив Suno, пропущено.|Усі частини надіслано; {0} частини, які відхилив Suno, пропущено.|Усі частини надіслано; {0} частин, які відхилив Suno, пропущено.",
-  "Todas las partes subidas; se saltó {0} que Suno rechazó.|Todas las partes subidas; se saltaron {0} que Suno rechazó."
+ "Suno counts {0} against your downloads.": [
+  "Suno scade {0} din descărcările tale.",
+  "Suno зарахує {0} у ваші завантаження.",
+  "Suno descuenta {0} de tus descargas."
  ],
  "Free plan": [
   "Planul gratuit",
@@ -7224,6 +7359,11 @@
   "Виключити стилі: {0}",
   "Estilos a excluir: {0}"
  ],
+ "Mumble vocals": [
+  "Voce mormăită",
+  "Мугикання замість слів",
+  "Voz tarareada"
+ ],
  "Key: {0}": [
   "Tonalitate: {0}",
   "Тональність: {0}",
@@ -7244,10 +7384,75 @@
   "Вплив аудіо: {0}%",
   "Influencia del audio: {0}%"
  ],
+ "Variety: {0} of 4": [
+  "Varietate: {0} din 4",
+  "Різноманітність: {0} з 4",
+  "Variedad: {0} de 4"
+ ],
  "{0}, shared with you": [
   "{0}, partajat cu tine",
   "{0}, спільний з вами",
   "{0}, compartido contigo"
+ ],
+ "Vocals": [
+  "Voce",
+  "Вокал",
+  "Voz"
+ ],
+ "Backing vocals": [
+  "Voci de fundal",
+  "Бек-вокал",
+  "Coros"
+ ],
+ "Drums": [
+  "Tobe",
+  "Ударні",
+  "Batería"
+ ],
+ "Bass": [
+  "Bas",
+  "Бас",
+  "Bajo"
+ ],
+ "Guitar": [
+  "Chitară",
+  "Гітара",
+  "Guitarra"
+ ],
+ "Keyboards": [
+  "Clape",
+  "Клавішні",
+  "Teclados"
+ ],
+ "Percussion": [
+  "Percuție",
+  "Перкусія",
+  "Percusión"
+ ],
+ "Strings": [
+  "Coarde",
+  "Струнні",
+  "Cuerdas"
+ ],
+ "Synth": [
+  "Sintetizator",
+  "Синтезатор",
+  "Sintetizador"
+ ],
+ "Sound effects": [
+  "Efecte sonore",
+  "Звукові ефекти",
+  "Efectos de sonido"
+ ],
+ "Brass": [
+  "Alămuri",
+  "Мідні духові",
+  "Metales"
+ ],
+ "Woodwinds": [
+  "Suflători de lemn",
+  "Дерев’яні духові",
+  "Vientos de madera"
  ],
  "New: {0}": [
   "Nou: {0}",
@@ -7579,6 +7784,16 @@
   "Динаміки ноутбука чи телефона",
   "Altavoces del portátil o del teléfono"
  ],
+ "Suno's sign-in service didn't accept the sign-in. Try again later.": [
+  "Serviciul de conectare Suno nu a acceptat conectarea. Încearcă din nou mai târziu.",
+  "Служба входу Suno не прийняла вхід. Спробуйте пізніше.",
+  "El servicio de inicio de sesión de Suno no aceptó el inicio de sesión. Vuelve a intentarlo más tarde."
+ ],
+ "The Google sign-in didn't finish ({0}). Try again, or sign in on Suno's page.": [
+  "Conectarea cu Google nu s-a încheiat ({0}). Încearcă din nou sau conectează-te pe pagina Suno.",
+  "Вхід через Google не завершився ({0}). Спробуйте ще раз або увійдіть на сторінці Suno.",
+  "El inicio de sesión con Google no terminó ({0}). Vuelve a intentarlo o inicia sesión en la página de Suno."
+ ],
  "None (original lyrics)": [
   "Fără (versuri originale)",
   "Немає (оригінальний текст)",
@@ -7619,6 +7834,11 @@
   "Виберіть файл MP3, M4A, WAV, FLAC, OGG або AAC.",
   "Elige un archivo MP3, M4A, WAV, FLAC, OGG o AAC."
  ],
+ "Suno couldn't render the song in Studio.": [
+  "Suno nu a putut reda melodia în Studio.",
+  "Suno не зміг відрендерити пісню в Studio.",
+  "Suno no pudo renderizar la canción en Studio."
+ ],
  "Arranging the song in Suno Studio.": [
   "Se aranjează melodia în Suno Studio.",
   "Упорядковую пісню в Suno Studio.",
@@ -7638,6 +7858,16 @@
   "Se redă melodia completă în Suno Studio. Poate dura un minut sau două.",
   "Рендеринг повної пісні у Suno Studio. Це може зайняти хвилину чи дві.",
   "Renderizando la canción completa en Suno Studio. Esto puede tardar un minuto o dos."
+ ],
+ "Choose a MIDI file (.mid or .midi).": [
+  "Alege un fișier MIDI (.mid sau .midi).",
+  "Виберіть MIDI-файл (.mid або .midi).",
+  "Elige un archivo MIDI (.mid o .midi)."
+ ],
+ "That MIDI file is too big for Suno.": [
+  "Fișierul MIDI e prea mare pentru Suno.",
+  "Цей MIDI-файл завеликий для Suno.",
+  "Ese archivo MIDI es demasiado grande para Suno."
  ],
  "Suno couldn't find a voice in that recording.": [
   "Suno nu a găsit o voce în acea înregistrare.",
@@ -7663,5 +7893,385 @@
   "Suno extrage de mult timp vocea din cântecul tău. Încearcă mai târziu.",
   "Suno довго виділяє вокал із вашого співу. Спробуйте пізніше.",
   "Suno tarda en separar la voz de tu canto. Inténtalo más tarde."
+ ],
+ "sunscreen {0}, by Alan Bradburne (MIT license), cleans up on this phone; nothing is uploaded. The result is always a 24-bit WAV, named like the download with (clean) added.": [
+  "sunscreen {0}, de Alan Bradburne (licență MIT), curăță pe acest telefon; nu se încarcă nimic. Rezultatul este mereu un WAV pe 24 de biți, numit ca descărcarea, cu (clean) adăugat.",
+  "sunscreen {0} від Alan Bradburne (ліцензія MIT) очищує на цьому телефоні; нічого не вивантажується. Результат — завжди 24-бітний WAV із назвою завантаження та доданим (clean).",
+  "sunscreen {0}, de Alan Bradburne (licencia MIT), limpia en este teléfono; no se sube nada. El resultado es siempre un WAV de 24 bits, con el nombre de la descarga y (clean) añadido."
+ ],
+ "Credits for {0}": [
+  "Mențiuni pentru {0}",
+  "Подяки для {0}",
+  "Créditos de {0}"
+ ],
+ "Playlists of {0}": [
+  "Listele de redare ale lui {0}",
+  "Списки відтворення {0}",
+  "Listas de reproducción de {0}"
+ ],
+ "More songs": [
+  "Mai multe melodii",
+  "Більше пісень",
+  "Más canciones"
+ ],
+ "Tin Pan help": [
+  "Ajutor Tin Pan",
+  "Довідка Tin Pan",
+  "Ayuda de Tin Pan"
+ ],
+ "Download format for Download all and the marked songs (WAV needs Pro or Premier)": [
+  "Formatul pentru Descarcă tot și melodiile marcate (WAV necesită Pro sau Premier)",
+  "Формат для «Завантажити все» та позначених пісень (WAV потребує Pro або Premier)",
+  "Formato para Descargar todo y las canciones marcadas (WAV necesita Pro o Premier)"
+ ],
+ "The language changes once Tin Pan is closed completely and opened again.": [
+  "Limba se schimbă după ce Tin Pan este închis complet și deschis din nou.",
+  "Мова зміниться, коли Tin Pan повністю закрити й відкрити знову.",
+  "El idioma cambia cuando Tin Pan se cierra por completo y se vuelve a abrir."
+ ],
+ "Live lyrics: read each line aloud as it is sung": [
+  "Versuri live: citește cu voce tare fiecare vers pe măsură ce e cântat",
+  "Живий текст: читати вголос кожен рядок, щойно його співають",
+  "Letra en vivo: leer en voz alta cada línea mientras se canta"
+ ],
+ "Live lyrics: also read hums, \"ooh\"s and backing vocals Suno didn't time": [
+  "Versuri live: citește și fredonările, „ooh”-urile și vocile de fundal pe care Suno nu le-a sincronizat",
+  "Живий текст: читати також мугикання, «у-у» та бек-вокал, які Suno не розмітив у часі",
+  "Letra en vivo: leer también tarareos, «uh» y coros que Suno no sincronizó"
+ ],
+ "The main page is your library. Double-tap a song to play it. The buttons below the list play or pause, go to the previous or next song, go back or forward 10 seconds, and stop. Songs go on playing with the screen off, and the lock screen and a headset's buttons work too.": [
+  "Pagina principală este biblioteca ta. Atinge de două ori o melodie ca s-o asculți. Butoanele de sub listă pornesc sau pun pe pauză, trec la melodia anterioară sau următoare, dau înapoi sau înainte 10 secunde și opresc. Melodiile continuă și cu ecranul stins, iar ecranul de blocare și butoanele căștilor funcționează și ele.",
+  "Головна сторінка — це ваша бібліотека. Двічі торкніться пісні, щоб відтворити її. Кнопки під списком відтворюють або ставлять на паузу, переходять до попередньої чи наступної пісні, перемотують на 10 секунд назад чи вперед і зупиняють. Пісні грають і з вимкненим екраном, а екран блокування та кнопки гарнітури теж працюють.",
+  "La página principal es tu biblioteca. Toca dos veces una canción para reproducirla. Los botones bajo la lista reproducen o pausan, van a la canción anterior o siguiente, retroceden o avanzan 10 segundos y detienen. Las canciones siguen sonando con la pantalla apagada, y la pantalla de bloqueo y los botones de los auriculares también funcionan."
+ ],
+ "Each song has actions: in your screen reader's actions menu, or by double-tapping and holding. They include Like, Download, Lyrics, Add to queue, Related songs, Comments and Make from it, which extends, covers, remasters or changes a song. Mark or unmark marks songs, so the marked songs entries in More options act on them all.": [
+  "Fiecare melodie are acțiuni: în meniul de acțiuni al cititorului de ecran sau atingând de două ori și ținând apăsat. Printre ele sunt Apreciază, Descarcă, Versuri, Adaugă în coadă, Melodii înrudite, Comentarii și Creează din ea, care extinde, reinterpretează, remasterizează sau schimbă o melodie. Marchează sau demarchează marchează melodii, ca intrările pentru melodiile marcate din Mai multe opțiuni să se aplice tuturor.",
+  "Кожна пісня має дії: у меню дій вашого екранного читача або подвійним торканням з утриманням. Серед них «Подобається», «Завантажити», «Текст», «Додати до черги», «Схожі пісні», «Коментарі» та «Створити з неї», що продовжує, переспівує, ремастерує або змінює пісню. «Позначити або зняти позначку» позначає пісні, щоб пункти для позначених пісень у «Додаткових параметрах» діяли на всі них.",
+  "Cada canción tiene acciones: en el menú de acciones de tu lector de pantalla, o tocando dos veces y manteniendo. Entre ellas están Me gusta, Descargar, Letra, Añadir a la cola, Canciones relacionadas, Comentarios y Crear a partir de ella, que extiende, versiona, remasteriza o cambia una canción. Marcar o desmarcar marca canciones, para que las entradas de canciones marcadas de Más opciones actúen sobre todas."
+ ],
+ "There are three menus. Navigation, the button at the top left, goes to your library, playlists, the trash, personas, Explore, contests, searching and the rest of Suno. Make has Create a song, uploading and the other ways of making songs and sounds. More options, at the top right, has Playback, Download all, the marked songs, your account, Settings and this help.": [
+  "Există trei meniuri. Navigare, butonul din stânga sus, duce la biblioteca ta, listele de redare, coșul de gunoi, personas, Explorează, concursuri, căutare și restul Suno. Creează are Creează o melodie, încărcarea și celelalte feluri de a face melodii și sunete. Mai multe opțiuni, în dreapta sus, are Redare, Descarcă tot, melodiile marcate, contul tău, Setări și acest ajutor.",
+  "Є три меню. «Навігація», кнопка вгорі ліворуч, веде до вашої бібліотеки, списків відтворення, кошика, персон, «Огляду», конкурсів, пошуку та решти Suno. «Створити» містить «Створити пісню», вивантаження та інші способи створювати пісні й звуки. «Додаткові параметри» вгорі праворуч містять «Відтворення», «Завантажити все», позначені пісні, ваш обліковий запис, налаштування і цю довідку.",
+  "Hay tres menús. Navegación, el botón de arriba a la izquierda, lleva a tu biblioteca, listas de reproducción, la papelera, personas, Explorar, concursos, la búsqueda y el resto de Suno. Crear tiene Crear una canción, subir canciones y las demás formas de hacer canciones y sonidos. Más opciones, arriba a la derecha, tiene Reproducción, Descargar todo, las canciones marcadas, tu cuenta, Ajustes y esta ayuda."
+ ],
+ "Create a song, and what you make from a song, open as tabs in a bar at the bottom of the screen, next to your list. A tab stays open after you send it, so you can change it and make another variation. Close tab, at the end of its form or in the tab's actions, closes it. Songs you make go to the top of your library, and you hear when they're ready.": [
+  "Creează o melodie, și ce faci dintr-o melodie, se deschid ca file într-o bară în partea de jos a ecranului, lângă lista ta. O filă rămâne deschisă după ce o trimiți, ca să o poți schimba și să faci o altă variantă. Închide fila, la sfârșitul formularului sau în acțiunile filei, o închide. Melodiile pe care le faci ajung în capul bibliotecii, iar tu auzi când sunt gata.",
+  "«Створити пісню» і те, що ви робите з пісні, відкриваються як вкладки на панелі внизу екрана, поруч із вашим списком. Вкладка лишається відкритою після надсилання, тож ви можете її змінити й зробити ще один варіант. «Закрити вкладку» в кінці форми або в діях вкладки закриває її. Пісні, які ви створюєте, з'являються на початку бібліотеки, і ви почуєте, коли вони будуть готові.",
+  "Crear una canción, y lo que haces a partir de una canción, se abren como pestañas en una barra en la parte de abajo de la pantalla, junto a tu lista. Una pestaña sigue abierta después de enviarla, para que puedas cambiarla y hacer otra variación. Cerrar pestaña, al final de su formulario o en las acciones de la pestaña, la cierra. Las canciones que haces van al principio de tu biblioteca, y oyes cuando están listas."
+ ],
+ "Lists you open from a menu or from a song open over the library; Back closes them, and Back on a tab goes to your list. Refresh, in More options, reads the list showing again.": [
+  "Listele pe care le deschizi dintr-un meniu sau dintr-o melodie se deschid peste bibliotecă; Înapoi le închide, iar Înapoi pe o filă te duce la listă. Reîmprospătează, din Mai multe opțiuni, citește din nou lista afișată.",
+  "Списки, які ви відкриваєте з меню або з пісні, відкриваються поверх бібліотеки; «Назад» закриває їх, а «Назад» на вкладці веде до вашого списку. «Оновити» в «Додаткових параметрах» знову читає показаний список.",
+  "Las listas que abres desde un menú o desde una canción se abren sobre la biblioteca; Atrás las cierra, y Atrás en una pestaña te lleva a tu lista. Actualizar, en Más opciones, vuelve a leer la lista que se muestra."
+ ],
+ "Playback, in More options, says what's playing, jumps 10 percent at a time, resumes the last song where you left it, shows Up next, turns on reading lyrics as they're sung, and chooses the audio output.": [
+  "Redare, din Mai multe opțiuni, spune ce se aude, sare câte 10 la sută, reia ultima melodie de unde ai lăsat-o, arată Urmează, pornește citirea versurilor pe măsură ce sunt cântate și alege ieșirea audio.",
+  "«Відтворення» в «Додаткових параметрах» каже, що грає, перескакує на 10 відсотків, продовжує останню пісню з місця, де ви зупинилися, показує «Далі», вмикає читання тексту під час співу та вибирає аудіовихід.",
+  "Reproducción, en Más opciones, dice qué suena, salta un 10 por ciento cada vez, reanuda la última canción donde la dejaste, muestra A continuación, activa la lectura de la letra mientras se canta y elige la salida de audio."
+ ],
+ "Settings has the language, how much Tin Pan says, the playing song's cue, reading lyrics, Suno's picks when a list ends, the audio output and the downloads. Repeat last message and Message history are in More options.": [
+  "Setări are limba, cât spune Tin Pan, semnalul melodiei care se aude, citirea versurilor, alegerile Suno când se termină o listă, ieșirea audio și descărcările. Repetă ultimul mesaj și Istoricul mesajelor sunt în Mai multe opțiuni.",
+  "У налаштуваннях є мова, скільки говорить Tin Pan, сигнал пісні, що грає, читання тексту, добірки Suno після кінця списку, аудіовихід і завантаження. «Повторити останнє повідомлення» та «Історія повідомлень» — у «Додаткових параметрах».",
+  "Ajustes tiene el idioma, cuánto dice Tin Pan, el aviso de la canción que suena, la lectura de la letra, las selecciones de Suno cuando termina una lista, la salida de audio y las descargas. Repetir el último mensaje e Historial de mensajes están en Más opciones."
+ ],
+ "Report a problem and Suggest a feature send a message privately to Tin Pan's author; no account is needed. A problem report can include Tin Pan's log, which has no passwords.": [
+  "Raportează o problemă și Sugerează o funcție trimit un mesaj privat autorului Tin Pan; nu e nevoie de cont. Un raport de problemă poate include jurnalul Tin Pan, care nu are parole.",
+  "«Повідомити про проблему» та «Запропонувати функцію» надсилають повідомлення приватно авторові Tin Pan; обліковий запис не потрібен. Звіт про проблему може містити журнал Tin Pan, у якому немає паролів.",
+  "Informar de un problema y Sugerir una función envían un mensaje privado al autor de Tin Pan; no hace falta cuenta. Un informe de problema puede incluir el registro de Tin Pan, que no tiene contraseñas."
+ ],
+ "A picture from this phone": [
+  "O imagine de pe acest telefon",
+  "Зображення з цього телефона",
+  "Una imagen de este teléfono"
+ ],
+ "Navigation": [
+  "Navigare",
+  "Навігація",
+  "Navegación"
+ ],
+ "Make": [
+  "Creează",
+  "Створити",
+  "Crear"
+ ],
+ "Close tab": [
+  "Închide fila",
+  "Закрити вкладку",
+  "Cerrar pestaña"
+ ],
+ "More options": [
+  "Mai multe opțiuni",
+  "Додаткові параметри",
+  "Más opciones"
+ ],
+ "Library. Double-tap a song to play it; its actions are in your screen reader's actions menu. The buttons below play, pause, skip and seek. Navigation, at the top left, goes to other lists, Make makes songs, and More options has the rest.": [
+  "Biblioteca. Atinge de două ori o melodie ca s-o redai; acțiunile ei sunt în meniul de acțiuni al cititorului de ecran. Butoanele de dedesubt redau, pun pe pauză, sar și derulează. Navigare, în stânga sus, duce la alte liste, Creează face melodii, iar Mai multe opțiuni are restul.",
+  "Бібліотека. Двічі торкніться пісні, щоб її відтворити; її дії — в меню дій вашого екранного читача. Кнопки нижче відтворюють, призупиняють, перемикають і перемотують. «Навігація» вгорі ліворуч веде до інших списків, «Створити» створює пісні, а «Додаткові параметри» містять решту.",
+  "Biblioteca. Toca dos veces una canción para reproducirla; sus acciones están en el menú de acciones de tu lector de pantalla. Los botones de abajo reproducen, pausan, saltan y avanzan o retroceden. Navegación, arriba a la izquierda, lleva a otras listas, Crear hace canciones y Más opciones tiene el resto."
+ ],
+ "A list opened over your library. Double-tap a song to play it; its actions are in your screen reader's actions menu. Back closes the list.": [
+  "O listă deschisă peste bibliotecă. Atinge de două ori o melodie ca s-o redai; acțiunile ei sunt în meniul de acțiuni al cititorului de ecran. Înapoi închide lista.",
+  "Список, відкритий поверх бібліотеки. Двічі торкніться пісні, щоб її відтворити; її дії — в меню дій вашого екранного читача. «Назад» закриває список.",
+  "Una lista abierta sobre tu biblioteca. Toca dos veces una canción para reproducirla; sus acciones están en el menú de acciones de tu lector de pantalla. Atrás cierra la lista."
+ ],
+ "Up next: the songs that play after this one. Double-tap one to play it now; Remove from Up next is in its actions. Back closes the list.": [
+  "Urmează: melodiile care se redau după aceasta. Atinge de două ori una ca s-o redai acum; Elimină din Urmează este în acțiunile ei. Înapoi închide lista.",
+  "«Далі»: пісні, що гратимуть після цієї. Двічі торкніться однієї, щоб відтворити її зараз; «Прибрати з черги» — в її діях. «Назад» закриває список.",
+  "A continuación: las canciones que suenan después de esta. Toca dos veces una para reproducirla ahora; Quitar de A continuación está en sus acciones. Atrás cierra la lista."
+ ],
+ "A form in a tab. Fill it in and send it; the tab stays open for another variation. The tabs are in the bar at the bottom, and Close tab is at the end of the form. Back goes to your list.": [
+  "Un formular într-o filă. Completează-l și trimite-l; fila rămâne deschisă pentru o altă variantă. Filele sunt în bara de jos, iar Închide fila este la sfârșitul formularului. Înapoi te duce la listă.",
+  "Форма у вкладці. Заповніть її та надішліть; вкладка лишається відкритою для ще одного варіанта. Вкладки — на панелі внизу, а «Закрити вкладку» — в кінці форми. «Назад» веде до вашого списку.",
+  "Un formulario en una pestaña. Rellénalo y envíalo; la pestaña sigue abierta para otra variación. Las pestañas están en la barra de abajo, y Cerrar pestaña está al final del formulario. Atrás te lleva a tu lista."
+ ],
+ "Sign in with Google": [
+  "Conectare cu Google",
+  "Увійти через Google",
+  "Iniciar sesión con Google"
+ ],
+ "Download marked songs": [
+  "Descarcă melodiile marcate",
+  "Завантажити позначені пісні",
+  "Descargar las canciones marcadas"
+ ],
+ "Add marked songs to a playlist": [
+  "Adaugă melodiile marcate într-o listă de redare",
+  "Додати позначені пісні до списку відтворення",
+  "Añadir las canciones marcadas a una lista de reproducción"
+ ],
+ "Move marked songs to trash": [
+  "Mută melodiile marcate în coșul de gunoi",
+  "Перемістити позначені пісні до кошика",
+  "Mover las canciones marcadas a la papelera"
+ ],
+ "Suno's check wasn't passed, so the rating wasn't sent. You can try again.": [
+  "Verificarea Suno nu a trecut, așa că evaluarea nu a fost trimisă. Poți încerca din nou.",
+  "Перевірку Suno не пройдено, тож оцінку не надіслано. Можна спробувати ще раз.",
+  "No se superó la verificación de Suno, así que la valoración no se envió. Puedes volver a intentarlo."
+ ],
+ "That one isn't available any more. Here's another.": [
+  "Aceasta nu mai e disponibilă. Iată alta.",
+  "Це завдання вже недоступне. Ось інше.",
+  "Esa ya no está disponible. Aquí tienes otra."
+ ],
+ "Rating sent.": [
+  "Evaluarea a fost trimisă.",
+  "Оцінку надіслано.",
+  "Valoración enviada."
+ ],
+ "The Google sign-in didn't finish. Try again, or sign in on Suno's page.": [
+  "Conectarea cu Google nu s-a încheiat. Încearcă din nou sau conectează-te pe pagina Suno.",
+  "Вхід через Google не завершився. Спробуйте ще раз або увійдіть на сторінці Suno.",
+  "El inicio de sesión con Google no terminó. Vuelve a intentarlo o inicia sesión en la página de Suno."
+ ],
+ "Asking Suno to train {0}.": [
+  "Îi cer lui Suno să antreneze {0}.",
+  "Просимо Suno навчити {0}.",
+  "Pidiendo a Suno que entrene {0}."
+ ],
+ "Remove from Up next": [
+  "Scoate din Urmează",
+  "Прибрати з «Далі»",
+  "Quitar de A continuación"
+ ],
+ "Phone speaker": [
+  "Difuzorul telefonului",
+  "Динамік телефона",
+  "Altavoz del teléfono"
+ ],
+ "Headphones": [
+  "Căști",
+  "Навушники",
+  "Auriculares"
+ ],
+ "Second output: {0}.": [
+  "A doua ieșire: {0}.",
+  "Другий вихід: {0}.",
+  "Segunda salida: {0}."
+ ],
+ "No second output.": [
+  "Nicio a doua ieșire.",
+  "Другого виходу немає.",
+  "Sin segunda salida."
+ ],
+ "Download {0}?": [
+  "Descarci {0}?",
+  "Завантажити {0}?",
+  "¿Descargar {0}?"
+ ],
+ "Downloaded {0} of {1}.": [
+  "S-au descărcat {0} din {1}.",
+  "Завантажено {0} з {1}.",
+  "Se descargaron {0} de {1}."
+ ],
+ "Couldn't download: {0}.": [
+  "Nu s-au putut descărca: {0}.",
+  "Не вдалося завантажити: {0}.",
+  "No se pudo descargar: {0}."
+ ],
+ "Mark at least one song first.": [
+  "Marchează mai întâi cel puțin o melodie.",
+  "Спершу позначте хоча б одну пісню.",
+  "Marca primero al menos una canción."
+ ],
+ "No": [
+  "Nu",
+  "Ні",
+  "No"
+ ],
+ "Uploads {0} to your Suno account, where it becomes a song you can play, extend, cover and remaster. Suno takes MP3, M4A, WAV, FLAC, OGG and AAC files, and checks each upload; it may refuse music it finds is copyrighted.": [
+  "Încarcă {0} în contul tău Suno, unde devine o melodie pe care o poți asculta, extinde, reinterpreta și remasteriza. Suno acceptă fișiere MP3, M4A, WAV, FLAC, OGG și AAC și verifică fiecare încărcare; poate refuza muzica pe care o consideră protejată de drepturi de autor.",
+  "Завантажує {0} до вашого облікового запису Suno, де він стає піснею, яку можна слухати, продовжувати, переспівувати й ремастерувати. Suno приймає файли MP3, M4A, WAV, FLAC, OGG і AAC і перевіряє кожне завантаження; він може відхилити музику, яку вважає захищеною авторським правом.",
+  "Sube {0} a tu cuenta de Suno, donde se convierte en una canción que puedes escuchar, extender, versionar y remasterizar. Suno acepta archivos MP3, M4A, WAV, FLAC, OGG y AAC, y revisa cada subida; puede rechazar la música que considere protegida por derechos de autor."
+ ],
+ "Style ideas. Pick one to put it in the Style box.": [
+  "Idei de stil. Alege una ca s-o pui în caseta Stil.",
+  "Ідеї стилю. Виберіть одну, щоб вставити її в поле «Стиль».",
+  "Ideas de estilo. Elige una para ponerla en el cuadro Estilo."
+ ],
+ "Lyrics drafts. {0} draft; pick one for what to do with it.|Lyrics drafts. {0} drafts; pick one for what to do with it.": [
+  "Ciorne de versuri. {0} ciornă; alege una ca să vezi ce poți face cu ea.|Ciorne de versuri. {0} ciorne; alege una ca să vezi ce poți face cu ea.|Ciorne de versuri. {0} de ciorne; alege una ca să vezi ce poți face cu ea.",
+  "Чернетки тексту. {0} чернетка; виберіть її, щоб побачити, що з нею зробити.|Чернетки тексту. {0} чернетки; виберіть одну, щоб побачити, що з нею зробити.|Чернетки тексту. {0} чернеток; виберіть одну, щоб побачити, що з нею зробити.",
+  "Borradores de letras. {0} borrador; elige uno para ver qué hacer con él.|Borradores de letras. {0} borradores; elige uno para ver qué hacer con él."
+ ],
+ "You've rated as many songs as Suno takes today. Try again tomorrow.": [
+  "Ai evaluat câte melodii acceptă Suno azi. Încearcă din nou mâine.",
+  "Ви оцінили стільки пісень, скільки Suno приймає за день. Спробуйте завтра.",
+  "Has valorado todas las canciones que Suno acepta hoy. Vuelve a intentarlo mañana."
+ ],
+ "Suno has no songs to rate right now. Try again later.": [
+  "Suno nu are acum melodii de evaluat. Încearcă mai târziu.",
+  "Зараз у Suno немає пісень для оцінювання. Спробуйте пізніше.",
+  "Suno no tiene canciones para valorar ahora. Inténtalo más tarde."
+ ],
+ "The songs are being made, but Suno didn't put them in the workspace you chose, so they're in My Workspace.": [
+  "Melodiile se fac, dar Suno nu le-a pus în spațiul de lucru ales, așa că sunt în Spațiul meu de lucru.",
+  "Пісні створюються, але Suno не додав їх до вибраного робочого простору, тому вони в «Мій робочий простір».",
+  "Las canciones se están creando, pero Suno no las puso en el espacio de trabajo que elegiste, así que están en Mi espacio de trabajo."
+ ],
+ "Suno is training {0} on {1}. It joins your model list when it's ready.": [
+  "Suno antrenează {0} pe {1}. Apare în lista ta de modele când e gata.",
+  "Suno навчає {0} ({1}). Вона з'явиться у вашому списку моделей, коли буде готова.",
+  "Suno está entrenando {0} con {1}. Se sumará a tu lista de modelos cuando esté listo."
+ ],
+ "{0} Try again later with a new recording of your singing.": [
+  "{0} Încearcă mai târziu cu o nouă înregistrare a cântecului tău.",
+  "{0} Спробуйте пізніше з новим записом свого співу.",
+  "{0} Inténtalo más tarde con una nueva grabación de tu canto."
+ ],
+ "Your voice {0} is ready. It's in Personas.": [
+  "Vocea ta {0} e gata. E în Persona.",
+  "Ваш голос {0} готовий. Він у Персонах.",
+  "Tu voz {0} está lista. Está en Personas."
+ ],
+ "Suno didn't hear the phrase in that recording.": [
+  "Suno nu a auzit fraza în acea înregistrare.",
+  "Suno не почув фразу в цьому записі.",
+  "Suno no oyó la frase en esa grabación."
+ ],
+ "Suno found the phrase recording didn't sound like the same voice as the singing.": [
+  "Suno a găsit că înregistrarea frazei nu sună ca aceeași voce ca a cântecului.",
+  "Suno вважає, що запис фрази звучить не тим самим голосом, що й спів.",
+  "Suno vio que la grabación de la frase no sonaba con la misma voz que el canto."
+ ],
+ "Suno is taking long to check the voice. Try again later.": [
+  "Suno verifică vocea de mult timp. Încearcă mai târziu.",
+  "Suno довго перевіряє голос. Спробуйте пізніше.",
+  "Suno tarda en comprobar la voz. Inténtalo más tarde."
+ ],
+ "Updating song {0} of {1}.": [
+  "Se actualizează melodia {0} din {1}.",
+  "Оновлюю пісню {0} із {1}.",
+  "Actualizando la canción {0} de {1}."
+ ],
+ "No stems have been made from {0} yet.": [
+  "Încă nu s-au făcut stem-uri din {0}.",
+  "Зі {0} ще не зроблено стемів.",
+  "Aún no se han hecho stems de {0}."
+ ],
+ "That song isn't on Suno any more.": [
+  "Melodia aceea nu mai e pe Suno.",
+  "Цієї пісні вже немає на Suno.",
+  "Esa canción ya no está en Suno."
+ ],
+ "Suno couldn't find that song. It may be private or deleted.": [
+  "Suno nu a găsit melodia. Poate fi privată sau ștearsă.",
+  "Suno не знайшов цю пісню. Можливо, вона приватна або видалена.",
+  "Suno no encontró esa canción. Puede que sea privada o se haya eliminado."
+ ],
+ "Suno found no songs for {0}.": [
+  "Suno nu a găsit melodii pentru {0}.",
+  "Suno не знайшов пісень за запитом {0}.",
+  "Suno no encontró canciones para {0}."
+ ],
+ "Suno search: {0}": [
+  "Căutare Suno: {0}",
+  "Пошук Suno: {0}",
+  "Búsqueda en Suno: {0}"
+ ],
+ "No songs in the Hooks you liked.": [
+  "Nicio melodie în Hook-urile apreciate.",
+  "У хуках, що вам сподобалися, немає пісень.",
+  "No hay canciones en los Hooks que te gustaron."
+ ],
+ "No songs in your Hooks.": [
+  "Nicio melodie în Hook-urile tale.",
+  "У ваших хуках немає пісень.",
+  "No hay canciones en tus Hooks."
+ ],
+ "Hooks you liked": [
+  "Hook-uri apreciate",
+  "Хуки, що вам сподобалися",
+  "Hooks que te gustaron"
+ ],
+ "Your hooks": [
+  "Hook-urile tale",
+  "Ваші хуки",
+  "Tus hooks"
+ ],
+ "Tin Pan can't turn this kind of file into M4A on this system. Try an MP3, WAV or M4A file.": [
+  "Tin Pan nu poate transforma acest tip de fișier în M4A pe acest sistem. Încearcă un fișier MP3, WAV sau M4A.",
+  "Tin Pan не може перетворити такий файл на M4A в цій системі. Спробуйте файл MP3, WAV або M4A.",
+  "Tin Pan no puede convertir este tipo de archivo a M4A en este sistema. Prueba con un archivo MP3, WAV o M4A."
+ ],
+ "Suno says too many requests. Trying part {0} again in {1}.": [
+  "Suno spune că sunt prea multe cereri. Partea {0} se reîncearcă peste {1}.",
+  "Suno каже, що забагато запитів. До нової спроби частини {0}: {1}.",
+  "Suno dice que hay demasiadas solicitudes. La parte {0} se reintenta en {1}."
+ ],
+ "Uploading part {0} of {1}.": [
+  "Se încarcă partea {0} din {1}.",
+  "Надсилаю частину {0} із {1}.",
+  "Subiendo la parte {0} de {1}."
+ ],
+ "Suno turned down part {0}. Trying it again at {1} seconds long.": [
+  "Suno a refuzat partea {0}. Se reîncearcă cu o lungime de {1} secunde.",
+  "Suno відхилив частину {0}. Пробую ще раз із тривалістю {1} с.",
+  "Suno rechazó la parte {0}. Se reintenta con {1} segundos de duración."
+ ],
+ "Suno turned down the audio at {0}. Skipping that part and carrying on.": [
+  "Suno a refuzat sunetul de la {0}. Partea aceea se sare și încărcarea continuă.",
+  "Suno відхилив аудіо на {0}. Пропускаю цю частину й надсилаю далі.",
+  "Suno rechazó el audio en {0}. Se salta esa parte y la subida sigue."
+ ],
+ "Failed to upload part {0} after multiple attempts.": [
+  "Nu s-a putut încărca partea {0} după mai multe încercări.",
+  "Не вдалося завантажити частину {0} після кількох спроб.",
+  "Error al subir la parte {0} tras varios intentos."
+ ],
+ "Suno turned down every part of the audio.": [
+  "Suno a refuzat toate părțile sunetului.",
+  "Suno відхилив усі частини аудіо.",
+  "Suno rechazó todas las partes del audio."
+ ],
+ "{0} second|{0} seconds": [
+  "{0} secundă|{0} secunde|{0} de secunde",
+  "{0} секунда|{0} секунди|{0} секунд",
+  "{0} segundo|{0} segundos"
+ ],
+ "All parts uploaded; {0} that Suno turned down was skipped.|All parts uploaded; {0} that Suno turned down were skipped.": [
+  "Toate părțile s-au încărcat; {0} parte refuzată de Suno a fost sărită.|Toate părțile s-au încărcat; {0} părți refuzate de Suno au fost sărite.|Toate părțile s-au încărcat; {0} de părți refuzate de Suno au fost sărite.",
+  "Усі частини надіслано; {0} частину, яку відхилив Suno, пропущено.|Усі частини надіслано; {0} частини, які відхилив Suno, пропущено.|Усі частини надіслано; {0} частин, які відхилив Suno, пропущено.",
+  "Todas las partes subidas; se saltó {0} que Suno rechazó.|Todas las partes subidas; se saltaron {0} que Suno rechazó."
  ]
 }

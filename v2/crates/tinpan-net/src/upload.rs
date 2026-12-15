@@ -115,7 +115,7 @@ fn rate_limit_text(part_number: usize, delay: std::time::Duration) -> String {
 }
 
 /// Asks every 4 seconds, for up to 10 minutes, until the rendered song is complete.
-fn rendered_clip(api: &SunoApi, rendered_id: &str) -> Result<SunoClip, Error> {
+pub(super) fn rendered_clip(api: &SunoApi, rendered_id: &str) -> Result<SunoClip, Error> {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(10 * 60);
     let mut finished_clip = None;
     while std::time::Instant::now() < until {

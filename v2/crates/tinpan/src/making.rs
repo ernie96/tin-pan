@@ -237,11 +237,14 @@ impl App {
             speech::say(&t("The original words are back in the Lyrics box."));
         });
         let instrumental = form.check("_Instrumental (no singing)", was_instrumental);
+        let mumble = form.check("M_umble: sing sounds instead of words", false);
         Self::form_style_buttons(&form, style, lyrics, Some(instrumental));
         let exclude = form.text("_Exclude styles", "", 1);
         let (audio, suno_audio) = form.slider("_Audio influence: how closely to follow the original", "Let Suno choose the audio influence", 50);
         let (weirdness, suno_weirdness) = form.slider("_Weirdness", "Let Suno choose the weirdness", 50);
         let (influence, suno_influence) = form.slider("Style in_fluence", "Let Suno choose the style influence", 50);
+        let variety = form.choice("Variety (v6 and later)", crate::create_window::variety_choices(), 0);
+        let length = form.choice("Song length (v6 and later)", crate::create_window::length_choices(), 0);
         let model = form.choice("_Model", models.iter().map(SunoModel::display_name).collect(), at);
         let (persona_names, persona_ids) = self.persona_items();
         let persona = form.choice("_Persona", persona_names, 0);
@@ -251,12 +254,17 @@ impl App {
         form.show(&t("Make cover"), move || {
             with_app(|app| {
                 let no_words = instrumental.get_value();
+                let mumbling = !no_words && mumble.get_value();
                 let words = lyrics.get_value().trim().to_string();
-                if !no_words && words.is_empty() {
-                    speech::say(&t("Add lyrics, or tick Instrumental."));
+                if !no_words && !mumbling && words.is_empty() {
+                    speech::say(&t("Add lyrics, or tick Instrumental or Mumble."));
                     return;
                 }
                 let chosen = models[model.get_selection().unwrap_or(0) as usize].clone();
+                if mumbling && !chosen.takes_mumble() {
+                    speech::say(&t("The model you chose can't mumble. Choose v4.5+ or newer, or untick Mumble."));
+                    return;
+                }
                 let persona_id = Self::persona_at(&persona_ids, &persona);
                 if persona_id.is_some() && !chosen.supports("cover", &["persona", "cover"]) && !chosen.supports("cover", &["vox", "cover"]) {
                     speech::say(&tf("{0} can't make a cover with a persona. Choose No persona, or another model.", &[&chosen.display_name()]));
@@ -276,6 +284,9 @@ impl App {
                 request.style_influence = tool_form::percent(&influence, &suno_influence);
                 request.max_mode = max_mode.get_value();
                 request.vocal_gender = if no_words { None } else { create::vocal_gender(voice.get_selection().unwrap_or(0) as usize) };
+                request.mumble = mumbling;
+                request.variety = crate::create_window::chosen_variety(&chosen, variety.get_selection().unwrap_or(0) as usize);
+                request.length = chosen.variety_default().and(crate::create_window::chosen_length(length.get_selection().unwrap_or(0) as usize));
                 request.is_remix = true;
                 request.workspace_id = workspace_at(&workspace_ids, &workspace);
                 if Self::sliders_fit(&chosen, &request) {

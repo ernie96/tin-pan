@@ -27,6 +27,7 @@ mod personas;
 mod out_of_reach;
 mod outputs;
 mod page_script;
+mod sections;
 mod session;
 mod pages;
 mod playback;
@@ -38,6 +39,7 @@ mod signin;
 mod song_commands;
 mod song_more;
 mod speech;
+mod stems;
 mod tool_form;
 mod updates;
 mod uploads;
@@ -126,6 +128,8 @@ struct App {
     watch_failures: u8,
     /// The open Extend or Cover form's box that a Style boost, Style ideas or rewrite asked for goes into.
     form_text: Option<TextCtrl>,
+    /// The Create window's Lyrics box before Write lyrics or Rewrite replaced it, for Back to my words.
+    create_words_before: Option<String>,
     account: account_page::AccountPage,
     settings: settings_page::SettingsPage,
     notifications: Vec<tinpan_core::discover::Notification>,
@@ -328,6 +332,7 @@ fn main() {
             checking_watched: false,
             watch_failures: 0,
             form_text: None,
+            create_words_before: None,
             account,
             settings,
             notifications: Vec::new(),
@@ -561,6 +566,16 @@ impl App {
             Action::ReusePrompt => self.reuse_prompt(),
             Action::WholeSong => self.whole_song(),
             Action::Stems => self.stems(),
+            Action::TwelveStems => self.twelve_stems(),
+            Action::SongAroundStem => self.song_around_stem(),
+            Action::JoinInStudio => self.join_in_studio(),
+            Action::MyTaste => self.my_taste(),
+            Action::ReplaceSection => self.replace_section(),
+            Action::Mashup => self.mashup(),
+            Action::Sample => self.sample(),
+            Action::PullOutPart => self.pull_out_part(),
+            Action::AddVocals => self.add_vocals(),
+            Action::AddInstrumental => self.add_instrumental(),
             Action::ChangeSpeed => self.change_speed(),
             Action::Reverse => self.reverse(),
             Action::Crop => self.crop(),
@@ -774,6 +789,7 @@ impl App {
             Response::SongsStarted { clips, job } => self.songs_started(clips, job),
             Response::CoverLyrics { clip, lyrics } => self.cover_form(*clip, lyrics),
             Response::LyricsWritten { title, text } => self.lyrics_written(title, text),
+            Response::MyTaste(summary) => self.my_taste_loaded(summary),
             Response::SongsChecked(result) => self.watched_checked(result),
             Response::StyleBoosted { style, to_form } => self.style_boosted(style, to_form),
             Response::StyleIdeas { ideas, to_form } => self.style_ideas_loaded(ideas, to_form),

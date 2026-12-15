@@ -44,6 +44,13 @@ pub struct SunoModel {
     pub id: Option<String>,
     /// Which sources can be combined, for example [["cover"], ["persona", "cover"]].
     pub allowed_condition_combinations: Option<Vec<Vec<String>>>,
+    /// 6 for v6 and later; Suno gives custom models on those Variety. Read loosely, so an odd shape never
+    /// loses the model.
+    #[serde(deserialize_with = "crate::clip::lenient::opt_number")]
+    pub major_version: Option<f64>,
+    /// The Suno model a custom model was trained from, for example chirp-hawk.
+    #[serde(deserialize_with = "crate::clip::lenient::opt_text")]
+    pub custom_model_base_model: Option<String>,
     /// Someone else's custom model shared with you (GET /api/custom-model/shared), not one from your plan.
     #[serde(skip)]
     pub shared: bool,
@@ -105,6 +112,37 @@ impl SunoModel {
         self.features.as_ref().filter(|f| !f.is_empty()).map(|f| f.iter().any(|x| x == "create_control_sliders"))
     }
 
+    /// Variety (0 to 4) where the model has it, and what Suno's web form starts it at: 0 for v6.1 and
+    /// v6-wild, 1 for v6 and v6-mini, a custom model as its base model, or 1 for any other v6 or later. None
+    /// when the model has no Variety. (Suno's web code, read 2026-12-15.)
+    pub fn variety_default(&self) -> Option<u8> {
+        fn by_key(key: &str) -> Option<u8> {
+            if key.contains("hawk-wild") || key.contains("junco") {
+                Some(0)
+            } else if key.contains("hawk") || key.contains("goose") {
+                Some(1)
+            } else {
+                None
+            }
+        }
+        by_key(&self.external_key)
+            .or_else(|| self.custom_model_base_model.as_deref().and_then(by_key))
+            .or_else(|| self.major_version.is_some_and(|v| v >= 6.0).then_some(1))
+    }
+
+    /// Whether the model takes Mumble (sung sounds instead of words): "mumble_mode" among its features when
+    /// Suno lists features (seen 2026-12-15), otherwise the models Suno's web form offers it for (v4.5+ and later,
+    /// and custom models). Suno clears it on accounts without the feature.
+    pub fn takes_mumble(&self) -> bool {
+        if let Some(features) = self.features.as_ref().filter(|f| !f.is_empty())
+            && !self.is_custom()
+        {
+            return features.iter().any(|f| f == "mumble_mode");
+        }
+        const MODELS: [&str; 11] = ["bluejay", "crow", "custom", "dodo", "eagle", "fenix", "goose", "hawk", "ibis", "junco", "kiwi"];
+        MODELS.iter().any(|m| self.external_key.contains(m))
+    }
+
     /// The key a cover is sent with: Suno's web client covers with v3.5 and v4 through their "tau" models.
     pub fn cover_key(&self) -> String {
         match self.external_key.as_str() {
@@ -117,7 +155,7 @@ impl SunoModel {
 
 /// Suno's older fixed table, for replies without allowed_condition_combinations.
 fn legacy_supports(key: &str, conditions: &[&str]) -> bool {
-    const V35: [&str; 12] = ["v3-5", "v4", "auk", "bluejay", "crow", "dodo", "eagle", "fenix", "goose", "hawk", "ibis", "chirp-custom"];
+    const V35: [&str; 14] = ["v3-5", "v4", "auk", "bluejay", "crow", "dodo", "eagle", "fenix", "goose", "hawk", "ibis", "junco", "kiwi", "chirp-custom"];
     let is = |models: &[&str]| models.iter().any(|m| key.contains(m));
     let has = |needed: &[&str]| needed.iter().all(|n| conditions.contains(n));
     if has(&["persona", "cover"]) && !is(&V35[2..]) {
@@ -137,21 +175,12 @@ pub fn models_for(usable: &[SunoModel], task: &str, conditions: &[&str]) -> Vec<
     usable.iter().filter(|m| m.supports(task, conditions)).cloned().collect()
 }
 
-/// Older remaster models; Suno may have retired some, and says so if one is picked.
-const OLDER_REMASTER_MODELS: [(&str, &str); 3] = [("chirp-flounder", "v5.5 (older)"), ("chirp-carp", "v5 (older)"), ("chirp-bass", "v4.5+ (older)")];
-
-/// The plan's remaster models, then the older ones it doesn't mention. can_use is false on these even for
-/// subscribers; being listed is what counts. Empty when the plan lists none.
+/// The plan's remaster models (remaster_model_types), exactly as Suno's own Remaster window offers them, the
+/// default first. can_use is false on these even for subscribers; being listed is what counts. Empty when the
+/// plan lists none. (On 2026-12-15 Suno listed only v6, chirp-halibut, so older ones are no longer added.)
 pub fn remaster_models(listed: &[SunoModel]) -> Vec<SunoModel> {
     let mut models: Vec<SunoModel> = listed.iter().filter(|m| !m.external_key.is_empty()).cloned().collect();
-    if models.is_empty() {
-        return models;
-    }
-    for (key, name) in OLDER_REMASTER_MODELS {
-        if !models.iter().any(|m| m.external_key == key) {
-            models.push(SunoModel { external_key: key.into(), name: name.into(), can_use: true, ..SunoModel::default() });
-        }
-    }
+    models.sort_by_key(|m| !m.is_default);
     models
 }
 
@@ -323,6 +352,116 @@ pub enum Mode {
     Custom,
 }
 
+/// Suno's stem model, which every gen_stem request goes to whatever model the form shows.
+pub const STEM_MODEL: &str = "chirp-v3-5-b";
+/// The FX stem type, which Suno's Studio sends for whole-song splits.
+pub const STEM_TYPE_FX: i64 = 91;
+
+/// A section of a song to make again, as Suno's Replace section sends it: the section, and the music around it
+/// Suno listens to (context), in seconds.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Infill {
+    pub clip_id: String,
+    pub start: f64,
+    pub end: f64,
+    pub context_start: f64,
+    pub context_end: f64,
+}
+
+impl Infill {
+    /// The section from `start` to `end`, with up to 15 seconds around it as context, as Suno's form starts it.
+    pub fn new(clip_id: &str, start: f64, end: f64, song_length: f64) -> Self {
+        Self { clip_id: clip_id.into(), start, end, context_start: (start - 15.0).max(0.0), context_end: (end + 15.0).min(song_length.max(end)) }
+    }
+}
+
+/// A stem to build a song around, as Suno sends it: the stem, what to add ("add bass, piano"), and its part.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StemCondition {
+    pub clip_id: String,
+    pub add: String,
+    pub start: Option<f64>,
+    pub end: Option<f64>,
+}
+
+/// A part of another song to build on.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sample {
+    pub clip_id: String,
+    pub start: Option<f64>,
+    pub end: Option<f64>,
+}
+
+/// Suno's times go in steps of 0.04 seconds, a section's start rounded down and its end up.
+fn step_down(seconds: f64) -> f64 {
+    ((seconds / 0.04).floor() * 0.04 * 1000.0).round() / 1000.0
+}
+
+fn step_up(seconds: f64) -> f64 {
+    ((seconds / 0.04).ceil() * 0.04 * 1000.0).round() / 1000.0
+}
+
+/// A length Suno's form would send: 10 to 360 seconds, in steps of 5.
+pub fn song_length(seconds: u32) -> u32 {
+    ((seconds.clamp(10, 360) + 2) / 5 * 5).clamp(10, 360)
+}
+
+/// Split from Mix's parts: Suno's group key, the stem name it sends with it, and the English label.
+pub const STEM_GROUPS: [(&str, &str, &str); 12] = [
+    ("Vocals", "Lead Vocal", "Vocals"),
+    ("Backing_Vocals", "Backing Vocals", "Backing vocals"),
+    ("Drums", "Drum Kit", "Drums"),
+    ("Bass", "Bass", "Bass"),
+    ("Guitar", "Guitar", "Guitar"),
+    ("Keyboard", "Keyboards", "Keyboards"),
+    ("Percussion", "Percussion", "Percussion"),
+    ("Strings", "String Section", "Strings"),
+    ("Synth", "Synth", "Synth"),
+    ("FX", "Sound Effects", "Sound effects"),
+    ("Brass", "Brass Section", "Brass"),
+    ("Woodwinds", "Woodwinds", "Woodwinds"),
+];
+
+/// Advanced Split's instruments, as Suno's Stems window lists them (read 2026-12-15). Suno's own names, which it
+/// takes as they are.
+pub const STEM_INSTRUMENTS: [&str; 240] = [
+    "12-String Guitar", "808", "Accordion", "Acoustic Bass", "Acoustic Drum Kit", "Acoustic Guitar", "Agogo", "Ajaeng", "Alto Flute",
+    "Alto Saxophone", "Arpeggiated Synth", "Arpeggiator", "Backing Vocals", "Baglama", "Bagpipes", "Bajo Quinto", "Banjo", "Bansuri",
+    "Baritone Guitar", "Baritone Saxophone", "Bass", "Bass Drum", "Bass Guitar", "Bassoon", "Bells", "Berimbau", "Body Percussion", "Bongos",
+    "Bouzouki", "Bowed Bass", "Braams", "Brass Section", "Cabasa", "Castanets", "Celesta", "Cello", "Charango", "Chimes", "Choir", "Cimbalom",
+    "Clap", "Clarinet", "Classical Guitar", "Clavinet", "Clean Guitar", "Clock", "Congas", "Cornet", "Cowbell", "Cumbus", "Cymbals", "Daegeum",
+    "Didgeridoo", "Digital Piano", "Distorted Electric Guitar", "Djembe", "Dobro", "Dolceola", "Double Bass", "Drone", "Drum Fills", "Drum Kit",
+    "Duduk", "Dulcimer", "Dulcitone", "E-Bow", "Electric Bass", "Electric Guitar", "Electric Piano", "Electronic Drum Kit",
+    "Electronic Percussion", "English Horn", "Ethnic Percussion", "Fiddle", "Finger Cymbal", "Finger Snap", "Flugelhorn", "Flute", "Frame Drum",
+    "French Horn", "Fretless Bass", "Fue", "Fula Flute", "Gayageum", "Glockenspiel", "Gong", "Grand Piano", "Guitar", "Guitar Synth",
+    "Guitarron", "Haegeum", "Hammered Dulcimer", "Hand Clap", "Harmonica", "Harmonium", "Harp", "Harpsichord", "Hi-Hat", "Horns", "Impacts",
+    "Janggu", "Jew's Harp", "Kazoo", "Keyboards", "Kick", "Koto", "Lap Steel Guitar", "Latin Percussion", "Lead Acoustic Guitar",
+    "Lead Electric Guitar", "Lead Guitar", "Lead Vocal", "Legato Strings", "Lokole", "Low Brass", "Low Strings", "Lute", "Mallets", "Mandolin",
+    "Maracas", "Marimba", "Melodica", "Metal Bars", "Metals", "Moog", "Music Box", "Muted Trumpet", "Ney", "Nyatiti", "Nylon Guitar", "Oboe",
+    "Ocarina", "Ohayashi", "Orchestra", "Orchestra Hit", "Orchestral Percussion", "Organ", "Orutu", "Ostinato", "Oud", "Pan Flute",
+    "Pedal Steel Guitar", "Percussion", "Piano", "Piccolo", "Piri", "Pitched Percussion", "Pizzicato Strings", "Pluck", "Plucked Strings",
+    "Prepared Piano", "Pump Organ", "Qanun", "Rain Stick", "Recorder", "Reverb", "Reverse", "Reverse Guitar", "Rhodes", "Rhythm Acoustic Guitar",
+    "Rhythm Acoustic Guitar (Arpeggio)", "Rhythm Electric Guitar", "Rhythm Electric Guitar (Arpeggio)", "Rhythm Guitar", "Risers", "Ronroco",
+    "Salterio", "Santur", "Sarod", "Saw", "Saxophone", "Shaker", "Shakuhachi", "Shamisen", "Sitar", "Snare", "Solo Cello", "Solo Guitar",
+    "Solo Violin", "Soprano Saxophone", "Soprano Voice", "Sound Design", "Sound Effects", "Sousaphone", "Stabs", "Staccato Strings",
+    "Steel Drums", "Sticks", "Sting", "String Section", "Sub Bass", "Sub Hits", "Synth", "Synth Ambient", "Synth Arp", "Synth Bass",
+    "Synth Brass", "Synth Drone", "Synth Flute", "Synth Keys", "Synth Lead", "Synth Pad", "Synth Pluck", "Synth Pulses", "Synth Sequence",
+    "Synth Stabs", "Synth Strings", "Synth Voice", "Tabla", "Taiko", "Talking Drum", "Tambourine", "Tenor Saxophone", "Theremin", "Timbales",
+    "Timpani", "Toy Piano", "Transitions", "Triangle", "Trombone", "Trumpet", "Tuba", "Tubular Bells", "Ukulele", "Upright Bass", "Vibraphone",
+    "Viola", "Violin", "Vocal Ad-Libs", "Vocal Chop", "Vocal Effects", "Wah Guitar", "Whistle", "Wind Chimes", "Woodwinds", "Wurlitzer",
+    "Xylophone", "Yangqin", "Zither", "Zurna",
+];
+
+/// A stem split's fields: stem_type_id, stem_type_group_name, stem_task (two, twelve, extract, remove, add, dry
+/// or wet in Suno's code) and, for one instrument, stem_name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StemSplit {
+    pub type_id: i64,
+    pub group: String,
+    pub task: String,
+    pub name: Option<String>,
+}
+
 /// What the Create window sends. `token` and `token_provider` come from the captcha when Suno asks for one.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct GenerateRequest {
@@ -342,6 +481,13 @@ pub struct GenerateRequest {
     pub style_influence: Option<f64>,
     /// How closely a cover follows the original, 0 to 100.
     pub audio_influence: Option<f64>,
+    /// Variety, 0 to 4, sent as control_sliders.aug_creativity; only for models that have it.
+    pub variety: Option<u8>,
+    /// Mumble: sung sounds instead of words, with your own lyrics only. Nothing is sung from the lyrics.
+    pub mumble: bool,
+    /// The song's length in seconds, with your own lyrics on v6 and later; None lets Suno choose. Sent as
+    /// "duration", 10 to 360 in steps of 5, as Suno's form sends it.
+    pub length: Option<u32>,
     pub persona_id: Option<String>,
     pub task: Option<String>,
     /// Covers: the song covered. Extensions: the song continued and the second it's continued from.
@@ -365,6 +511,29 @@ pub struct GenerateRequest {
     pub vocal_gender: Option<String>,
     /// Make sounds (task "sound"): user_tempo, user_key and user_loop.
     pub sound_configs: Option<Value>,
+    /// Splitting into stems through generate (task gen_stem), as Suno's Studio does it.
+    pub stem: Option<StemSplit>,
+    /// Add instrumental: music made under this song's singing (task underpainting).
+    pub underpainting_clip_id: Option<String>,
+    /// Add vocals: singing made over this song's music (task overpainting).
+    pub overpainting_clip_id: Option<String>,
+    /// A MIDI file Suno follows as the melody, from upload_midi. Goes with a description, as Suno's Create form
+    /// sends it: task agentic_thinking and lyrics_model "default".
+    pub midi_upload_id: Option<String>,
+    /// Replace a section (task infill).
+    pub infill: Option<Infill>,
+    /// Mashup: two songs made into one (task mashup_condition).
+    pub mashup_clip_ids: Option<Vec<String>>,
+    /// Sample: a new song built on a part of another (task sample_condition).
+    pub sample: Option<Sample>,
+    /// A song built around a stem (task stem_condition): the stem, what to add, and its part.
+    pub stem_condition: Option<StemCondition>,
+    /// My taste: Suno shapes the song by what you make and like (use_personalization).
+    pub use_personalization: bool,
+    /// With My taste, the lyrics too (do_personalize_lyrics).
+    pub personalize_lyrics: bool,
+    /// Suno's newer description mode (task agentic_thinking), which its Create page uses for every description.
+    pub newer_description: bool,
     /// The workspace the songs go in; None for My Workspace. Not part of the body: once the songs have started
     /// they're added to it, as Suno's own web client does.
     pub workspace_id: Option<String>,
@@ -380,24 +549,33 @@ impl GenerateRequest {
         self.weirdness.is_some() || self.style_influence.is_some() || self.audio_influence.is_some()
     }
 
+    /// Mumble only goes with your own lyrics.
+    fn mumbling(&self) -> bool {
+        self.mumble && !self.simple
+    }
+
     /// The body, with every field present, even as null: the server wants them all.
     pub fn body(&self) -> Value {
         let mut metadata = json!({
             "web_client_pathname": "/create",
             "is_max_mode": self.max_mode,
-            "is_mumble": false,
+            "is_mumble": self.mumbling(),
             "create_mode": if self.simple { "simple" } else if self.cover_clip_id.is_some() { "cover" } else { "custom" },
             "user_tier": "",
             "create_session_token": uuid::Uuid::new_v4().to_string(),
             "disable_volume_normalization": false,
         });
-        if self.has_sliders() {
-            let mut sliders = serde_json::Map::new();
-            for (name, value) in [("weirdness_constraint", self.weirdness), ("style_weight", self.style_influence), ("audio_weight", self.audio_influence)] {
-                if let Some(v) = value {
-                    sliders.insert(name.into(), json!(v / 100.0));
-                }
+        let mut sliders = serde_json::Map::new();
+        for (name, value) in [("weirdness_constraint", self.weirdness), ("style_weight", self.style_influence), ("audio_weight", self.audio_influence)] {
+            if let Some(v) = value {
+                sliders.insert(name.into(), json!(v / 100.0));
             }
+        }
+        // Suno turns down a fraction here, so it's always a whole number from 0 to 4.
+        if let Some(variety) = self.variety {
+            sliders.insert("aug_creativity".into(), json!(variety.min(4)));
+        }
+        if !sliders.is_empty() {
             metadata["control_sliders"] = Value::Object(sliders);
         }
         if self.is_remix {
@@ -420,8 +598,8 @@ impl GenerateRequest {
             "tags": self.tags,
             "negative_tags": self.negative_tags,
             "mv": self.model,
-            "prompt": self.prompt,
-            "make_instrumental": self.instrumental,
+            "prompt": if self.mumbling() { "" } else { self.prompt.as_str() },
+            "make_instrumental": self.instrumental && !self.mumbling(),
             "user_uploaded_images_b64": null,
             "metadata": metadata,
             "override_fields": [],
@@ -452,7 +630,107 @@ impl GenerateRequest {
         if let Some(ids) = &self.playlist_clip_ids {
             body["playlist_clip_ids"] = json!(ids);
         }
+        if let Some(seconds) = self.length.filter(|_| !self.simple) {
+            body["duration"] = json!(song_length(seconds));
+        }
+        if let Some(stem) = &self.stem {
+            body["stem_type_id"] = json!(stem.type_id);
+            body["stem_type_group_name"] = json!(stem.group);
+            body["stem_task"] = json!(stem.task);
+            if let Some(name) = &stem.name {
+                body["stem_name"] = json!(name);
+            }
+        }
+        if let Some(id) = &self.underpainting_clip_id {
+            body["underpainting_clip_id"] = json!(id);
+        }
+        if let Some(id) = &self.overpainting_clip_id {
+            body["overpainting_clip_id"] = json!(id);
+        }
+        if let Some(id) = &self.midi_upload_id {
+            body["user_uploaded_midi_id"] = json!(id);
+        }
+        // A MIDI melody only goes with the newer description mode, as on Suno's Create page.
+        if self.simple && self.task.is_none() && (self.newer_description || self.midi_upload_id.is_some()) {
+            body["task"] = json!("agentic_thinking");
+            body["metadata"]["lyrics_model"] = json!("default");
+        }
+        if self.use_personalization {
+            body["use_personalization"] = json!(true);
+            body["do_personalize_lyrics"] = json!(self.personalize_lyrics);
+        }
+        if let Some(stem) = &self.stem_condition {
+            body["stem_condition_clip_id"] = json!(stem.clip_id);
+            body["stem_control_tags"] = json!(stem.add);
+            body["stem_condition_start_s"] = json!(stem.start);
+            body["stem_condition_end_s"] = json!(stem.end);
+            body["batch_size"] = json!(2);
+        }
+        if let Some(ids) = &self.mashup_clip_ids {
+            body["mashup_clip_ids"] = json!(ids);
+        }
+        if let Some(sample) = &self.sample {
+            body["sample_clip_ids"] = json!([sample.clip_id]);
+            body["sample_clip_starts"] = json!([sample.start]);
+            body["sample_clip_ends"] = json!([sample.end]);
+            body["sample_is_stem"] = json!([false]);
+            body["sample_is_permuted"] = json!([true]);
+        }
+        if let Some(infill) = &self.infill {
+            self.infill_fields(&mut body, infill);
+        }
         body
+    }
+
+    /// Replace section's fields, as Suno's form sends them when it has the new words only for the section: the
+    /// words as both the prompt and the section's lyrics, the section rounded to Suno's steps, and the context
+    /// Suno listens to either side. No make_instrumental or duration, which Suno leaves out here too.
+    fn infill_fields(&self, body: &mut Value, infill: &Infill) {
+        let (start, end) = (step_down(infill.start), step_up(infill.end));
+        let context_start = step_down(infill.context_start).min(start);
+        let context_end = step_up(infill.context_end).max(end);
+        let words = self.prompt.clone();
+        body["continue_clip_id"] = json!(infill.clip_id);
+        body["continued_aligned_prompt"] = json!(words);
+        body["prompt"] = json!(words);
+        body["metadata"]["infill_lyrics"] = json!(words);
+        body["metadata"]["lyrics_updated"] = json!(!words.trim().is_empty());
+        body["infill_start_s"] = json!(start);
+        body["infill_end_s"] = json!(end);
+        body["infill_dur_s"] = json!(step_up(end - start));
+        body["infill_context_start_s"] = json!(context_start);
+        body["infill_context_end_s"] = json!(context_end);
+        body["include_history_s"] = json!(step_down(start - context_start));
+        body["include_future_s"] = json!(step_down(context_end - end));
+        if let Some(object) = body.as_object_mut() {
+            object.remove("make_instrumental");
+            object.remove("duration");
+        }
+    }
+
+    /// Splits a song into its stems as Suno's Studio does: a generate with task gen_stem on Suno's stem model,
+    /// the song as continue_clip_id, and the FX stem type with group and task "Two"/"two" (vocals and
+    /// instrumental) or "Twelve"/"twelve" (up to 12 stems). Suno's web code, read 2026-12-15.
+    pub fn stem_split(clip_id: &str, title: &str, twelve: bool) -> Self {
+        let mut request = Self::new(STEM_MODEL, Mode::Custom);
+        request.title = title.to_string();
+        request.instrumental = true;
+        request.is_remix = true;
+        request.task = Some("gen_stem".into());
+        request.continue_clip_id = Some(clip_id.to_string());
+        let (group, task) = if twelve { ("Twelve", "twelve") } else { ("Two", "two") };
+        request.stem = Some(StemSplit { type_id: STEM_TYPE_FX, group: group.into(), task: task.into(), name: None });
+        request
+    }
+
+    /// Pulls one part out of a song, as Suno's Stems window does: task "extract", and Suno sends back the part
+    /// and everything but it. A group (Drums) is Split from Mix and goes with the group's own stem name (Drum
+    /// Kit); one instrument (Saxophone) is Advanced Split and goes as itself.
+    pub fn stem_extract(clip_id: &str, title: &str, part: &str) -> Self {
+        let mut request = Self::stem_split(clip_id, title, false);
+        let name = STEM_GROUPS.iter().find(|g| g.0 == part).map_or(part, |g| g.1);
+        request.stem = Some(StemSplit { type_id: STEM_TYPE_FX, group: part.into(), task: "extract".into(), name: Some(name.into()) });
+        request
     }
 
     /// The same limits the Suno web form applies, counted the same way (UTF-16 units).
@@ -765,7 +1043,9 @@ mod tests {
         let r = RemasterRequest { clip_id: "c".into(), tone: Some(50.0), clarity: Some(80.0), ..RemasterRequest::default() };
         let body = r.body();
         assert!(body.get("tone").is_none() && (body["clarity"].as_f64().unwrap() - 0.8).abs() < 1e-9);
-        assert_eq!(remaster_models(&[SunoModel { external_key: "x".into(), ..SunoModel::default() }]).len(), 4);
+        let listed = [SunoModel { external_key: "old".into(), ..SunoModel::default() }, SunoModel { external_key: "chirp-halibut".into(), is_default: true, ..SunoModel::default() }];
+        let offered: Vec<String> = remaster_models(&listed).into_iter().map(|m| m.external_key).collect();
+        assert_eq!(offered, ["chirp-halibut", "old"], "only what the plan lists, its default first");
         assert!(remaster_models(&[]).is_empty());
     }
 
@@ -792,6 +1072,93 @@ mod tests {
         r.token_provider = Some(2);
         let body = r.body();
         assert_eq!((body["metadata"]["control_sliders"]["weirdness_constraint"].as_f64(), body["token_provider"].as_i64()), (Some(0.4), Some(2)));
+    }
+
+    #[test]
+    fn variety_is_a_whole_number_and_mumble_sends_no_words() {
+        let model = |key: &str| SunoModel { external_key: key.into(), ..SunoModel::default() };
+        assert_eq!([model("chirp-junco").variety_default(), model("chirp-junco-wild").variety_default(), model("chirp-hawk").variety_default()], [Some(0), Some(0), Some(1)]);
+        assert_eq!((model("chirp-fenix").variety_default(), model("chirp-goose").variety_default()), (None, Some(1)));
+        let custom = SunoModel { custom_model_base_model: Some("chirp-junco".into()), ..model("chirp-custom-x") };
+        assert_eq!(custom.variety_default(), Some(0));
+        assert_eq!(SunoModel { major_version: Some(7.0), ..model("chirp-lark") }.variety_default(), Some(1));
+        assert!(model("chirp-junco").takes_mumble() && !model("chirp-v3-5").takes_mumble());
+        let parsed = read_models(&json!([{ "external_key": "chirp-junco", "major_version": "6", "custom_model_base_model": null }]));
+        assert_eq!(parsed[0].major_version, Some(6.0), "an odd shape doesn't lose the model");
+
+        let mut r = GenerateRequest::new("chirp-junco", Mode::Custom);
+        r.variety = Some(9);
+        r.mumble = true;
+        r.prompt = "words".into();
+        r.instrumental = true;
+        let body = r.body();
+        assert_eq!(body["metadata"]["control_sliders"]["aug_creativity"], json!(4));
+        assert_eq!((body["metadata"]["is_mumble"].as_bool(), body["prompt"].as_str(), body["make_instrumental"].as_bool()), (Some(true), Some(""), Some(false)));
+        let mut simple = GenerateRequest::new("chirp-junco", Mode::Simple);
+        simple.mumble = true;
+        assert_eq!(simple.body()["metadata"]["is_mumble"].as_bool(), Some(false), "mumble is for your own lyrics only");
+    }
+
+    #[test]
+    fn stem_splits_and_added_parts_send_what_sunos_studio_sends() {
+        let body = GenerateRequest::stem_split("song", "Rain", true).body();
+        assert_eq!((body["mv"].as_str(), body["task"].as_str(), body["continue_clip_id"].as_str()), (Some(STEM_MODEL), Some("gen_stem"), Some("song")));
+        assert_eq!((body["stem_type_id"].as_i64(), body["stem_type_group_name"].as_str(), body["stem_task"].as_str()), (Some(91), Some("Twelve"), Some("twelve")));
+        assert!(body.get("stem_name").is_none() && body["metadata"]["is_remix"].as_bool() == Some(true) && body["title"] == json!("Rain"));
+        assert_eq!(GenerateRequest::stem_split("song", "", false).body()["stem_task"], json!("two"));
+        let drums = GenerateRequest::stem_extract("song", "Rain", "Drums").body();
+        assert_eq!((drums["stem_task"].as_str(), drums["stem_type_group_name"].as_str(), drums["stem_name"].as_str()), (Some("extract"), Some("Drums"), Some("Drum Kit")));
+        let sax = GenerateRequest::stem_extract("song", "Rain", "Saxophone").body();
+        assert_eq!((sax["stem_type_group_name"].as_str(), sax["stem_name"].as_str()), (Some("Saxophone"), Some("Saxophone")));
+        assert!(STEM_INSTRUMENTS.windows(2).all(|w| w[0] < w[1]), "the instruments stay in order with no repeats");
+        assert_eq!([song_length(3), song_length(92), song_length(93), song_length(999)], [10, 90, 95, 360]);
+        let mut sized = GenerateRequest::new("chirp-junco", Mode::Custom);
+        sized.length = Some(120);
+        assert_eq!(sized.body()["duration"], json!(120));
+        sized.simple = true;
+        assert!(sized.body().get("duration").is_none(), "Suno ignores length in description mode, so it isn't sent");
+    }
+
+    #[test]
+    fn midi_sections_mashups_and_samples_send_sunos_fields() {
+        let mut midi = GenerateRequest::new("chirp-junco", Mode::Simple);
+        midi.description = Some("piano".into());
+        midi.midi_upload_id = Some("m1".into());
+        let body = midi.body();
+        assert_eq!((body["user_uploaded_midi_id"].as_str(), body["task"].as_str(), body["metadata"]["lyrics_model"].as_str()), (Some("m1"), Some("agentic_thinking"), Some("default")));
+
+        let mut section = GenerateRequest::new("chirp-hawk", Mode::Custom);
+        section.prompt = "new words".into();
+        section.task = Some("infill".into());
+        section.length = Some(60);
+        section.infill = Some(Infill::new("song", 30.01, 45.0, 50.0));
+        let body = section.body();
+        assert_eq!((body["infill_start_s"].as_f64(), body["infill_end_s"].as_f64(), body["infill_dur_s"].as_f64()), (Some(30.0), Some(45.0), Some(15.0)));
+        assert_eq!((body["infill_context_start_s"].as_f64(), body["infill_context_end_s"].as_f64()), (Some(15.0), Some(50.0)));
+        assert_eq!((body["include_history_s"].as_f64(), body["include_future_s"].as_f64()), (Some(15.0), Some(5.0)));
+        assert_eq!((body["continue_clip_id"].as_str(), body["metadata"]["infill_lyrics"].as_str()), (Some("song"), Some("new words")));
+        assert!(body.get("make_instrumental").is_none() && body.get("duration").is_none());
+
+        let mut newer = GenerateRequest::new("chirp-junco", Mode::Simple);
+        newer.newer_description = true;
+        newer.use_personalization = true;
+        let body = newer.body();
+        assert_eq!((body["task"].as_str(), body["use_personalization"].as_bool(), body["do_personalize_lyrics"].as_bool()), (Some("agentic_thinking"), Some(true), Some(false)));
+        let mut around = GenerateRequest::new("chirp-hawk", Mode::Custom);
+        around.stem_condition = Some(StemCondition { clip_id: "drums".into(), add: "add bass".into(), start: Some(0.0), end: None });
+        let body = around.body();
+        assert_eq!((body["stem_condition_clip_id"].as_str(), body["stem_control_tags"].as_str(), body["batch_size"].as_i64()), (Some("drums"), Some("add bass"), Some(2)));
+        assert!(body.get("use_personalization").is_none() && body.get("task").is_none());
+
+        let mut mix = GenerateRequest::new("chirp-hawk", Mode::Custom);
+        mix.mashup_clip_ids = Some(vec!["a".into(), "b".into()]);
+        mix.sample = Some(Sample { clip_id: "c".into(), start: Some(10.0), end: None });
+        let body = mix.body();
+        assert_eq!((body["mashup_clip_ids"].clone(), body["sample_clip_ids"].clone(), body["sample_clip_starts"].clone()), (json!(["a", "b"]), json!(["c"]), json!([10.0])));
+        let mut add = GenerateRequest::new("chirp-crow", Mode::Custom);
+        add.underpainting_clip_id = Some("voice".into());
+        let body = add.body();
+        assert!(body["underpainting_clip_id"] == json!("voice") && body.get("overpainting_clip_id").is_none() && body.get("stem_task").is_none());
     }
 
     #[test]

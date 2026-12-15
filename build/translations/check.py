@@ -90,7 +90,21 @@ def v2_keys():
         if path.endswith('create_window.rs'):
             keys += [rust_unescape(m.group(2)) for m in CREATE_FIELD.finditer(text)]
             keys += [rust_unescape(m.group(1)) for m in CREATE_PAIR.finditer(text)]
-        if path.endswith(('making.rs', 'editing.rs', 'personas.rs', 'extras.rs')):
+        if os.sep + 'tinpan-mobile' + os.sep in path:
+            # The phone's own helpers, translated where they're shown: check("live_lyrics", "Live lyrics: ..."),
+            # entry("Download marked songs", json!(...)), and the help parts in helping.rs's HELP list.
+            keys += [rust_unescape(m.group(1)) for m in re.finditer(r'\bcheck\(\s*"[^"]*",\s*' + RUST_TEXT, text)]
+            keys += [rust_unescape(m.group(1)) for m in re.finditer(r'\bentry\(\s*' + RUST_TEXT + r'\s*,', text)]
+            if path.endswith('helping.rs') and 'const HELP' in text:
+                help_list = text.split('const HELP', 1)[1].split('];', 1)[0]
+                keys += [rust_unescape(m.group(1)) for m in re.finditer(RUST_TEXT, help_list)]
+        if path.endswith('create.rs') and 'STEM_GROUPS' in text:
+            # Split from Mix's parts: ("Drums", "Drum Kit", "Drums"), the last shown in Pull out one part.
+            groups_table = text.split('pub const STEM_GROUPS', 1)[1].split('];', 1)[0]
+            keys += [rust_unescape(m.group(1)) for m in re.finditer(r'\("[^"]*",\s*"[^"]*",\s*' + RUST_TEXT + r'\)', groups_table)]
+        # What a form makes, said when no model on the plan can: app.models_for("cover", "covers", ...).
+        keys += [rust_unescape(m.group(1)) for m in re.finditer(r'\bmodels_for\(\s*"[^"]*",\s*' + RUST_TEXT, text)]
+        if path.endswith(('making.rs', 'editing.rs', 'personas.rs', 'extras.rs', 'stems.rs', 'sections.rs')):
             keys += [rust_unescape(m.group(1)) for m in TOOL_FIELD.finditer(text)]
             keys += [rust_unescape(m.group(2)) for m in TOOL_SLIDER_BOX.finditer(text)]
             keys += [rust_unescape(m.group(1)) for m in WORD_PAIRS.finditer(text)]
@@ -156,6 +170,8 @@ def v2_command_groups():
     # Each form in making.rs is one function; the Style buttons it adds are its too.
     making = open(os.path.join(V2, 'tinpan', 'src', 'making.rs'), encoding='utf-8').read()
     making += open(os.path.join(V2, 'tinpan', 'src', 'editing.rs'), encoding='utf-8').read()
+    making += open(os.path.join(V2, 'tinpan', 'src', 'stems.rs'), encoding='utf-8').read()
+    making += open(os.path.join(V2, 'tinpan', 'src', 'sections.rs'), encoding='utf-8').read()
     style_buttons = [rust_unescape(m.group(1)) for m in TOOL_FIELD.finditer(making.split('fn form_style_buttons', 1)[1].split('    pub(crate) fn', 1)[0])]
     for chunk in making.split('    pub(crate) fn ')[1:]:
         labels = [rust_unescape(m.group(1)) for m in TOOL_FIELD.finditer(chunk)]

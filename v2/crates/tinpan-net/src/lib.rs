@@ -31,7 +31,7 @@ pub struct VoiceDetails {
 }
 
 use download::{after_download, clean, download, download_all};
-use upload::upload_song;
+use upload::{rendered_clip, upload_song};
 
 /// One song's batch edit: its id, new title, new styles and public or not (None leaves each as it is).
 pub type MetadataUpdate = (String, Option<String>, Option<String>, Option<bool>);
@@ -109,6 +109,12 @@ pub enum Command {
     /// Starts songs; first asks whether Suno wants a captcha, unless the request already carries its token.
     /// `job` is a song made from another (extend, cover), which says it started differently.
     Generate { request: Box<GenerateRequest>, model_takes_voice: Option<bool>, job: bool },
+    /// Sends a MIDI file to Suno, then makes the song with it (Create, Melody from a MIDI file).
+    /// Places songs one after another in a Suno Studio project and exports them as one song.
+    JoinInStudio { title: String, parts: Vec<(String, f64)> },
+    /// Suno's summary of your taste (My taste).
+    MyTaste,
+    GenerateWithMidi { request: Box<GenerateRequest>, midi: std::path::PathBuf, model_takes_voice: Option<bool> },
     /// `workspace_id`: the workspace the remaster goes in; None for My Workspace.
     Remaster { request: Box<RemasterRequest>, workspace_id: Option<String> },
     /// A song's words for the Cover form: stored, or its timed lyrics.
@@ -331,6 +337,8 @@ pub enum Response {
     /// The verified file and its version, or what to say.
     UpdateDownloaded(Result<(PathBuf, String), String>),
     LyricsWritten { title: Option<String>, text: String },
+    /// Suno's summary of your taste; None when it has none yet.
+    MyTaste(Option<String>),
     SongsChecked(Result<Vec<SunoClip>, Error>),
     StyleBoosted { style: String, to_form: bool },
     StyleIdeas { ideas: Vec<String>, to_form: bool },
@@ -463,7 +471,7 @@ impl Command {
     fn is_long(&self) -> bool {
         // Fetching a song to play (several MB), and lyrics that may need Suno to time them first (up to a minute
         // or more), run apart too, so a like or the next page never waits behind them.
-        matches!(self, Command::FetchSong { .. } | Command::Lyrics { .. } | Command::CoverLyrics { .. } | Command::ExistingStems { .. } | Command::Creator { .. } | Command::OpenLink { .. } | Command::SearchSuno { .. } | Command::Autoplay { .. } | Command::ListenStart | Command::ListenSaveProfile { .. } | Command::ListenSend { .. } | Command::ListenSkip { .. } | Command::VoiceSinging { .. } | Command::VoiceCheck { .. } | Command::TrainModel { .. } | Command::Download { .. } | Command::DownloadThroughSuno { .. } | Command::Clean { .. } | Command::DownloadAll { .. } | Command::WriteLyrics { .. } | Command::Cowrite { .. } | Command::BoostStyle { .. } | Command::MakeVideo { .. } | Command::DownloadUpdate { .. } | Command::UploadSong { .. } | Command::TimedLyrics { .. } | Command::Mashup { .. } | Command::SongCover { .. } | Command::PlaylistCover { .. } | Command::CheckForUpdates { .. })
+        matches!(self, Command::FetchSong { .. } | Command::Lyrics { .. } | Command::CoverLyrics { .. } | Command::ExistingStems { .. } | Command::Creator { .. } | Command::OpenLink { .. } | Command::SearchSuno { .. } | Command::Autoplay { .. } | Command::ListenStart | Command::ListenSaveProfile { .. } | Command::ListenSend { .. } | Command::ListenSkip { .. } | Command::VoiceSinging { .. } | Command::VoiceCheck { .. } | Command::TrainModel { .. } | Command::Download { .. } | Command::DownloadThroughSuno { .. } | Command::Clean { .. } | Command::DownloadAll { .. } | Command::WriteLyrics { .. } | Command::Cowrite { .. } | Command::BoostStyle { .. } | Command::MakeVideo { .. } | Command::DownloadUpdate { .. } | Command::UploadSong { .. } | Command::JoinInStudio { .. } | Command::TimedLyrics { .. } | Command::Mashup { .. } | Command::SongCover { .. } | Command::PlaylistCover { .. } | Command::CheckForUpdates { .. })
     }
 }
 
@@ -751,6 +759,21 @@ fn run(api: &SunoApi, command: Command, report: &dyn Fn(Response)) -> Vec<Respon
                 Err(e) => Response::Failed(e),
             }]
         }
+        Command::GenerateWithMidi { mut request, midi, model_takes_voice } => match api.upload_midi(&tinpan_core::update::client(), &midi) {
+            Ok(upload_id) => {
+                request.midi_upload_id = Some(upload_id);
+                return run(api, Command::Generate { request, model_takes_voice, job: false }, report);
+            }
+            Err(e) => vec![Response::Failed(e)],
+        },
+        Command::JoinInStudio { title, parts } => {
+            let progress = |message: &str| report(Response::Progress(message.to_string()));
+            match api.assemble_and_render_studio_song(&title, &parts, &progress).and_then(|id| rendered_clip(api, &id)) {
+                Ok(clip) => return started_in_workspace(api, vec![clip], true, None),
+                Err(e) => vec![Response::Failed(e)],
+            }
+        }
+        Command::MyTaste => vec![api.my_taste().map(Response::MyTaste).unwrap_or_else(Response::Failed)],
         Command::WriteLyrics { topic } => vec![api.write_lyrics(&topic).map(|result| Response::LyricsWritten { title: result.title, text: result.text.unwrap_or_default() }).unwrap_or_else(Response::Failed)],
         Command::BoostStyle { style, lyrics, instrumental, to_form } => vec![api.boost_style(&style, lyrics.as_deref(), instrumental).map(|style| Response::StyleBoosted { style, to_form }).unwrap_or_else(Response::Failed)],
         Command::StyleIdeas { to_form } => vec![api.style_ideas().map(|ideas| Response::StyleIdeas { ideas, to_form }).unwrap_or_else(Response::Failed)],

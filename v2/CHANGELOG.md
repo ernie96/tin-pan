@@ -1,5 +1,34 @@
 # Tin Pan 2 changes
 
+## Not released yet
+
+- Suno's v6.1 and v6.1-wild models show in the Model lists once your plan offers them.
+- The Create window has Variety (v6 and later): 0 keeps the songs closest to what you asked, 4 lets them stray
+  the most, and Let Suno choose starts where Suno's own form does. Under your own lyrics, Song length asks for 10
+  seconds to 6 minutes (v6 and later), and Mumble has the singer sing sounds instead of words. Reuse prompt fills
+  all three in, and song details show Variety and Mumble.
+- Song menu, Make from it: Split into 12 stems is Suno's Auto Split (50 credits, Pro and Premier). Pull out one
+  part takes out one group such as drums (Split from Mix) or one of about 240 instruments (Advanced Split,
+  Premier), and sends back the part and the song without it. Suno makes two versions of each stem, and Its stems
+  lists them. Add vocals sings your lyrics over a song's music, and Add instrumental makes music under a song's
+  singing.
+- The Create window is now one form laid out like Cover's, with a single Create button: a description with the
+  Lyrics box empty lets Suno write the words, and words in the Lyrics box are used as they are. Write lyrics and
+  Rewrite my lyrics now put their result straight into the Lyrics box, and Back to my words undoes it.
+- Create can follow a melody from a MIDI file, chosen under the description, as Suno's own Create form does.
+- Song menu, Make from it: Replace a section (up to two minutes, with new words or none), Mashup with the marked
+  song, and Sample it. The Cover form gained Mumble, Variety and Song length.
+- Remaster offers only the models Suno lists for your plan, newest first; the older ones it added are gone.
+- My taste: the Create window can let Suno shape a song, and its lyrics, by what you make and like, and the
+  Account menu's My taste reads out Suno's own summary of your taste.
+- Descriptions now use Suno's newer description mode, as its Create page does; a check box in the Create window
+  switches back to the older one, which a persona always uses.
+- Song menu, Make from it: Build a song around it keeps a song (best a stem) and makes a song around it with what
+  you say to add. Join the marked songs in Studio places them one after another in a Suno Studio project and
+  exports one song: the first part of Studio in Tin Pan. Joining hasn't been tried against Suno yet.
+- Mumble hasn't worked on the account it was tried on: Suno turned it off for that account, as it does for
+  accounts without the feature. The rest was tried against Suno before release.
+
 ## 2.13.0
 
 - Tin Pan for iPhone, a work in progress: TinPan.ipa, for iOS 15 or later. It isn't signed, so you sign and

@@ -7,7 +7,7 @@ use crate::i18n::{t, tf};
 
 /// Suno's replies sometimes carry null, or a number as text, where a count or a yes/no usually is
 /// ("play_count": null). Read strictly, one such field would drop the whole song from the list.
-mod lenient {
+pub(crate) mod lenient {
     use serde::{Deserialize, Deserializer};
     use serde_json::Value;
 
@@ -238,6 +238,9 @@ impl SunoClip {
         if meta.and_then(|m| m.make_instrumental) == Some(true) {
             lines.push(t("Instrumental"));
         }
+        if meta.and_then(|m| m.is_mumble) == Some(true) {
+            lines.push(t("Mumble vocals"));
+        }
         if let Some(description) = text(|m| &m.gpt_description_prompt) {
             lines.push(tf("Description: {0}", &[&description]));
         }
@@ -257,6 +260,9 @@ impl SunoClip {
             }
             if let Some(v) = audio {
                 lines.push(tf("Audio influence: {0}%", &[&v]));
+            }
+            if let Some(v) = m.variety() {
+                lines.push(tf("Variety: {0} of 4", &[&v]));
             }
         }
         if let Some(model) = self.model_name.as_deref().filter(|m| !m.is_empty()) {
@@ -333,6 +339,12 @@ pub struct ClipMetadata {
     pub gpt_description_prompt: Option<String>,
     #[serde(deserialize_with = "lenient::opt_flag")]
     pub make_instrumental: Option<bool>,
+    /// The length asked for, in seconds, when the song was made with one (Suno's form sends it as duration).
+    #[serde(deserialize_with = "lenient::opt_number")]
+    pub gen_duration: Option<f64>,
+    /// Sung sounds instead of words (Suno's Mumble lyrics mode).
+    #[serde(deserialize_with = "lenient::opt_flag")]
+    pub is_mumble: Option<bool>,
     #[serde(deserialize_with = "lenient::opt_number")]
     pub avg_bpm: Option<f64>,
     /// The styles the song was told to leave out.
@@ -388,6 +400,13 @@ impl ClipMetadata {
             percent(nested("style_weight").or(self.style_weight)),
             percent(nested("audio_weight").or(self.audio_weight)),
         ]
+    }
+
+    /// Variety, 0 to 4, when the song says (control_sliders.aug_creativity).
+    pub fn variety(&self) -> Option<u8> {
+        let value = self.control_sliders.as_ref()?.get("aug_creativity")?;
+        let number = value.as_f64().or_else(|| value.as_str().and_then(|s| s.trim().parse().ok()))?;
+        (number.fract() == 0.0 && (0.0..=4.0).contains(&number)).then_some(number as u8)
     }
 
     /// The song this one was made from, when its own details say: a cover's song, or the first song an

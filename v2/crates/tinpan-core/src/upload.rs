@@ -566,7 +566,30 @@ impl SunoApi {
         }
         Ok(ticket.id)
     }
+
+    /// Sends a MIDI file for a song to follow, as Suno's Create form attaches one: POST /api/uploads/midi/
+    /// with its extension, the file to storage, then upload-finish, whose upload_id the song is made with.
+    pub fn upload_midi(&self, storage: &Client, path: &Path) -> Result<String> {
+        let extension = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+        if extension != "mid" && extension != "midi" {
+            return Err(Error::api(t("Choose a MIDI file (.mid or .midi).")));
+        }
+        if std::fs::metadata(path).map(|m| m.len()).unwrap_or(0) > MAX_MIDI_BYTES {
+            return Err(Error::api(t("That MIDI file is too big for Suno.")));
+        }
+        let ticket = read_ticket(&self.send(Method::POST, "/api/uploads/midi/", Some(&json!({ "extension": extension })))?)?;
+        let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        if post_to_storage(storage, &ticket, path, &name).is_err() {
+            log::warn!("MIDI storage POST failed");
+            return Err(upload_failed());
+        }
+        let reply = self.send(Method::POST, &format!("/api/uploads/midi/{}/upload-finish/", crate::api::escape(&ticket.id)), Some(&json!({})))?;
+        Ok(sj::try_read_string(&reply, "upload_id").filter(|id| !id.is_empty()).unwrap_or(ticket.id))
+    }
 }
+
+/// MIDI files are small; this keeps a wrongly chosen file from being sent.
+const MAX_MIDI_BYTES: u64 = 5 * 1024 * 1024;
 
 /// The signed fields first, then the file, as the storage's POST policy expects. Err(true) is worth a retry.
 fn post_to_storage(storage: &Client, ticket: &Ticket, path: &Path, file_name: &str) -> std::result::Result<(), bool> {
