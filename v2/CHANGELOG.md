@@ -1,5 +1,14 @@
 # Tin Pan 2 changes
 
+## 2.13.0
+
+- Tin Pan for iPhone, a work in progress: TinPan.ipa, for iOS 15 or later. It isn't signed, so you sign and
+  install it yourself with Sideloadly or AltStore and your Apple ID. It has the same features as the Android app,
+  but it has been tried on only one iPhone, and parts of it don't work yet. Signing in with Google on Suno's page,
+  with your Google password, works; the Sign in with Google button above the page fails with a passkey. Please
+  report what you find (More options, Report a problem). v2/README-iOS.md covers installing it.
+- Nothing has changed in the desktop and Android apps.
+
 ## 2.12.0
 
 - Tin Pan for Android, a first test release: TinPan.apk, for 64-bit phones on Android 8.0 or later. It has the

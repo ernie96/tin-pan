@@ -8,7 +8,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "2.12.0"
+    MARKETING_VERSION: "2.13.0"
     CURRENT_PROJECT_VERSION: "1"
     # Unsigned until there's a signing identity: the simulator needs none.
     CODE_SIGNING_ALLOWED: "NO"

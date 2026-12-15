@@ -1,30 +1,29 @@
 # Tin Pan on iPhone
 
-Tin Pan for iPhone is being built and has no release yet. It's built on the same Tin Pan code as the desktop and
-Android apps, so it has the same features, worded the same way, in the same four languages. It has only been started
-in the iPhone simulator on GitHub's Macs. Nobody has run it on a real iPhone, or signed in to Suno with it, yet.
+Tin Pan for iPhone is a work in progress, first released with 2.13.0. Expect things that don't work yet, and
+please report them (More options, Report a problem). It's built on the same Tin Pan code as the desktop and Android
+apps, so it has the same features, worded the same way, in the same four languages. So far it has been tried on one
+iPhone and in the simulator on GitHub's Macs.
 
 It needs iOS 15 or later. It speaks through VoiceOver, and how much it says is set in Settings, Tin Pan speaks.
 
 ## Getting it
 
-There is no App Store listing, and no signed build, because that needs an Apple developer account. Each change to
-main is built on GitHub (`.github/workflows/build-ios.yml`) as an unsigned app, kept for 30 days as that run's
-TinPan-iPhone download (TinPan-unsigned.ipa).
+There is no App Store listing, and no signed build, because that needs an Apple developer account. Each release
+has TinPan.ipa, an unsigned app. Each change to main is also built on GitHub (`.github/workflows/build-ios.yml`)
+and kept for 30 days as that run's TinPan-iPhone download (TinPan-unsigned.ipa).
 
 To put it on your iPhone, sign it with your own Apple ID, using Sideloadly (on Windows or a Mac) or AltStore. With a
 free Apple ID, the app stops opening after 7 days, and you sign and install it again.
 
 ## Signing in
 
-Sign in, in More options, opens Suno's own sign-in page. For a Suno account that signs in with Google, use Sign
-in with Google, the button above the page: Google doesn't allow its sign-in inside an app's page. The iPhone asks
-whether Tin Pan may use suno.com to sign in; after Continue, Safari's sign-in sheet opens with the Google accounts
-saved in Safari, and the page closes by itself once you're signed in. Other ways of signing in (email, Apple,
-Discord and the rest) work on Suno's page as they do on the desktop.
+Sign in, in More options, opens Suno's own sign-in page, with a Sign in with Google button above it.
 
-The sheet's sign-in comes back the way Suno's own iPhone app's does, since Suno's sign-in service only sends it to
-addresses Suno has allowed.
+For a Suno account that signs in with Google, signing in with Google on Suno's page, with your Google password, is
+what has worked so far. Sign in with Google, the button above the page, opens Safari's sign-in sheet; signing in
+there with a passkey has failed, and it's still being worked on. Other ways of signing in (email, Apple, Discord
+and the rest) are on Suno's page, as on the desktop.
 
 ## The main screen
 
@@ -69,9 +68,10 @@ in Settings go next to each song.
 
 ## Not finished on iPhone
 
-- It hasn't been run on a real iPhone.
-- There's no signed build, release or App Store listing. Check for updates finds nothing, since no release has a
-  TinPan.ipa.
+- It has been tried on only one iPhone, and much of it hasn't been tried on a phone at all.
+- Sign in with Google, the button above Suno's page, fails with a passkey.
+- There's no signed build or App Store listing. Check for updates opens the release page, and you sign and install
+  the new TinPan.ipa yourself.
 
 ## Building it yourself
 

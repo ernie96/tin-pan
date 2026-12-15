@@ -3,12 +3,17 @@ name: Build 2.x for iPhone
 # Builds Tin Pan for iPhone on GitHub's Macs whenever main changes: Tin Pan's own code (crates/tinpan-mobile) for
 # the simulator and for phones, then the app with XcodeGen and Xcode. The app is started in the simulator by its UI
 # tests. The phone build is unsigned (there's no Apple signing identity yet) and kept as TinPan-unsigned.ipa, for a
-# tool such as AltStore or Sideloadly to sign with your own Apple ID.
+# tool such as AltStore or Sideloadly to sign with your own Apple ID. A tag's build is added to its release as
+# TinPan.ipa, the name the phone's update check looks for.
 on:
   push:
     branches: [main]
+    tags: ['v2.*']
     paths: ['v2/**', '.github/workflows/build-ios.yml']
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -88,6 +93,26 @@ jobs:
           name: TinPan-iPhone
           path: TinPan-unsigned.ipa
           retention-days: 30
+
+      # The release is made by release-v2.yml on Windows; this waits for it (up to 40 minutes), as
+      # attach-to-release.sh does for the other builds.
+      - name: Add it to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' v2/Cargo.toml | head -n 1)
+          [ "v$version" = "$TAG" ] || { echo "Tag $TAG does not match version $version in v2/Cargo.toml."; exit 1; }
+          cp TinPan-unsigned.ipa TinPan.ipa
+          tries=0
+          until gh release view "$TAG" >/dev/null 2>&1; do
+            tries=$((tries + 1))
+            [ "$tries" -le 80 ] || { echo "No release for $TAG after 40 minutes; did Release 2.x fail?"; exit 1; }
+            echo "Waiting for the $TAG release..."
+            sleep 30
+          done
+          gh release upload "$TAG" TinPan.ipa --clobber
 
       - uses: actions/upload-artifact@v4
         if: always()
