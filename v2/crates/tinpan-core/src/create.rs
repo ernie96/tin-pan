@@ -86,10 +86,16 @@ impl SunoModel {
     /// Whether the model does a task ("cover", "extend") with exactly these sources, as Suno's web helpers check
     /// it. A model that lists nothing is given the benefit of the doubt, with Suno's older fixed table.
     pub fn supports(&self, task: &str, conditions: &[&str]) -> bool {
+        let capability = capability_of(task);
         if let Some(c) = self.capabilities.as_ref().filter(|c| !c.is_empty())
-            && !c.iter().any(|x| x == "all" || x == task)
+            && !c.iter().any(|x| x == "all" || x == capability)
         {
             return false;
+        }
+        // Suno's list of combinations never names these sources, on any model; its site goes by the capability
+        // alone for them, so their absence says nothing (a plan's live list, 2026-12-17).
+        if conditions.iter().any(|c| UNLISTED_CONDITIONS.contains(c)) {
+            return true;
         }
         if let Some(allowed) = self.allowed_condition_combinations.as_ref().filter(|a| !a.is_empty()) {
             return allowed.iter().any(|a| a.len() == conditions.len() && conditions.iter().all(|c| a.iter().any(|x| x == c)));
@@ -150,6 +156,19 @@ impl SunoModel {
             "chirp-v4" => "chirp-v4-tau".into(),
             key => key.into(),
         }
+    }
+}
+
+/// The sources Suno's allowed_condition_combinations leaves out altogether.
+const UNLISTED_CONDITIONS: [&str; 3] = ["mashup", "sample", "stem_condition"];
+
+/// The capability a model lists for a task, where Suno names the two differently (its web code's own map).
+fn capability_of(task: &str) -> &str {
+    match task {
+        "mashup_condition" => "mashup",
+        "sample_condition" => "sample",
+        "stem_condition" => "generate_stem",
+        other => other,
     }
 }
 
@@ -679,10 +698,8 @@ impl GenerateRequest {
         if let Some(id) = &self.midi_upload_id {
             body["user_uploaded_midi_id"] = json!(id);
         }
-        // A MIDI melody only goes with the newer description mode, as on Suno's Create page.
-        if self.simple && self.task.is_none() && (self.newer_description || self.midi_upload_id.is_some()) {
-            body["task"] = json!("agentic_thinking");
-            body["metadata"]["lyrics_model"] = json!("default");
+        if self.simple {
+            self.description_fields(&mut body);
         }
         if self.use_personalization {
             body["use_personalization"] = json!(true);
@@ -709,6 +726,30 @@ impl GenerateRequest {
             self.infill_fields(&mut body, infill);
         }
         body
+    }
+
+    /// How a description goes with a style, as Suno's Create page sends it. The newer mode takes the style as
+    /// attached_styles and has no place for excluded styles, so those use the older one, as on Suno's page; the
+    /// older one only keeps your style when it goes as your own (create_mode custom, tags overridden). A style
+    /// left in plain tags is ignored either way (tried against Suno 2026-12-17).
+    fn description_fields(&self, body: &mut Value) {
+        let (styled, excluding) = (!self.tags.trim().is_empty(), !self.negative_tags.trim().is_empty());
+        // A MIDI melody only goes with the newer mode.
+        let newer = self.task.is_none() && (self.midi_upload_id.is_some() || (self.newer_description && !excluding));
+        if newer {
+            body["task"] = json!("agentic_thinking");
+            body["metadata"]["lyrics_model"] = json!("default");
+            if styled {
+                body["attached_styles"] = json!(self.tags);
+                body["tags"] = json!("");
+            }
+        } else if styled || excluding {
+            body["metadata"]["create_mode"] = json!("custom");
+            body["metadata"]["lyrics_model"] = json!("default");
+            if styled {
+                body["override_fields"] = json!(["tags"]);
+            }
+        }
     }
 
     /// Replace section's fields, as Suno's form sends them when it has the new words only for the section: the
@@ -1146,6 +1187,37 @@ mod tests {
         assert_eq!(sized.body()["duration"], json!(120));
         sized.simple = true;
         assert!(sized.body().get("duration").is_none(), "Suno ignores length in description mode, so it isn't sent");
+    }
+
+    #[test]
+    fn a_plans_models_do_what_the_list_of_combinations_never_names() {
+        // A v6 model and a custom one, as GET /api/billing/info/ listed them on 2026-12-17.
+        let listed = read_models(&json!([
+            { "external_key": "chirp-hawk", "capabilities": ["underpainting", "all"], "allowed_condition_combinations": [["extend"], ["cover"], ["infill"], ["persona"], ["playlist"], ["underpaint"], ["overpaint"]] },
+            { "external_key": "chirp-custom:x", "capabilities": ["generate", "cover", "sample", "mashup", "generate_stem"], "allowed_condition_combinations": [["extend"], ["cover"]] },
+            { "external_key": "chirp-old", "capabilities": ["generate", "cover"], "allowed_condition_combinations": [["cover"]] }
+        ]));
+        for (task, condition) in [("mashup_condition", "mashup"), ("sample_condition", "sample"), ("stem_condition", "stem_condition")] {
+            let fits: Vec<String> = models_for(&listed, task, &[condition]).into_iter().map(|m| m.external_key).collect();
+            assert_eq!(fits, ["chirp-hawk", "chirp-custom:x"], "{task}");
+        }
+        assert!(listed[0].supports("infill", &["infill"]) && !listed[1].supports("infill", &["infill"]));
+    }
+
+    #[test]
+    fn a_description_keeps_its_style_title_and_excluded_styles() {
+        let mut r = GenerateRequest::new("chirp-junco", Mode::Simple);
+        (r.description, r.newer_description) = (Some("a walk".into()), true);
+        (r.title, r.tags) = ("Walk".into(), "death metal".into());
+        let body = r.body();
+        assert_eq!((body["task"].as_str(), body["attached_styles"].as_str(), body["tags"].as_str(), body["title"].as_str()), (Some("agentic_thinking"), Some("death metal"), Some(""), Some("Walk")));
+        r.negative_tags = "guitar".into();
+        let body = r.body();
+        assert!(body.get("task").is_none() && body.get("attached_styles").is_none());
+        assert_eq!((body["tags"].as_str(), body["override_fields"].clone(), body["metadata"]["create_mode"].as_str()), (Some("death metal"), json!(["tags"]), Some("custom")));
+        assert_eq!((body["negative_tags"].as_str(), body["gpt_description_prompt"].as_str()), (Some("guitar"), Some("a walk")));
+        (r.tags, r.negative_tags, r.newer_description) = (String::new(), String::new(), false);
+        assert_eq!(r.body()["metadata"]["create_mode"], json!("simple"), "nothing to keep, so the plain older mode");
     }
 
     #[test]

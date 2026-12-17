@@ -306,10 +306,21 @@ impl SunoApi {
             None,
         )?;
         let root = sj::parse(&get_reply)?;
-        let mut state = root.get("state").and_then(Value::as_object)
+        let state = root.get("state").and_then(Value::as_object)
             .ok_or_else(|| Error::api(t("Suno returned a Studio project without arrangement state.")))?
             .clone();
+        self.arrange_and_render(&project_id, state, title, parts, on_progress)
+    }
 
+    /// Places clips one after another on a project's audio track, saves it and exports it as one song.
+    pub(crate) fn arrange_and_render(
+        &self,
+        project_id: &str,
+        mut state: serde_json::Map<String, Value>,
+        title: &str,
+        parts: &[(String, f64)],
+        on_progress: &dyn Fn(&str),
+    ) -> Result<String> {
         let bps = state.get("timing").and_then(|t| t.get("bps")).and_then(Value::as_f64)
             .or_else(|| state.get("timing").and_then(|t| t.get("fallbackBPS")).and_then(Value::as_f64))
             .unwrap_or(2.0)
@@ -327,30 +338,7 @@ impl SunoApi {
 
         let (mut audio_track, is_new_track) = match track_idx {
             Some(idx) => (tracks.remove(idx), false),
-            None => {
-                let tid = uuid::Uuid::new_v4().to_string();
-                (json!({
-                    "type": "audio",
-                    "id": tid,
-                    "input": null,
-                    "color": "#02AF4A",
-                    "name": "Audio Track",
-                    "clips": [],
-                    "clipCreationIntents": [],
-                    "height": 86,
-                    "solo": false,
-                    "mute": false,
-                    "arm": false,
-                    "amplitude": 1.0,
-                    "balance": 0.0,
-                    "instrument": { "type": "song" },
-                    "soloTakeLaneId": null,
-                    "takeLanesExpanded": false,
-                    "takeLanes": [],
-                    "signalChain": [],
-                    "routingMode": "linear"
-                }), true)
-            }
+            None => (crate::studio::audio_track(), true),
         };
 
         let track_id = audio_track.get("id").and_then(Value::as_str).unwrap_or("default-track").to_string();
@@ -451,7 +439,7 @@ impl SunoApi {
         thread::sleep(Duration::from_millis(1000));
         let fresh_reply = self.send(
             Method::GET,
-            &format!("/api/studio/project/{}", crate::api::escape(&project_id)),
+            &format!("/api/studio/project/{}", crate::api::escape(project_id)),
             None,
         )?;
         let fresh_root = sj::parse(&fresh_reply)?;
@@ -488,7 +476,17 @@ impl SunoApi {
             render_body["studio_project_version_id"] = json!(v_id);
         }
 
-        let render_reply = self.send(Method::POST, "/api/studio/render-state", Some(&render_body))?;
+        // Suno answers 404 until it has the version just saved, a few seconds at most.
+        let mut tries = 0;
+        let render_reply = loop {
+            match self.send(Method::POST, "/api/studio/render-state", Some(&render_body)) {
+                Err(Error::Api { status: Some(404), .. }) if tries < RENDER_RETRIES => {
+                    tries += 1;
+                    thread::sleep(Duration::from_secs(3));
+                }
+                other => break other?,
+            }
+        };
         let rendered_clip_id = sj::try_read_string(&render_reply, "id")
             .ok_or_else(|| Error::api(t("Suno couldn't render the song in Studio.")))?;
 
@@ -587,6 +585,9 @@ impl SunoApi {
         Ok(sj::try_read_string(&reply, "upload_id").filter(|id| !id.is_empty()).unwrap_or(ticket.id))
     }
 }
+
+/// How often an export Suno can't find yet is asked for again.
+const RENDER_RETRIES: u32 = 5;
 
 /// MIDI files are small; this keeps a wrongly chosen file from being sent.
 const MAX_MIDI_BYTES: u64 = 5 * 1024 * 1024;

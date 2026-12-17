@@ -1,5 +1,21 @@
 # Tin Pan 2 changes
 
+## 2.14.1
+
+- Fixed: Mashup with the marked song, Sample it and Build a song around it refused to start in 2.14.0, saying none of
+  your plan's models could make them. Tin Pan was going by a list from Suno that never mentions them.
+- Fixed: with a description, the Style box was ignored, and the Voice choice with it. The style you type is now used.
+  Exclude styles with a description works too: Tin Pan switches to Suno's older description mode for it.
+- Fixed: the Title box was ignored with a description.
+- Fixed: Join the marked songs in Studio used the first song's own Studio project, which could have changed an
+  arrangement you made there. It now makes a new project each time. The way it joins was tried against Suno: two songs
+  came out as one, the length of both together.
+- New: Song menu, Related songs, Its family tree. It lists the songs a song was made from and how, back to the first,
+  then the songs made from it. Suno lists only public covers and remixes, so your own show when they're in a list
+  Tin Pan has loaded; the phone apps show only the public ones.
+- New: Cover picture can use Suno's newer pictures, in three qualities (1, 25 or 50 credits). Tin Pan says what Suno took.
+- Credits and remix count says cover, mashup, stem and so on instead of Suno's letter codes.
+
 ## 2.14.0
 
 - The Create window is one form now, laid out like Cover's, with a single Create button at the end. With the

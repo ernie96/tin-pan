@@ -110,6 +110,8 @@ pub enum Command {
     /// `job` is a song made from another (extend, cover), which says it started differently.
     Generate { request: Box<GenerateRequest>, model_takes_voice: Option<bool>, job: bool },
     /// Sends a MIDI file to Suno, then makes the song with it (Create, Melody from a MIDI file).
+    /// A song's family tree; `known` are the songs loaded, to find the ones made from it.
+    Family { clip: Box<SunoClip>, known: Vec<SunoClip> },
     /// Places songs one after another in a Suno Studio project and exports them as one song.
     JoinInStudio { title: String, parts: Vec<(String, f64)> },
     /// Suno's summary of your taste (My taste).
@@ -206,6 +208,8 @@ pub enum PlaylistChange {
 pub enum CoverSource {
     File(PathBuf),
     Drawn(String),
+    /// Suno's newer pictures: the description and the quality's model (tinpan_core::pictures::QUALITIES).
+    Visual { prompt: String, model: String },
     SunosOwn,
 }
 
@@ -337,6 +341,7 @@ pub enum Response {
     /// The verified file and its version, or what to say.
     UpdateDownloaded(Result<(PathBuf, String), String>),
     LyricsWritten { title: Option<String>, text: String },
+    Family { clip: Box<SunoClip>, family: tinpan_core::family::Family },
     /// Suno's summary of your taste; None when it has none yet.
     MyTaste(Option<String>),
     SongsChecked(Result<Vec<SunoClip>, Error>),
@@ -471,7 +476,7 @@ impl Command {
     fn is_long(&self) -> bool {
         // Fetching a song to play (several MB), and lyrics that may need Suno to time them first (up to a minute
         // or more), run apart too, so a like or the next page never waits behind them.
-        matches!(self, Command::FetchSong { .. } | Command::Lyrics { .. } | Command::CoverLyrics { .. } | Command::ExistingStems { .. } | Command::Creator { .. } | Command::OpenLink { .. } | Command::SearchSuno { .. } | Command::Autoplay { .. } | Command::ListenStart | Command::ListenSaveProfile { .. } | Command::ListenSend { .. } | Command::ListenSkip { .. } | Command::VoiceSinging { .. } | Command::VoiceCheck { .. } | Command::TrainModel { .. } | Command::Download { .. } | Command::DownloadThroughSuno { .. } | Command::Clean { .. } | Command::DownloadAll { .. } | Command::WriteLyrics { .. } | Command::Cowrite { .. } | Command::BoostStyle { .. } | Command::MakeVideo { .. } | Command::DownloadUpdate { .. } | Command::UploadSong { .. } | Command::JoinInStudio { .. } | Command::TimedLyrics { .. } | Command::Mashup { .. } | Command::SongCover { .. } | Command::PlaylistCover { .. } | Command::CheckForUpdates { .. })
+        matches!(self, Command::FetchSong { .. } | Command::Lyrics { .. } | Command::CoverLyrics { .. } | Command::ExistingStems { .. } | Command::Creator { .. } | Command::OpenLink { .. } | Command::SearchSuno { .. } | Command::Autoplay { .. } | Command::ListenStart | Command::ListenSaveProfile { .. } | Command::ListenSend { .. } | Command::ListenSkip { .. } | Command::VoiceSinging { .. } | Command::VoiceCheck { .. } | Command::TrainModel { .. } | Command::Download { .. } | Command::DownloadThroughSuno { .. } | Command::Clean { .. } | Command::DownloadAll { .. } | Command::WriteLyrics { .. } | Command::Cowrite { .. } | Command::BoostStyle { .. } | Command::MakeVideo { .. } | Command::DownloadUpdate { .. } | Command::UploadSong { .. } | Command::JoinInStudio { .. } | Command::Family { .. } | Command::GenerateWithMidi { .. } | Command::TimedLyrics { .. } | Command::Mashup { .. } | Command::SongCover { .. } | Command::PlaylistCover { .. } | Command::CheckForUpdates { .. })
     }
 }
 
@@ -551,6 +556,14 @@ fn song_cover(api: &SunoApi, clip_id: String, title: String, source: CoverSource
     let done = match source {
         CoverSource::File(path) => api.upload_picture(&storage, &path).and_then(|id| api.set_song_cover(&clip_id, Some(&id), None)).map(|()| (None, tf("{0} has its new cover.", &[&title]))),
         CoverSource::Drawn(prompt) => api.make_picture(&prompt).and_then(|url| api.set_song_cover(&clip_id, None, Some(&url)).map(|()| (Some(url), tf("{0} has its new cover.", &[&title])))),
+        CoverSource::Visual { prompt, model } => api.draw_picture(&prompt, &model).and_then(|picture| {
+            api.set_song_cover(&clip_id, None, Some(&picture.url))?;
+            let said = match picture.credits {
+                Some(credits) => plural(credits, "{1} has its new cover. Suno took {0} credit.", "{1} has its new cover. Suno took {0} credits.").replace("{1}", &title),
+                None => tf("{0} has its new cover.", &[&title]),
+            };
+            Ok((Some(picture.url), said))
+        }),
         CoverSource::SunosOwn => api.set_song_cover(&clip_id, None, None).map(|()| (None, tf("{0} has Suno's own cover again.", &[&title]))),
     };
     vec![done.map(|(url, said)| Response::SongCovered { clip_id, url, said }).unwrap_or_else(Response::Failed)]
@@ -768,11 +781,12 @@ fn run(api: &SunoApi, command: Command, report: &dyn Fn(Response)) -> Vec<Respon
         },
         Command::JoinInStudio { title, parts } => {
             let progress = |message: &str| report(Response::Progress(message.to_string()));
-            match api.assemble_and_render_studio_song(&title, &parts, &progress).and_then(|id| rendered_clip(api, &id)) {
+            match api.join_songs(&title, &parts, &progress).and_then(|id| rendered_clip(api, &id)) {
                 Ok(clip) => return started_in_workspace(api, vec![clip], true, None),
                 Err(e) => vec![Response::Failed(e)],
             }
         }
+        Command::Family { clip, known } => vec![api.family(&clip, known).map(|family| Response::Family { clip, family }).unwrap_or_else(Response::Failed)],
         Command::MyTaste => vec![api.my_taste().map(Response::MyTaste).unwrap_or_else(Response::Failed)],
         Command::WriteLyrics { topic } => vec![api.write_lyrics(&topic).map(|result| Response::LyricsWritten { title: result.title, text: result.text.unwrap_or_default() }).unwrap_or_else(Response::Failed)],
         Command::BoostStyle { style, lyrics, instrumental, to_form } => vec![api.boost_style(&style, lyrics.as_deref(), instrumental).map(|style| Response::StyleBoosted { style, to_form }).unwrap_or_else(Response::Failed)],

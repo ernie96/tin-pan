@@ -5474,6 +5474,11 @@
   "_Видалити водяний знак Suno...",
   "_Quitar marca de agua Suno..."
  ],
+ "Its _family tree...": [
+  "Ar_borele ei genealogic...",
+  "Ї_ї родовід...",
+  "Su árbol _genealógico..."
+ ],
  "Song _tempo (BPM)...": [
   "_Tempo melodie (BPM)...",
   "_Темп пісні (BPM)...",
@@ -6249,6 +6254,11 @@
   "«Використати мій смак» дає Suno формувати пісню за тим, що ви робите й любите; «Використати мій смак і для тексту» робить те саме для слів. Меню «Обліковий запис», «Мій смак», читає власний підсумок Suno про ваш смак. Новіший режим опису Suno, позначений із самого початку, — це той, що його сторінка Create використовує для описів; зніміть позначку для старішого. Персона завжди використовує старіший.",
   "Usar mi gusto deja que Suno dé forma a la canción según lo que haces y te gusta; Usar mi gusto también para la letra hace lo mismo con las palabras. Menú Cuenta, Mi gusto, lee el resumen que Suno hace de tu gusto. El modo de descripción más nuevo de Suno, marcado desde el principio, es el que usa la página Create de Suno para las descripciones; desmárcalo para el anterior. Una persona siempre usa el anterior."
  ],
+ "With a description, a Title and a Style you type are used as they are, and Voice goes with the Style. Exclude styles needs the older description mode, so Tin Pan switches to it by itself when you fill that in. With a MIDI file Suno only takes the newer mode, where excluded styles may be ignored.": [
+  "Cu o descriere, Titlul și Stilul pe care le scrii se folosesc așa cum sunt, iar Vocea merge împreună cu Stilul. Stilurile de exclus au nevoie de modul de descriere mai vechi, așa că Tin Pan trece singur la el când le completezi. Cu un fișier MIDI, Suno acceptă doar modul mai nou, unde stilurile excluse pot fi ignorate.",
+  "З описом назва і стиль, які ви вводите, використовуються як є, а голос іде разом зі стилем. Стилі для виключення потребують старішого режиму опису, тож Tin Pan сам переходить на нього, коли ви їх заповните. З MIDI-файлом Suno приймає лише новіший режим, де виключені стилі можуть ігноруватися.",
+  "Con una descripción, el Título y el Estilo que escribes se usan tal cual, y la Voz va con el Estilo. Los estilos a excluir necesitan el modo de descripción anterior, así que Tin Pan cambia solo a él cuando los rellenas. Con un archivo MIDI, Suno solo acepta el modo más nuevo, donde los estilos excluidos pueden ignorarse."
+ ],
  "Song menu, Make from it. Each opens a form that stays open until you close it (Escape or Close); its button starts it, and you can change something and start another. The playback keys work in the form, so you can listen while you fine-tune.\nExtend continues a song from a time you choose; Get whole song joins the parts afterwards. Cover keeps the melody in a new style; its lyrics start as the original words, Rewrite the lyrics now changes them the way the How to change box says, and Back to the original words undoes it. Remaster makes a cleaner version with a newer model. Use as inspiration makes a new song that takes after the selected one. Each form only offers the models your plan can use for it.\nWeirdness, style influence and audio influence are sliders, each followed by Let Suno choose, ticked until you move the slider.": [
   "Meniul Melodie, Fă din ea. Fiecare deschide un formular care rămâne deschis până îl închizi (Escape sau Închide); butonul lui pornește lucrul și poți schimba ceva și porni altul. Tastele de redare merg în formular, ca să asculți în timp ce reglezi.\nExtinde continuă o melodie de la un moment ales de tine; Obține melodia întreagă unește apoi părțile. Preluarea păstrează melodia într-un stil nou; versurile ei pornesc de la cuvintele originale, Rescrie versurile acum le schimbă cum spune caseta Cum să schimbi, iar Înapoi la cuvintele originale anulează. Remasterizarea face o versiune mai curată cu un model mai nou. Folosește ca inspirație face o melodie nouă care seamănă cu cea aleasă. Fiecare formular oferă doar modelele pe care planul tău le poate folosi pentru el.\nCiudățenia, influența stilului și influența audio sunt glisoare, fiecare urmat de Lasă Suno să aleagă, bifat până miști glisorul.",
   "Меню «Пісня», «Зробити з неї». Кожна команда відкриває форму, що лишається відкритою, доки ви її не закриєте (Escape або «Закрити»); її кнопка запускає роботу, і ви можете щось змінити й запустити ще раз. Клавіші відтворення працюють у формі, тож можна слухати, поки налаштовуєте.\nПродовження продовжує пісню з вибраного моменту; «Отримати всю пісню» потім об'єднує частини. Кавер зберігає мелодію в новому стилі; його текст спершу — оригінальні слова, «Переписати текст зараз» змінює його так, як каже поле «Як змінити», а «Повернути оригінальні слова» скасовує це. Ремастер робить чистішу версію новішою моделлю. «Використати як натхнення» створює нову пісню, схожу на вибрану. Кожна форма пропонує лише моделі, які ваш план може для неї використати.\nДивність, вплив стилю й вплив аудіо — повзунки, за кожним іде «Нехай Suno вибере», позначене, доки ви не зрушите повзунок.",
@@ -6268,6 +6278,11 @@
   "Înlocuiește o secțiune face din nou partea unei melodii dintre două momente, până la două minute, cu cuvinte noi dacă scrii; Suno o trimite înapoi cu până la 15 secunde din melodie de fiecare parte, ca melodie separată. Mashup cu melodia marcată face o melodie din două: marchează cealaltă melodie cu Ctrl+Space, apoi alege-l pe prima. Folosește-o ca sample construiește o melodie nouă pe o parte a celei selectate, în stilul pe care îl descrii. Formularul Cover are și Mormăit, Varietate și Lungimea melodiei. Construiește o melodie în jurul ei păstrează melodia selectată, cel mai bine un stem cum ar fi o parte de tobe sau de voce, și face o melodie în jurul ei cu ce spui să adauge. Unește melodiile marcate în Studio pune melodiile marcate una după alta într-un proiect Suno Studio și le exportă ca o melodie nouă; este prima parte din Studio în Tin Pan.",
   "«Замінити фрагмент» робить заново частину пісні між двома моментами, до двох хвилин, з новими словами, якщо ви їх введете; Suno повертає її з до 15 секунд пісні з кожного боку як окрему пісню. «Мешап із позначеною піснею» робить одну пісню з двох: позначте іншу пісню через Ctrl+Space, а потім виберіть це на першій. «Використати як семпл» будує нову пісню на частині вибраної в описаному вами стилі. Форма кавера теж має «Мугикання», «Різноманітність» і «Тривалість пісні». «Побудувати пісню навколо неї» зберігає вибрану пісню, найкраще стем, як-от партію ударних чи вокалу, і робить навколо неї пісню з тим, що ви скажете додати. «Об’єднати позначені пісні в Studio» ставить позначені пісні одну за одною в проєкті Suno Studio і експортує їх як одну нову пісню; це перша частина Studio в Tin Pan.",
   "Reemplazar una sección vuelve a hacer la parte de una canción entre dos momentos, hasta dos minutos, con palabras nuevas si escribes alguna; Suno la devuelve con hasta 15 segundos de la canción a cada lado, como una canción aparte. Mashup con la canción marcada hace una canción con dos: marca la otra canción con Ctrl+Espacio y luego elígelo en la primera. Samplearla crea una canción nueva sobre una parte de la seleccionada, en el estilo que describas. El formulario de Cover también tiene Tarareo, Variedad y Duración de la canción. Crear una canción alrededor mantiene la canción seleccionada, mejor un stem como una parte de batería o de voz, y crea una canción alrededor con lo que digas que añada. Unir las canciones marcadas en Studio pone las canciones marcadas una tras otra en un proyecto de Suno Studio y las exporta como una canción nueva; es la primera parte de Studio en Tin Pan."
+ ],
+ "Song menu, Related songs, Its family tree lists the songs a song was made from and how (cover, mashup, stem and so on), then what those came from, back to the first, and then the songs made from it. Suno lists only public covers and remixes, so your own show when they're in a list Tin Pan has loaded. Enter opens a song. Cover picture can also use Suno's newer pictures, in three qualities; the choice says how many credits each takes.": [
+  "Meniul Melodie, Cântece înrudite, Arborele ei genealogic arată melodiile din care a fost făcută o melodie și cum (cover, mashup, stem și așa mai departe), apoi din ce provin acelea, până la prima, și apoi melodiile făcute din ea. Suno arată doar coverurile și remixurile publice, așa că ale tale apar când sunt într-o listă pe care Tin Pan a încărcat-o. Enter deschide o melodie. Imaginea de copertă poate folosi și imaginile mai noi ale Suno, în trei calități; opțiunea spune câte credite ia fiecare.",
+  "Меню «Пісня», «Пов’язані пісні», «Її родовід» показує пісні, з яких зроблено пісню, і як саме (кавер, мешап, стем тощо), потім звідки взялися ті, аж до першої, а далі пісні, зроблені з неї. Suno показує лише публічні кавери й ремікси, тож ваші власні з’являються, коли вони є в списку, який завантажив Tin Pan. Enter відкриває пісню. Обкладинка може використовувати й новіші зображення Suno у трьох якостях; вибір каже, скільки кредитів бере кожна.",
+  "El menú Canción, Canciones relacionadas, Su árbol genealógico muestra las canciones de las que se hizo una canción y cómo (cover, mashup, stem, etc.), luego de dónde vienen esas, hasta la primera, y después las canciones hechas a partir de ella. Suno solo muestra los covers y remixes públicos, así que los tuyos aparecen cuando están en una lista que Tin Pan ha cargado. Enter abre una canción. La imagen de portada también puede usar las imágenes más nuevas de Suno, en tres calidades; la opción dice cuántos créditos cuesta cada una."
  ],
  "Song menu: Not interested asks Suno to suggest fewer songs like it. Cover picture uses a picture from your computer, one Suno draws from a description, or Suno's own again. Delete forever (Shift+Delete) removes a song in the trash for good; Delete on a song in the trash restores it. Make from it has Make a video and Make a persona. Related songs has Its stems, Credits and remix count, and the creator's playlists, which you can like or save. Sharing can show or hide the list of remixes on the song's page.\nLibrary menu: Personas (yours, loved or followed: their songs, source song, rename, public or private, love, trash), Custom models (train one from a playlist of 6 to 100 of your songs, rename, archive) and Lyrics mashup. On a playlist in the Library's lists, the Applications key adds Cover picture and Make an album from it.\nDiscover menu, Find a creator: type a handle or paste a link, and that creator's songs open as a list in the Discover tab, newest first. On that list, the Applications key has About this creator.": [
   "Meniul Melodie: Nu mă interesează îi cere lui Suno să sugereze mai puține melodii ca ea. Imagine de copertă folosește o imagine de pe calculator, una desenată de Suno după o descriere, sau din nou coperta lui Suno. Șterge definitiv (Shift+Delete) elimină pentru totdeauna o melodie din coș; Delete pe o melodie din coș o restaurează. Creează din el are Fă un videoclip și Fă un persona. Cântece înrudite are Stem-urile ei, Credite și număr de remixuri, și listele de redare ale autorului, pe care le poți aprecia sau salva. Partajare poate arăta sau ascunde lista de remixuri de pe pagina melodiei.\nMeniul Bibliotecă: Persona (ale tale, îndrăgite sau urmărite: melodiile lor, melodia sursă, redenumire, public sau privat, îndrăgire, coș), Modele personalizate (antrenează unul dintr-o listă de redare cu 6 până la 100 de melodii de-ale tale, redenumește, arhivează) și Combinare de versuri. Pe o listă de redare din listele Bibliotecii, tasta Aplicații adaugă Copertă și Fă un album din ea.\nMeniul Descoperă, Găsește un creator: scrie un nume sau lipește un link, iar melodiile acelui creator se deschid ca listă în fila Descoperă, cele mai noi întâi. Pe acea listă, tasta Aplicații are Despre acest creator.",
@@ -7004,6 +7019,16 @@
   "Видалити {0} назавжди? Це не можна скасувати.",
   "¿Eliminar {0} para siempre? No se puede deshacer."
  ],
+ "Looking up the family tree of {0}.": [
+  "Se caută arborele genealogic al melodiei {0}.",
+  "Шукаю родовід пісні «{0}».",
+  "Buscando el árbol genealógico de {0}."
+ ],
+ "Family tree of {0}. Enter opens a song.": [
+  "Arborele genealogic al melodiei {0}. Enter deschide o melodie.",
+  "Родовід пісні «{0}». Enter відкриває пісню.",
+  "Árbol genealógico de {0}. Enter abre una canción."
+ ],
  "Open a creator's songs first: Creator's songs, in the Song menu, or Find a creator.": [
   "Deschide întâi melodiile unui creator: Melodiile creatorului, în meniul Melodie, sau Găsește un creator.",
   "Спершу відкрийте пісні автора: «Пісні автора» в меню «Пісня» або «Знайти автора».",
@@ -7464,6 +7489,56 @@
   "{0} підписник|{0} підписники|{0} підписників",
   "{0} seguidor|{0} seguidores"
  ],
+ "joined into a whole song": [
+  "unită într-o melodie întreagă",
+  "об’єднано в цілу пісню",
+  "unida en una canción completa"
+ ],
+ "section replaced": [
+  "secțiune înlocuită",
+  "замінено фрагмент",
+  "sección reemplazada"
+ ],
+ "instrumental added": [
+  "instrumental adăugat",
+  "додано інструментал",
+  "instrumental añadido"
+ ],
+ "vocals added": [
+  "voce adăugată",
+  "додано вокал",
+  "voz añadida"
+ ],
+ "made in Studio": [
+  "făcută în Studio",
+  "зроблено в Studio",
+  "hecha en Studio"
+ ],
+ "It wasn't made from another song.": [
+  "Nu a fost făcută din altă melodie.",
+  "Її не зроблено з іншої пісні.",
+  "No se hizo a partir de otra canción."
+ ],
+ "It goes back further than Tin Pan looked.": [
+  "Merge mai în urmă decât a căutat Tin Pan.",
+  "Він сягає далі, ніж шукав Tin Pan.",
+  "Va más atrás de lo que Tin Pan buscó."
+ ],
+ "No songs made from it were found.": [
+  "Nu s-au găsit melodii făcute din ea.",
+  "Не знайдено пісень, зроблених із неї.",
+  "No se encontraron canciones hechas a partir de ella."
+ ],
+ "Made from it: {0}": [
+  "Făcută din ea: {0}",
+  "Зроблено з неї: {0}",
+  "Hecha a partir de ella: {0}"
+ ],
+ "{0} step back|{0} steps back": [
+  "{0} pas înapoi|{0} pași înapoi|{0} de pași înapoi",
+  "{0} крок назад|{0} кроки назад|{0} кроків назад",
+  "{0} paso atrás|{0} pasos atrás"
+ ],
  "Today: {0} of the {1} ratings that count a day for the streak.": [
   "Azi: {0} din cele {1} evaluări care fac ca o zi să conteze pentru serie.",
   "Сьогодні: {0} з {1} оцінок, потрібних, щоб день зарахувався до серії.",
@@ -7824,10 +7899,40 @@
   "Кириличні омогліфи",
   "Homóglifos cirílicos"
  ],
+ "Suno is taking too long with the picture. It may still turn up on Suno's Visuals page.": [
+  "Suno întârzie prea mult cu imaginea. Poate apărea totuși pe pagina Visuals a Suno.",
+  "Suno надто довго робить зображення. Воно ще може з’явитися на сторінці Visuals у Suno.",
+  "Suno está tardando demasiado con la imagen. Aún puede aparecer en la página Visuals de Suno."
+ ],
+ "Suno's newer pictures, Fast (1 credit)": [
+  "Imaginile mai noi ale Suno, Rapid (1 credit)",
+  "Новіші зображення Suno, швидко (1 кредит)",
+  "Imágenes más nuevas de Suno, Rápida (1 crédito)"
+ ],
+ "Suno's newer pictures, Standard (25 credits)": [
+  "Imaginile mai noi ale Suno, Standard (25 de credite)",
+  "Новіші зображення Suno, стандартно (25 кредитів)",
+  "Imágenes más nuevas de Suno, Estándar (25 créditos)"
+ ],
+ "Suno's newer pictures, Max (50 credits)": [
+  "Imaginile mai noi ale Suno, Maxim (50 de credite)",
+  "Новіші зображення Suno, максимально (50 кредитів)",
+  "Imágenes más nuevas de Suno, Máxima (50 créditos)"
+ ],
  "Suno didn't restore the playlist.": [
   "Suno nu a readus lista.",
   "Suno не відновив плейлист.",
   "Suno no restauró la lista."
+ ],
+ "Arranging the song in Suno Studio.": [
+  "Se aranjează melodia în Suno Studio.",
+  "Упорядковую пісню в Suno Studio.",
+  "Organizando la canción en Suno Studio."
+ ],
+ "Suno didn't create a Studio project.": [
+  "Suno nu a creat un proiect Studio.",
+  "Suno не створив проєкт Studio.",
+  "Suno no creó un proyecto de Studio."
  ],
  "Choose an MP3, M4A, WAV, FLAC, OGG or AAC file.": [
   "Alege un fișier MP3, M4A, WAV, FLAC, OGG sau AAC.",
@@ -7838,11 +7943,6 @@
   "Suno nu a putut reda melodia în Studio.",
   "Suno не зміг відрендерити пісню в Studio.",
   "Suno no pudo renderizar la canción en Studio."
- ],
- "Arranging the song in Suno Studio.": [
-  "Se aranjează melodia în Suno Studio.",
-  "Упорядковую пісню в Suno Studio.",
-  "Organizando la canción en Suno Studio."
  ],
  "Suno didn't create a Studio project for this upload.": [
   "Suno nu a creat un proiect Studio pentru această încărcare.",
@@ -7898,6 +7998,11 @@
   "sunscreen {0}, de Alan Bradburne (licență MIT), curăță pe acest telefon; nu se încarcă nimic. Rezultatul este mereu un WAV pe 24 de biți, numit ca descărcarea, cu (clean) adăugat.",
   "sunscreen {0} від Alan Bradburne (ліцензія MIT) очищує на цьому телефоні; нічого не вивантажується. Результат — завжди 24-бітний WAV із назвою завантаження та доданим (clean).",
   "sunscreen {0}, de Alan Bradburne (licencia MIT), limpia en este teléfono; no se sube nada. El resultado es siempre un WAV de 24 bits, con el nombre de la descarga y (clean) añadido."
+ ],
+ "Family tree of {0}": [
+  "Arborele genealogic al melodiei {0}",
+  "Родовід пісні «{0}»",
+  "Árbol genealógico de {0}"
  ],
  "Credits for {0}": [
   "Mențiuni pentru {0}",
@@ -8248,6 +8353,11 @@
   "Hook-urile tale",
   "Ваші хуки",
   "Tus hooks"
+ ],
+ "{1} has its new cover. Suno took {0} credit.|{1} has its new cover. Suno took {0} credits.": [
+  "{1} are coperta nouă. Suno a luat {0} credit.|{1} are coperta nouă. Suno a luat {0} credite.|{1} are coperta nouă. Suno a luat {0} de credite.",
+  "«{1}» має нову обкладинку. Suno взяв {0} кредит.|«{1}» має нову обкладинку. Suno взяв {0} кредити.|«{1}» має нову обкладинку. Suno взяв {0} кредитів.",
+  "{1} tiene su nueva portada. Suno cobró {0} crédito.|{1} tiene su nueva portada. Suno cobró {0} créditos."
  ],
  "Tin Pan can't turn this kind of file into M4A on this system. Try an MP3, WAV or M4A file.": [
   "Tin Pan nu poate transforma acest tip de fișier în M4A pe acest sistem. Încearcă un fișier MP3, WAV sau M4A.",

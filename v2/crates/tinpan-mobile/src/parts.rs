@@ -316,7 +316,7 @@ fn sample(sent: &Sent, clip: &SunoClip, state: &mut State) -> Result<Value, Erro
 /// Build a song around it: Suno keeps this song (a stem, such as a drum or vocal part, works best) and makes the
 /// rest around it, adding what you name.
 fn around_form(clip: &SunoClip, state: &State) -> Result<Value, Error> {
-    let (models, at) = models_for(state, "generate_stem", "songs built around a stem", &["stem_condition"])?;
+    let (models, at) = models_for(state, "stem_condition", "songs built around a stem", &["stem_condition"])?;
     let length = clip.duration().unwrap_or(0.0);
     let (workspace, workspaces) = workspace_choice(state);
     let fields = vec![

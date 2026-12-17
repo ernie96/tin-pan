@@ -6,7 +6,9 @@ use std::path::PathBuf;
 
 use tinpan_core::clip::SunoClip;
 use tinpan_core::discover::{CreatorPage, CreditedSong};
+use tinpan_core::family::Family;
 use tinpan_core::i18n::{plural, t, tf};
+use tinpan_core::pictures::QUALITIES;
 use tinpan_core::playlist::Playlist;
 use wxdragon::prelude::*;
 
@@ -28,6 +30,25 @@ impl App {
     /// Related songs, Its stems: the stems Suno already made from the song.
     pub(crate) fn its_stems(&mut self) {
         self.with_song(|app, song| app.net.send(Command::ExistingStems { clip: Box::new(song) }));
+    }
+
+    /// Related songs, Its family tree: the songs it was made from, back to the first, and the ones made from it.
+    pub(crate) fn family(&mut self) {
+        self.with_song(|app, song| {
+            // Suno lists only public covers and remixes, so your own come from the lists loaded here.
+            let known = app.sections.iter().flat_map(|s| &s.views).flat_map(|v| &v.songs).filter(|s| s.was_made_from(&song.id)).cloned().collect();
+            speech::say(&tf("Looking up the family tree of {0}.", &[&song.display_title()]));
+            app.net.send(Command::Family { clip: Box::new(song), known });
+        });
+    }
+
+    pub(crate) fn family_loaded(&mut self, song: &SunoClip, family: &Family) {
+        let lines = family.lines();
+        let texts: Vec<String> = lines.iter().map(|(text, _)| text.clone()).collect();
+        let Some(i) = dialogs::pick(&self.frame, &tf("Family tree of {0}. Enter opens a song.", &[&song.display_title()]), &texts) else { return };
+        if let Some((clip_id, title)) = lines[i].1.clone() {
+            self.net.send(Command::CreditedSong { clip_id, title });
+        }
     }
 
     /// Related songs, Credits and remix count: the songs it credits; Enter opens one.
@@ -99,7 +120,7 @@ impl App {
     pub(crate) fn cover_picture(&mut self) {
         self.with_song(|app, song| {
             let mut fields = [
-                Field::choice("_New cover", COVER_SOURCES.iter().map(|s| t(s)).collect(), 0),
+                Field::choice("_New cover", COVER_SOURCES.iter().chain(QUALITIES.iter().map(|(_, words)| words)).map(|s| t(s)).collect(), 0),
                 Field { label: "_Description, for a picture Suno draws", value: Value::Text { value: String::new(), multiline: false, max_len: 0 } },
             ];
             if !form::show(&app.frame, &tf("Cover picture of {0}", &[&song.display_title()]), &t("Changes the picture Suno shows for this song."), &t("Change"), &mut fields) {
@@ -113,7 +134,8 @@ impl App {
                     }
                     None => return,
                 },
-                1 if fields[1].text().is_empty() => {
+                2 => CoverSource::SunosOwn,
+                _ if fields[1].text().is_empty() => {
                     speech::say(&t("Describe the picture first."));
                     return;
                 }
@@ -121,7 +143,11 @@ impl App {
                     speech::say(&t("Suno is drawing the picture."));
                     CoverSource::Drawn(fields[1].text())
                 }
-                _ => CoverSource::SunosOwn,
+                newer => {
+                    speech::say(&t("Suno is drawing the picture."));
+                    let (model, _) = QUALITIES[(newer - COVER_SOURCES.len()).min(QUALITIES.len() - 1)];
+                    CoverSource::Visual { prompt: fields[1].text(), model: model.into() }
+                }
             };
             let title = song.display_title();
             app.net.send(Command::SongCover { clip_id: song.id, title, source });

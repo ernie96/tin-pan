@@ -278,7 +278,10 @@ impl CreditedSong {
             parts.push(tf("by {0}", &[creator]));
         }
         if let Some(how) = self.relationship.as_deref().filter(|r| !r.is_empty()) {
-            parts.push(how.replace('_', " "));
+            // Suno's short codes (COV) go in words; one not known says nothing.
+            if let Some(words) = crate::family::relation_words(how).or_else(|| how.chars().any(|c| c.is_ascii_lowercase()).then(|| how.replace('_', " "))) {
+                parts.push(words);
+            }
         }
         if self.deleted {
             parts.push(t("deleted"));
@@ -410,10 +413,15 @@ impl SunoApi {
         sj::find_clips(&self.send(Method::POST, "/api/unified/feed", Some(&feed))?)
     }
 
+    /// The songs this one was made from, as Suno credits them.
+    pub(crate) fn credited_songs(&self, clip_id: &str) -> Result<Vec<CreditedSong>> {
+        Ok(read_credits(&sj::parse(&self.send(Method::GET, &format!("/api/clips/{}/attribution", escape(clip_id)), None)?)?))
+    }
+
     /// The songs this one credits, and how many remixes it has (with whether that number is Suno's cap).
     pub fn credits(&self, clip_id: &str) -> Result<(Vec<CreditedSong>, Option<i64>, bool)> {
         let id = escape(clip_id);
-        let sources = read_credits(&sj::parse(&self.send(Method::GET, &format!("/api/clips/{id}/attribution"), None)?)?);
+        let sources = self.credited_songs(clip_id)?;
         let (count, capped) = match self.send(Method::GET, &format!("/api/clips/remixes/count?clip_id={id}"), None).and_then(|r| sj::parse(&r)) {
             Ok(root) => (root.get("count").and_then(sj::as_int), root.get("is_capped").and_then(Value::as_bool) == Some(true)),
             Err(e @ Error::SignInRequired(_)) => return Err(e),

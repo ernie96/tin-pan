@@ -98,6 +98,9 @@ def v2_keys():
             if path.endswith('helping.rs') and 'const HELP' in text:
                 help_list = text.split('const HELP', 1)[1].split('];', 1)[0]
                 keys += [rust_unescape(m.group(1)) for m in re.finditer(RUST_TEXT, help_list)]
+        if path.endswith('pictures.rs'):
+            # The picture qualities: ("image-1", "Suno's newer pictures, Fast (1 credit)").
+            keys += [rust_unescape(m.group(1)) for m in re.finditer(r'\("image-\d+",\s*' + RUST_TEXT + r'\)', text)]
         if path.endswith('create.rs') and 'STEM_GROUPS' in text:
             # Split from Mix's parts: ("Drums", "Drum Kit", "Drums"), the last shown in Pull out one part.
             groups_table = text.split('pub const STEM_GROUPS', 1)[1].split('];', 1)[0]

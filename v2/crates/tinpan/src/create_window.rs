@@ -323,7 +323,7 @@ impl App {
             crate::tool_form::obfuscated(window.lyrics.get_value().trim(), &window.lyrics_obfuscate)
         };
         request.description = simple.then(|| window.description.get_value().trim().to_string());
-        request.title = if simple { String::new() } else { window.title.get_value().trim().to_string() };
+        request.title = window.title.get_value().trim().to_string();
         request.tags = tags;
         request.negative_tags = window.exclude.get_value().trim().to_string();
         request.instrumental = instrumental;

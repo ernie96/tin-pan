@@ -18,7 +18,7 @@ use crate::{State, list, page, plain, say, song};
 pub const OPS: [&str; 7] = ["explore", "shelf", "contests", "find_creator", "open_link", "credited_song", "other_playlist"];
 
 /// The requests about one song handled here.
-pub const SONG_OPS: [&str; 9] = ["related", "comments_list", "existing_stems", "credits", "creator_playlists", "bpm", "comments", "post_comment", "show_remixes"];
+pub const SONG_OPS: [&str; 10] = ["related", "comments_list", "existing_stems", "family", "credits", "creator_playlists", "bpm", "comments", "post_comment", "show_remixes"];
 
 pub fn asked(op: &str, request: &Value, state: &mut State) -> Result<Value, Error> {
     let text = |name: &str| request[name].as_str().unwrap_or("").trim().to_string();
@@ -58,6 +58,11 @@ pub fn song_asked(op: &str, request: &Value, clip: SunoClip, mine: bool, state: 
         "related" => return Ok(related(&clip, mine)),
         "comments_list" => return Ok(comment_actions(&clip, mine)),
         "existing_stems" => state.then.push(Command::ExistingStems { clip: Box::new(clip) }),
+        "family" => {
+            let said = tf("Looking up the family tree of {0}.", &[&clip.display_title()]);
+            state.then.push(Command::Family { clip: Box::new(clip), known: Vec::new() });
+            return Ok(say(said));
+        }
         "credits" => state.then.push(Command::Credits { clip: Box::new(clip) }),
         "creator_playlists" => match handle {
             Some(handle) => state.then.push(Command::CreatorPlaylists { handle }),
@@ -120,6 +125,7 @@ fn related(clip: &SunoClip, mine: bool) -> Value {
         entry("Covers and _remixes of it...", "remixes"),
         entry("_Original song...", "original"),
         entry("Its _stems...", "existing_stems"),
+        entry("Its _family tree...", "family"),
         entry("Cre_dits and remix count...", "credits"),
     ]);
     if !mine && named {
@@ -192,6 +198,19 @@ pub fn creator_songs(title: String, songs: &[SunoClip], page: &CreatorPage) -> V
         rows.insert(0, about);
     }
     shown
+}
+
+/// A song's family tree, each line opening its song.
+pub fn family(clip: &SunoClip, family: &tinpan_core::family::Family) -> Value {
+    let rows: Vec<Value> = family
+        .lines()
+        .into_iter()
+        .map(|(text, song)| match song {
+            Some((id, title)) => json!({ "id": "", "text": text, "open": { "op": "credited_song", "id": id, "title": title } }),
+            None => json!({ "id": "", "text": text }),
+        })
+        .collect();
+    json!({ "event": "list", "title": tf("Family tree of {0}", &[&clip.display_title()]), "rows": rows })
 }
 
 /// Credits and remix count: the count, then the songs it credits; one picked opens as a list.

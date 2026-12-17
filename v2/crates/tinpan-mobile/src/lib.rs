@@ -581,8 +581,9 @@ fn answer_to(request: &Value, state: &mut State, network: &Network) -> Result<Va
                             }
                             (CoverSource::File(path), say(t("Sending the picture.")))
                         }
-                        "drawn" if text("description").trim().is_empty() => return Err(Error::api(t("Describe the picture first."))),
+                        "drawn" | "visual" if text("description").trim().is_empty() => return Err(Error::api(t("Describe the picture first."))),
                         "drawn" => (CoverSource::Drawn(text("description").trim().into()), say(t("Suno is drawing the picture."))),
+                        "visual" => (CoverSource::Visual { prompt: text("description").trim().into(), model: text("model").into() }, say(t("Suno is drawing the picture."))),
                         _ => (CoverSource::SunosOwn, json!({})),
                     };
                     network.send(Command::SongCover { clip_id: id, title: clip.display_title(), source });
@@ -851,6 +852,7 @@ fn event(response: Response, state: &mut State) -> Option<Value> {
         }
         Response::Explore { shelves, .. } => exploring::explored(shelves, state),
         Response::Contests { contests, songs, .. } => exploring::contests(&contests, &songs),
+        Response::Family { clip, family } => exploring::family(&clip, &family),
         Response::Credits { clip, sources, count, capped } => exploring::credits(&clip, &sources, count, capped),
         Response::CreatorPlaylists(page) => exploring::creator_playlists(&page),
         Response::Comments { clip, comments } => exploring::comments(&clip, &comments),
@@ -1001,7 +1003,7 @@ fn actions(clip: &SunoClip, mine: bool) -> Vec<Value> {
 /// put its path in the request), one Suno draws from a description, or Suno's own again.
 fn cover_sources(clip: &SunoClip, mine: bool) -> Value {
     let source = |source: &str| json!({ "op": "song_cover", "source": source, "clip": clip, "mine": mine });
-    let rows = [
+    let mut rows = vec![
         json!({ "id": "", "text": t("A picture from this phone"), "open": source("file"), "pick": { "field": "path", "mime": "image/*", "types": ["image/jpeg", "image/png", "image/webp"] }, "once": true }),
         json!({
             "id": "",
@@ -1012,6 +1014,11 @@ fn cover_sources(clip: &SunoClip, mine: bool) -> Value {
         }),
         json!({ "id": "", "text": t("Suno's own cover again"), "open": source("own"), "once": true }),
     ];
+    rows.extend(tinpan_core::pictures::QUALITIES.iter().map(|(model, words)| {
+        let mut open = source("visual");
+        open["model"] = json!(model);
+        json!({ "id": "", "text": t(words), "open": open, "ask": { "field": "description", "title": plain(t("_Description, for a picture Suno draws")), "ok": t("Change") }, "once": true })
+    }));
     json!({ "event": "list", "title": tf("Cover picture of {0}", &[&clip.display_title()]), "rows": rows })
 }
 
@@ -1390,7 +1397,8 @@ mod tests {
     fn a_new_cover_picture_comes_from_the_phone_from_a_description_or_from_suno() {
         let list = cover_sources(&rain(), true);
         let rows = list["rows"].as_array().unwrap();
-        assert_eq!(rows.len(), 3);
+        assert_eq!(rows.len(), 6);
+        assert_eq!((&rows[3]["open"]["model"], &rows[3]["ask"]["field"]), (&json!("image-1"), &json!("description")));
         assert_eq!((&rows[0]["pick"]["field"], &rows[1]["ask"]["field"]), (&json!("path"), &json!("description")));
         assert!(rows.iter().all(|row| row["open"]["clip"]["id"] == "abc" && row["once"] == true));
         assert!(ask(json!({ "op": "song_cover", "source": "drawn", "description": " ", "clip": rain() }))["error"].is_string());

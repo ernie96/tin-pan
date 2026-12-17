@@ -217,6 +217,11 @@ impl SunoClip {
         }
     }
 
+    /// Whether this song was made from the one with this id, by its own details.
+    pub fn was_made_from(&self, id: &str) -> bool {
+        self.id != id && self.metadata.as_ref().is_some_and(|m| m.names_source(id))
+    }
+
     /// One fact per item, to step through with the arrow keys (Alt+Enter), as in Tin Pan 1.
     pub fn info_lines(&self) -> Vec<String> {
         let meta = self.metadata.as_ref();
@@ -383,6 +388,19 @@ pub struct ClipMetadata {
     pub history: Option<serde_json::Value>,
     /// For a whole song, the parts it joins.
     pub concat_history: Option<serde_json::Value>,
+    /// The other ways a song comes from another: the song each was made from.
+    #[serde(deserialize_with = "lenient::opt_text")]
+    pub edited_clip_id: Option<String>,
+    #[serde(deserialize_with = "lenient::opt_text")]
+    pub upsample_clip_id: Option<String>,
+    #[serde(deserialize_with = "lenient::opt_text")]
+    pub speed_clip_id: Option<String>,
+    #[serde(deserialize_with = "lenient::opt_text")]
+    pub underpainting_clip_id: Option<String>,
+    #[serde(deserialize_with = "lenient::opt_text")]
+    pub overpainting_clip_id: Option<String>,
+    pub mashup_clip_ids: Option<serde_json::Value>,
+    pub sample_clip_ids: Option<serde_json::Value>,
 }
 
 impl ClipMetadata {
@@ -407,6 +425,14 @@ impl ClipMetadata {
         let value = self.control_sliders.as_ref()?.get("aug_creativity")?;
         let number = value.as_f64().or_else(|| value.as_str().and_then(|s| s.trim().parse().ok()))?;
         (number.fract() == 0.0 && (0.0..=4.0).contains(&number)).then_some(number as u8)
+    }
+
+    /// Whether its own details name a song among the ones it was made from.
+    pub fn names_source(&self, id: &str) -> bool {
+        let ids = [&self.cover_clip_id, &self.stem_from_id, &self.edited_clip_id, &self.upsample_clip_id, &self.speed_clip_id, &self.underpainting_clip_id, &self.overpainting_clip_id];
+        let lists = [&self.history, &self.concat_history, &self.mashup_clip_ids, &self.sample_clip_ids];
+        ids.into_iter().any(|i| i.as_deref() == Some(id))
+            || lists.into_iter().flatten().filter_map(serde_json::Value::as_array).flatten().any(|item| item.as_str().or_else(|| item.get("id").and_then(|v| v.as_str())) == Some(id))
     }
 
     /// The song this one was made from, when its own details say: a cover's song, or the first song an

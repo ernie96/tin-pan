@@ -105,7 +105,7 @@ impl App {
     /// makes the rest around it, adding what you name.
     pub(crate) fn song_around_stem(&mut self) {
         self.with_finished_song(|app, song| {
-            let Some((models, at)) = app.models_for("generate_stem", "songs built around a stem", &["stem_condition"]) else { return };
+            let Some((models, at)) = app.models_for("stem_condition", "songs built around a stem", &["stem_condition"]) else { return };
             let length = song.duration().unwrap_or(0.0);
             let intro = tf("Keeps {0} and makes a song around it. Works best on a stem, such as a drum or vocal part. Say what to add, for example: add bass, piano. Suno makes two songs.", &[&song.display_title()]);
             let form = ToolForm::new(&app.frame, &tf("Build a song around {0}", &[&song.display_title()]), &intro);

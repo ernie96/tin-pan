@@ -175,7 +175,7 @@ pub fn start(request: &Value, state: &mut State, network: &Network) -> Result<Va
     // Suno sings whatever `prompt` holds, so a description goes in its own field.
     generate.prompt = if simple || instrumental { String::new() } else { obfuscate::obfuscate_lyrics(&text("lyrics"), ObfuscationMode::from_index(chosen("obfuscate")), true) };
     generate.description = simple.then(|| text("description"));
-    generate.title = if simple { String::new() } else { text("title") };
+    generate.title = text("title");
     // With your own lyrics the voice goes as Suno's own setting; a described song takes it as style words.
     generate.tags = [text("style"), if simple { create::voice_tag(voice).to_string() } else { String::new() }].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
     generate.negative_tags = text("exclude");
