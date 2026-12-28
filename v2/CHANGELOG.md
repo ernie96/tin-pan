@@ -1,6 +1,6 @@
 # Tin Pan 2 changes
 
-## Unreleased
+## 2.14.2
 
 All of Tin Pan 2's code was read through for bugs, and what turned up is fixed here. No feature was added or taken out.
 What could be tested without Suno was; the rest, and everything in the phone apps, hasn't been tried yet.
