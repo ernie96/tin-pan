@@ -267,4 +267,4 @@ From `CHANGELOG.md`, 2.0.2 to 2.14.1. New features only; fixes are in the change
 - [x] 2.14.0: Make from it: 12 stems, Pull out one part, Add vocals and Add instrumental (stems.rs); Replace a section, Mashup with the marked song, Sample it, Build a song around it, and Join the marked songs in Studio (sections.rs, core studio.rs).
 - [x] 2.14.0: Account, My taste (sections.rs).
 - [x] 2.14.1: Related songs, Its family tree (song_more.rs, core family.rs), and Suno's newer cover pictures (song_more.rs, core pictures.rs).
-- [x] Not released yet: Sharing, Upload to AnyAudio (anyaudio.rs in the app, tinpan-net and core; the key in secrets.rs). Tried on Windows with a real upload; not on macOS or Linux.
+- [x] 2.15.0: Sharing, Upload to AnyAudio (anyaudio.rs in the app, tinpan-net and core; the key in secrets.rs). Tried on Windows with a real upload; not on macOS or Linux.

@@ -2625,7 +2625,7 @@ dependencies = [
 
 [[package]]
 name = "tinpan"
-version = "2.14.2"
+version = "2.15.0"
 dependencies = [
  "block",
  "chrono",
@@ -2649,7 +2649,7 @@ dependencies = [
 
 [[package]]
 name = "tinpan-core"
-version = "2.14.2"
+version = "2.15.0"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -2678,7 +2678,7 @@ dependencies = [
 
 [[package]]
 name = "tinpan-mobile"
-version = "2.14.2"
+version = "2.15.0"
 dependencies = [
  "jni",
  "log",
@@ -2690,7 +2690,7 @@ dependencies = [
 
 [[package]]
 name = "tinpan-net"
-version = "2.14.2"
+version = "2.15.0"
 dependencies = [
  "dirs",
  "hound",
@@ -3342,7 +3342,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "2.14.2"
+version = "2.15.0"
 dependencies = [
  "shipfitter",
 ]
