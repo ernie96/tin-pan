@@ -287,7 +287,7 @@ fn refused(status: u16, body: &str) -> Error {
     let why = match (status, said.is_empty()) {
         (401, true) => t("AnyAudio didn't accept your API key. Set a new one in Settings, under AnyAudio."),
         (401, false) => format!("{} {}", t("AnyAudio didn't accept your API key. Set a new one in Settings, under AnyAudio."), quoted()),
-        (403, true) => t("AnyAudio didn't allow the upload. The API key needs the audio.upload permission."),
+        (403, true) => t("AnyAudio didn't allow the upload. The API key needs the audio.upload scope."),
         (429, true) => t("AnyAudio takes no more uploads from you for now. Try again later."),
         (_, true) => tf("AnyAudio didn't take the song (error {0}). Try again later.", &[&status]),
         (_, false) => quoted(),

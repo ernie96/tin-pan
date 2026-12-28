@@ -35,7 +35,7 @@ impl App {
     /// Asks for the key and saves it; false when none was given.
     fn ask_for_any_audio_key(&mut self) -> bool {
         let mut fields = [Field { label: "AnyAudio API _key", value: Value::Text { value: String::new(), multiline: false, max_len: 0 } }];
-        let intro = t("Tin Pan uploads to AnyAudio (anyaud.io) with an API key you make there. Sign in on their site, open Settings, then API, and make a key with only the audio.upload permission. Paste it here. Tin Pan keeps it encrypted on this computer and sends it only to AnyAudio.");
+        let intro = t("Tin Pan uploads to AnyAudio (anyaud.io) with an API key you make there. Sign in on their site, go to Services from your home page, then the API tab, and make a new key. When it asks for the scope, choose only audio.upload, then press Copy to clipboard and paste the key here. Tin Pan keeps it encrypted on this computer and sends it only to AnyAudio.");
         let mut key = None;
         let given = form::show_checked(&self.frame, &t("AnyAudio API key"), &intro, &t("Save"), &mut fields, |fields| {
             key = ApiKey::parse(&fields[0].text());
