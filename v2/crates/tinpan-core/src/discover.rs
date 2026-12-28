@@ -368,6 +368,12 @@ fn read_parent_id(root: &Value, child_id: &str) -> Option<String> {
     id.filter(|id| id != child_id)
 }
 
+/// Where a unified feed's next page starts, as Suno gave it; None at the end.
+fn next_cursor(root: &Value) -> Option<Value> {
+    let cursor = root.get("feed").unwrap_or(root).get("next_cursor")?;
+    (!cursor.is_null() && cursor.as_str() != Some("")).then(|| cursor.clone())
+}
+
 impl SunoApi {
     /// Trending, as Suno's Explore page asks for it (POST /api/unified/feed with feed_id "trending").
     pub fn trending(&self) -> Result<Vec<SunoClip>> {
@@ -386,12 +392,10 @@ impl SunoApi {
         let songs = self.search_suno(term)?;
         let mut counts: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
         for song in songs {
-            if let Some(tags) = song.metadata.as_ref().and_then(|m| m.tags.as_deref()) {
-                for tag in tags.split(',') {
-                    let clean = tag.trim().to_lowercase();
-                    if clean.len() >= 2 && clean.len() <= 35 && !clean.chars().all(|c| c.is_ascii_digit()) {
-                        *counts.entry(clean).or_insert(0) += 1;
-                    }
+            for tag in song.style().split(',') {
+                let clean = tag.trim().to_lowercase();
+                if (2..=35).contains(&clean.chars().count()) && !clean.chars().all(|c| c.is_ascii_digit()) {
+                    *counts.entry(clean).or_insert(0) += 1;
                 }
             }
         }
@@ -486,10 +490,25 @@ impl SunoApi {
     }
 
     /// The songs you liked, yours and other people's: the library page's Liked row, which is the feed
-    /// "liked_songs" of POST /api/unified/feed (the route Trending uses).
-    pub fn liked_songs(&self) -> Result<Vec<SunoClip>> {
-        let body = json!({ "feed_id": "liked_songs", "cursor": null, "page_size": 50 });
-        sj::find_clips(&self.send(Method::POST, "/api/unified/feed", Some(&body))?)
+    /// "liked_songs" of POST /api/unified/feed (the route Trending uses), every page (40 at most: 2,000 songs).
+    /// When a later page doesn't load, the songs before it come back with why.
+    pub fn liked_songs(&self) -> Result<(Vec<SunoClip>, Option<Error>)> {
+        let mut songs: Vec<SunoClip> = Vec::new();
+        let mut cursor = Value::Null;
+        for _ in 0..40 {
+            let body = json!({ "feed_id": "liked_songs", "cursor": cursor, "page_size": 50 });
+            let root = match self.send(Method::POST, "/api/unified/feed", Some(&body)).and_then(|reply| sj::parse(&reply)) {
+                Ok(root) => root,
+                Err(e) if songs.is_empty() || matches!(e, Error::SignInRequired(_)) => return Err(e),
+                Err(e) => return Ok((songs, Some(e))),
+            };
+            let known: std::collections::HashSet<String> = songs.iter().map(|s| s.id.clone()).collect();
+            let before = songs.len();
+            songs.extend(sj::clips_in(&root).into_iter().filter(|s| !known.contains(&s.id)));
+            let Some(next) = next_cursor(&root).filter(|_| songs.len() > before) else { break };
+            cursor = next;
+        }
+        Ok((songs, None))
     }
 
     /// POST /api/social/following-feed, newest first.
@@ -600,6 +619,15 @@ mod tests {
 
     fn song(id: &str) -> Value {
         json!({ "id": id, "audio_url": format!("https://cdn1.suno.ai/{id}.mp3"), "title": id })
+    }
+
+    #[test]
+    fn a_feed_goes_on_until_suno_gives_no_next_page() {
+        assert_eq!(next_cursor(&json!({ "feed": { "next_cursor": "n" } })), Some(json!("n")));
+        assert_eq!(next_cursor(&json!({ "next_cursor": 50 })), Some(json!(50)), "sent back in the form it came");
+        for end in [json!({ "feed": { "next_cursor": null } }), json!({ "next_cursor": "" }), json!({ "feed": {} }), json!({})] {
+            assert_eq!(next_cursor(&end), None, "{end}");
+        }
     }
 
     #[test]

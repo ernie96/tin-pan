@@ -28,6 +28,10 @@ const MAX_BYTES: u64 = 500 * 1024 * 1024;
 const REQUIRED_FIELDS: [&str; 4] = ["AWSAccessKeyId", "key", "policy", "signature"];
 const PROCESSING_LIMIT: Duration = Duration::from_secs(5 * 60);
 const POLL_EVERY: Duration = Duration::from_secs(4);
+/// How long to wait when Suno says too many requests in the middle of an upload in parts.
+const RATE_LIMIT_WAIT: Duration = Duration::from_secs(15);
+/// Saving the details of a song Suno has already made is tried this many times.
+const DETAILS_TRIES: u32 = 3;
 
 /// Where and how to send an upload's bytes: a single-use signed storage POST.
 #[derive(Debug, Clone, PartialEq)]
@@ -37,14 +41,17 @@ pub struct Ticket {
     pub fields: BTreeMap<String, String>,
 }
 
-/// What an upload is at, for saying it: sending, then Suno's check.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Stage {
-    Sending,
-    Checking,
+/// The song Suno made of an upload.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewUpload {
+    pub clip_id: String,
+    pub title: String,
+    /// Whether Suno took the title and lyrics; the song is there either way.
+    pub details_saved: bool,
 }
 
-/// Granular error classification when uploading an audio slice to Suno.
+/// Why a part of an upload didn't go through: Suno turned its audio down (with its reason, if it gave one), said
+/// too many requests, or something else went wrong.
 #[derive(Debug)]
 pub enum PartUploadError {
     Rejected(String),
@@ -52,17 +59,22 @@ pub enum PartUploadError {
     Error(Error),
 }
 
-impl std::fmt::Display for PartUploadError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl PartUploadError {
+    /// The same for an upload in one piece, which has no part to send again.
+    fn into_error(self) -> Error {
         match self {
-            Self::Rejected(msg) => write!(f, "Audio rejected: {msg}"),
-            Self::RateLimited(dur) => write!(f, "Rate limited: retry in {}s", dur.as_secs()),
-            Self::Error(e) => write!(f, "{e}"),
+            Self::Rejected(why) => not_processed(&why),
+            Self::RateLimited(_) => Error::api_status(t("Suno says too many requests. Wait a minute and try again."), 429),
+            Self::Error(e) => e,
         }
     }
 }
 
-impl std::error::Error for PartUploadError {}
+impl From<Error> for PartUploadError {
+    fn from(e: Error) -> Self {
+        if e.status() == Some(429) { Self::RateLimited(RATE_LIMIT_WAIT) } else { Self::Error(e) }
+    }
+}
 
 /// Checks whether an upload status, error type or error message indicates content rejection
 /// (copyright, moderation, duplicate, existing recording, catalog match).
@@ -146,6 +158,25 @@ fn made_clip_id(reply: &str) -> Result<String> {
         .ok_or_else(|| Error::api(t("Suno processed the upload but didn't make a song from it. Refresh the library to check.")))
 }
 
+fn not_processed(why: &str) -> Error {
+    Error::api(if why.trim().is_empty() { t("Suno couldn't process the upload.") } else { tf("Suno couldn't process the upload: {0}", &[&why.trim()]) })
+}
+
+/// What an answer about an upload means: None while Suno is still checking it.
+fn read_processing(reply: &Value) -> Option<std::result::Result<(), PartUploadError>> {
+    let text = |name: &str| sj::string_in(reply, name).filter(|s| !s.trim().is_empty());
+    match text("status")?.as_str() {
+        "complete" => Some(Ok(())),
+        status @ ("error" | "failed" | "rejected") => {
+            let (kind, message) = (text("error_type"), text("error_message"));
+            let rejected = is_upload_rejected(Some(status), kind.as_deref(), message.as_deref());
+            let why = message.or(kind).unwrap_or_default();
+            Some(Err(if rejected { PartUploadError::Rejected(why) } else { PartUploadError::Error(not_processed(&why)) }))
+        }
+        _ => None,
+    }
+}
+
 fn upload_failed() -> Error {
     Error::api(t("The upload didn't go through. Check your internet connection and try again."))
 }
@@ -169,23 +200,47 @@ impl SunoApi {
         self.send(Method::POST, &upload_path(upload_id, "initialize-clip/"), Some(&json!({ "user_reviewed_tags": true })))
     }
 
-    /// Sends a song file and makes a song of it; the new song's id. `stage` hears when Suno starts checking it.
-    pub fn upload_song(&self, storage: &Client, path: &Path, title: &str, lyrics: &str, stage: &dyn Fn(Stage)) -> Result<String> {
+    /// Sends a song file and makes a song of it. `checking` is called once it's sent and Suno starts checking it.
+    pub fn upload_song(&self, storage: &Client, path: &Path, title: &str, lyrics: &str, checking: &dyn Fn()) -> Result<NewUpload> {
         let (stem, extension, file_name) = checked_file(path)?;
-        stage(Stage::Sending);
         let upload_id = self.send_with_retry(storage, path, &file_name, &extension, "file_upload")?;
         self.finish_upload(&upload_id, &file_name, "file_upload")?;
-        stage(Stage::Checking);
-        let (processed_title, image) = self.wait_for_processing(&upload_id)?;
+        checking();
+        let checked = self.wait_for_processing(&upload_id).map_err(PartUploadError::into_error)?;
         let clip_id = made_clip_id(&self.initialize_clip(&upload_id)?)?;
-        let name = if title.trim().is_empty() { processed_title.unwrap_or(stem) } else { title.trim().to_string() };
-        let mut body = upload_metadata_body(&name, lyrics);
-        if let Some(image) = image.filter(|i| !i.trim().is_empty()) {
+        log::info!("Uploaded {file_name} as clip {clip_id}");
+        let title = if title.trim().is_empty() { sj::string_in(&checked, "title").unwrap_or(stem) } else { title.trim().to_string() };
+        let mut body = upload_metadata_body(&title, lyrics);
+        if let Some(image) = sj::string_in(&checked, "image_url").filter(|i| !i.trim().is_empty()) {
             body["image_url"] = json!(image);
         }
-        self.post_metadata(&clip_id, &body)?;
-        log::info!("Uploaded {file_name} as clip {clip_id}");
-        Ok(clip_id)
+        let details_saved = self.save_upload_details(&clip_id, &body);
+        Ok(NewUpload { clip_id, title, details_saved })
+    }
+
+    /// Gives a new upload its title, lyrics, cover and accepted terms; whether Suno took them. The song is made
+    /// by now, so this is tried again when it may help, and failing isn't an upload that failed.
+    fn save_upload_details(&self, clip_id: &str, body: &Value) -> bool {
+        for attempt in 1..=DETAILS_TRIES {
+            match self.post_metadata(clip_id, body) {
+                Ok(()) => return true,
+                Err(e) => {
+                    log::warn!("Suno didn't save the details of {clip_id}, attempt {attempt}: {e}");
+                    if !e.may_pass() {
+                        break;
+                    }
+                }
+            }
+            if attempt < DETAILS_TRIES {
+                thread::sleep(POLL_EVERY);
+            }
+        }
+        false
+    }
+
+    /// Gives a song put together from uploaded parts its title, lyrics and accepted terms; whether Suno took them.
+    pub fn name_upload(&self, clip_id: &str, title: &str, lyrics: &str) -> bool {
+        self.save_upload_details(clip_id, &upload_metadata_body(title, lyrics))
     }
 
     /// A recording for Suno to work with rather than a song (`upload_type` "voice_recording" for a voice
@@ -194,87 +249,16 @@ impl SunoApi {
         let (_, extension, file_name) = checked_file(path)?;
         let upload_id = self.send_with_retry(storage, path, &file_name, &extension, upload_type)?;
         self.finish_upload(&upload_id, &file_name, upload_type)?;
-        self.wait_for_processing(&upload_id)?;
+        self.wait_for_processing(&upload_id).map_err(PartUploadError::into_error)?;
         Ok(upload_id)
     }
 
-    /// Sends a single WAV slice of a track and initializes it as an upload clip, returning granular error classification.
-    pub fn upload_part_slice(&self, storage: &Client, path: &Path, file_name: &str) -> std::result::Result<String, PartUploadError> {
-        let ticket = match self.start_upload("wav", "studio_file_upload") {
-            Ok(t) => t,
-            Err(e) => {
-                if e.status() == Some(429) || e.to_string().contains("too many requests") || e.to_string().contains("rate limit") {
-                    return Err(PartUploadError::RateLimited(Duration::from_secs(15)));
-                }
-                return Err(PartUploadError::Error(e));
-            }
-        };
-
-        // The upload to finish is the one that got the file: the second ticket's when the first one failed.
-        let upload_id = match post_to_storage(storage, &ticket, path, file_name) {
-            Ok(()) => ticket.id,
-            Err(transient) => {
-                log::warn!("Storage POST failed (transient={transient}), trying one more time with fresh ticket");
-                let ticket2 = self.start_upload("wav", "studio_file_upload").map_err(PartUploadError::Error)?;
-                post_to_storage(storage, &ticket2, path, file_name).map_err(|_| PartUploadError::Error(upload_failed()))?;
-                ticket2.id
-            }
-        };
-        if let Err(e) = self.finish_upload(&upload_id, file_name, "studio_file_upload") {
-            if e.status() == Some(429) || e.to_string().contains("too many requests") {
-                return Err(PartUploadError::RateLimited(Duration::from_secs(15)));
-            }
-            return Err(PartUploadError::Error(e));
-        }
-
-        let until = Instant::now() + Duration::from_secs(3 * 60);
-        loop {
-            let reply = match self.send(Method::GET, &upload_path(&upload_id, ""), None) {
-                Ok(r) => sj::parse_or_null(&r),
-                Err(e) => {
-                    // Asked to wait: waits, but never past the deadline below.
-                    if e.status() == Some(429) && Instant::now() < until {
-                        thread::sleep(Duration::from_secs(5));
-                        continue;
-                    }
-                    return Err(PartUploadError::Error(e));
-                }
-            };
-
-            let status = sj::string_in(&reply, "status");
-            let err_type = sj::string_in(&reply, "error_type");
-            let err_msg = sj::string_in(&reply, "error_message");
-
-            if status.as_deref() == Some("complete") {
-                break;
-            }
-
-            if status.as_deref() == Some("failed") || status.as_deref() == Some("rejected") || status.as_deref() == Some("error") {
-                let reason = err_msg.clone().or_else(|| err_type.clone()).unwrap_or_else(|| status.clone().unwrap_or_default());
-                if is_upload_rejected(status.as_deref(), err_type.as_deref(), err_msg.as_deref()) {
-                    return Err(PartUploadError::Rejected(reason));
-                } else {
-                    return Err(PartUploadError::Error(Error::api(crate::i18n::tf("Suno couldn't process the upload: {0}", &[&reason]))));
-                }
-            }
-
-            if Instant::now() >= until {
-                return Err(PartUploadError::Error(Error::api(t("Suno took too long processing the upload. It may still appear in your library later."))));
-            }
-            thread::sleep(Duration::from_secs(3));
-        }
-
-        let init_reply = match self.initialize_clip(&upload_id) {
-            Ok(r) => r,
-            Err(e) => {
-                if e.status() == Some(429) {
-                    return Err(PartUploadError::RateLimited(Duration::from_secs(15)));
-                }
-                return Err(PartUploadError::Error(e));
-            }
-        };
-
-        made_clip_id(&init_reply).map_err(PartUploadError::Error)
+    /// Sends one part of a longer song, a WAV, and makes an upload clip of it; the clip's id.
+    pub fn upload_part(&self, storage: &Client, path: &Path, file_name: &str) -> std::result::Result<String, PartUploadError> {
+        let upload_id = self.send_with_retry(storage, path, file_name, "wav", "studio_file_upload")?;
+        self.finish_upload(&upload_id, file_name, "studio_file_upload")?;
+        self.wait_for_processing(&upload_id)?;
+        Ok(made_clip_id(&self.initialize_clip(&upload_id)?)?)
     }
 
     /// Assembles uploaded part clips in Suno Studio, exports the full song, and returns the rendered clip's ID.
@@ -493,11 +477,6 @@ impl SunoApi {
         Ok(rendered_clip_id)
     }
 
-    /// Sets the final metadata (title, lyrics, terms acceptance) on a clip.
-    pub fn set_metadata(&self, clip_id: &str, title: &str, lyrics: &str) -> Result<()> {
-        self.post_metadata(clip_id, &upload_metadata_body(title, lyrics))
-    }
-
     /// A signed ticket can't be replayed, so a dropped connection or a storage error gets one more try with a fresh one.
     fn send_with_retry(&self, storage: &Client, path: &Path, file_name: &str, extension: &str, upload_type: &str) -> Result<String> {
         for attempt in 1..=2 {
@@ -515,23 +494,16 @@ impl SunoApi {
         Err(upload_failed())
     }
 
-    /// Suno's title and cover for the upload once it's checked, or why it failed.
-    fn wait_for_processing(&self, upload_id: &str) -> Result<(Option<String>, Option<String>)> {
+    /// Suno's answer for the upload once it's checked (its title and cover among it), or why it failed.
+    fn wait_for_processing(&self, upload_id: &str) -> std::result::Result<Value, PartUploadError> {
         let until = Instant::now() + PROCESSING_LIMIT;
         loop {
-            let reply = sj::parse_or_null(&self.send(Method::GET, &upload_path(upload_id, ""), None)?);
-            match sj::string_in(&reply, "status").as_deref() {
-                Some("complete") => return Ok((sj::string_in(&reply, "title"), sj::string_in(&reply, "image_url"))),
-                Some("error") => {
-                    return Err(Error::api(match sj::string_in(&reply, "error_message").filter(|m| !m.trim().is_empty()) {
-                        Some(why) => tf("Suno couldn't process the upload: {0}", &[&why.trim()]),
-                        None => t("Suno couldn't process the upload."),
-                    }));
-                }
-                _ => {}
+            let reply = self.poll(&upload_path(upload_id, ""))?;
+            if let Some(done) = read_processing(&reply) {
+                return done.map(|()| reply);
             }
             if Instant::now() >= until {
-                return Err(Error::api(t("Suno took too long processing the upload. It may still appear in your library later.")));
+                return Err(Error::api(t("Suno took too long processing the upload. It may still appear in your library later.")).into());
             }
             thread::sleep(POLL_EVERY);
         }
@@ -652,6 +624,24 @@ mod tests {
         assert_eq!(made_clip_id(r#"{"clip_id":"","id":"c2","audio_url":""}"#).unwrap(), "c2");
         assert_eq!(made_clip_id(r#"{"clips":[{"id":"c3"}]}"#).unwrap(), "c3");
         assert!(made_clip_id("{}").is_err() && made_clip_id("<html>").is_err());
+    }
+
+    #[test]
+    fn an_upload_is_waited_for_until_suno_is_done_with_it() {
+        for waiting in [Value::Null, json!({ "status": "processing" }), json!({ "status": "" })] {
+            assert!(read_processing(&waiting).is_none(), "{waiting}");
+        }
+        assert!(matches!(read_processing(&json!({ "status": "complete" })), Some(Ok(()))));
+        let refused = |reply: Value| read_processing(&reply).unwrap().unwrap_err();
+        assert!(matches!(refused(json!({ "status": "error", "error_type": "moderation" })), PartUploadError::Rejected(why) if why == "moderation"));
+        assert_eq!(refused(json!({ "status": "failed", "error_message": " Bad file. " })).into_error().to_string(), "Suno couldn't process the upload: Bad file.");
+        assert_eq!(refused(json!({ "status": "rejected" })).into_error().to_string(), "Suno couldn't process the upload.");
+    }
+
+    #[test]
+    fn only_a_busy_suno_makes_a_part_wait() {
+        assert!(matches!(PartUploadError::from(Error::api_status("x", 429)), PartUploadError::RateLimited(_)));
+        assert!(matches!(PartUploadError::from(Error::api_status("too many requests", 403)), PartUploadError::Error(_)));
     }
 
     #[test]

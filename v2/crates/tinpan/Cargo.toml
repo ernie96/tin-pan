@@ -22,7 +22,6 @@ log.workspace = true
 # and announcements through a live region.
 quiet-list = "0.1.0"
 live-region = "0.3.3"
-accesskit = "0.25.1"
 sys-locale = "0.3"
 dirs = "6"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }

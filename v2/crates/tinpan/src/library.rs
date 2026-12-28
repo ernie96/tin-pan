@@ -55,11 +55,17 @@ impl App {
     }
 
     pub(crate) fn selection_changed(&mut self) {
-        if let Some(bar) = self.frame.get_menu_bar() {
-            let marked = self.selected().is_some_and(|s| self.not_interested.contains(&s.id));
-            commands::relabel(&bar, self.selected().as_ref(), marked);
-        }
+        self.relabel_song_menu();
         self.load_more_near_the_end();
+    }
+
+    /// The menu bar's Song menu, for the song selected now.
+    pub(crate) fn relabel_song_menu(&self) {
+        if let Some(bar) = self.frame.get_menu_bar() {
+            let song = self.selected();
+            let not_interested = song.as_ref().is_some_and(|s| self.not_interested.contains(&s.id));
+            commands::relabel(&bar, song.as_ref(), not_interested);
+        }
     }
 
     /// Reaching the last of your songs loads the next page.
@@ -78,6 +84,17 @@ impl App {
         self.loading_more = true;
         let query = LibraryQuery { cursor: self.next_cursor.clone(), search: self.search.clone(), library: self.config.current.library.clone() };
         self.net.send(Command::LoadLibrary { query, more: true });
+    }
+
+    /// The next page didn't load. A song that ended was waiting for it: it's over, rather than asking again every
+    /// moment.
+    pub(crate) fn next_page_failed(&mut self) {
+        self.loading_more = false;
+        self.pages_for_next = 0;
+        if self.waiting_for_next.take() == Some(true) {
+            self.playing = None;
+            self.show_playing_cue();
+        }
     }
 
     pub(crate) fn show_page(&mut self, page: FeedPage, more: bool) {
@@ -128,7 +145,7 @@ impl App {
     /// Whether you're signed in; says so when you aren't.
     pub(crate) fn signed_in_or_say(&self) -> bool {
         if !self.signed_in {
-            speech::say(&t("Not signed in."));
+            speech::say_error(&t("Not signed in."));
         }
         self.signed_in
     }
@@ -168,7 +185,6 @@ impl App {
     pub(crate) fn workspaces_loaded(&mut self, list: Vec<tinpan_core::api::Workspace>, for_filters: bool) {
         // A list that didn't load keeps the one already here for the making forms.
         if !list.is_empty() {
-            self.remember_create_workspace();
             self.workspaces = list.clone();
             self.fill_create_choices();
         }

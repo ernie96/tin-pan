@@ -2,7 +2,7 @@ package land.melendez.tinpan
 
 import android.app.Activity
 import android.graphics.Typeface
-import android.media.MediaPlayer
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -20,6 +20,11 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -36,7 +41,8 @@ class ListenActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private var pad = 0
 
-    private var player: MediaPlayer? = null
+    /** The songs' player, once one has been played, and which song it has (-1: none). */
+    private var player: ExoPlayer? = null
     private var current = -1
     private lateinit var heard: IntArray
     private var minSeconds = 0
@@ -112,7 +118,7 @@ class ListenActivity : Activity() {
         // "Rating sent.", for the one before: this screen is in front when it's said.
         task.optString("said").takeIf { it.isNotEmpty() }?.let { said -> status.post { say(said) } }
         // What was playing waits, so the songs to rate can be heard.
-        Playback.pauseIfPlaying()
+        Playback.ratingOpened(this)
         Core.listen(heardEvent)
         main.postDelayed(tick, SECOND_MS)
     }
@@ -132,6 +138,7 @@ class ListenActivity : Activity() {
     override fun onDestroy() {
         main.removeCallbacks(tick)
         Core.unlisten(heardEvent)
+        Playback.ratingClosed(this)
         player?.release()
         player = null
         // Left without sending or skipping: Suno gives the task to someone else, or again later.
@@ -141,55 +148,41 @@ class ListenActivity : Activity() {
 
     // ── The songs ───────────────────────────────────────────────────────
 
+    /** The player of the songs to rate: like the main one, it gives way to calls and plays on the output chosen. */
+    private fun songPlayer(): ExoPlayer = player ?: Playback.newPlayer().also { made ->
+        made.addListener(object : Player.Listener {
+            // It didn't play, or stopped partway: that's said, and pressing it again starts it over.
+            override fun onPlayerError(error: PlaybackException) {
+                android.util.Log.w("TinPan", "Listen for Credits: song $current didn't play: ${error.errorCodeName}")
+                current = -1
+                say(Core.text("didnt_play"), "error")
+            }
+        })
+        player = made
+    }
+
     private fun playOrPause(i: Int) {
-        val playing = player
-        if (i == current && playing != null) {
-            if (playing.isPlaying) {
-                playing.pause()
-                say(Core.text("paused"))
-            } else {
-                playing.start()
-                say(Core.text("playing"))
-            }
-            return
-        }
-        player?.release()
-        player = null
-        current = -1
-        val made = MediaPlayer()
-        try {
-            made.setDataSource(task.getJSONArray("songs").getJSONObject(i).getString("path"))
-            // A song that stops playing partway is let go and said, not left to fail again.
-            made.setOnErrorListener { failed, _, _ ->
-                failed.release()
-                if (player === failed) {
-                    player = null
-                    current = -1
-                }
-                say(texts.optString("didnt_play"))
-                true
-            }
-            made.prepare()
-            made.start()
-            player = made
+        val player = songPlayer()
+        if (i != current) {
             current = i
-        } catch (e: Exception) {
-            android.util.Log.w("TinPan", "Listen for Credits: song $i didn't play", e)
-            made.release()
-            say(texts.optString("didnt_play"))
+            player.setMediaItem(MediaItem.fromUri(Uri.fromFile(File(task.getJSONArray("songs").getJSONObject(i).getString("path")))))
+            player.prepare()
+            player.play()
+        } else if (player.isPlaying) {
+            player.pause()
+            say(Core.text("paused"))
+        } else {
+            // Heard to its end: from the start again.
+            if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+            player.play()
+            say(Core.text("playing"))
         }
     }
 
     /** Each second a song plays counts; once it's been heard long enough, that's said once. */
     private val tick: Runnable = object : Runnable {
         override fun run() {
-            val playing = player
-            val isPlaying = try {
-                playing?.isPlaying == true
-            } catch (e: IllegalStateException) {
-                false
-            }
-            if (playing != null && current >= 0 && isPlaying) {
+            if (current >= 0 && player?.isPlaying == true) {
                 heard[current]++
                 if (heard[current] == minSeconds) {
                     val letter = task.getJSONArray("songs").getJSONObject(current).optString("letter")
@@ -350,6 +343,8 @@ class ListenActivity : Activity() {
             return
         }
         done = true
+        // The next task may open before the phone clears this page away.
+        player?.pause()
         finish()
     }
 

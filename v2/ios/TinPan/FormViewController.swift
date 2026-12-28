@@ -1,5 +1,4 @@
 import UIKit
-import UniformTypeIdentifiers
 
 /// A form on a page of its own (Settings, Report a problem, Upload...): it closes once its request is taken, and
 /// says why when it isn't. Cancel closes it without sending. Create and the forms made from a song open as tabs of
@@ -51,7 +50,8 @@ final class FormViewController: UIViewController, FormHost, UIDocumentPickerDele
         Core.formShowing = true
         if let line = saidMeanwhile {
             saidMeanwhile = nil
-            say(line, level: "")
+            status.text = line
+            Core.announceAfterOpening(line)
         }
         form.shown()
     }
@@ -64,15 +64,16 @@ final class FormViewController: UIViewController, FormHost, UIDocumentPickerDele
 
     @objc private func cancel() { close() }
 
-    /// VoiceOver's escape (a two-finger scrub) is Cancel.
+    /// VoiceOver's escape (a two-finger scrub) is Cancel. With the keyboard up it only puts that away, as elsewhere
+    /// on the iPhone, so what's typed isn't lost.
     override func accessibilityPerformEscape() -> Bool {
-        cancel()
+        if view.typing { view.endEditing(true) } else { cancel() }
         return true
     }
 
     private func close() {
         form.close()
-        dismiss(animated: true)
+        closePage()
     }
 
     // What's said about it ("Sending to Suno.") comes after the form has gone: the screen under it says it.
@@ -98,26 +99,13 @@ final class FormViewController: UIViewController, FormHost, UIDocumentPickerDele
 
     func pick(types: [String], folder: String, done: @escaping (String) -> Void) {
         picking = (folder, done)
-        let kinds = types.compactMap { UTType(mimeType: $0) }
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: kinds.isEmpty ? [.audio] : kinds, asCopy: true)
-        picker.delegate = self
-        present(picker, animated: true)
+        present(Picked.picker(types, for: self), animated: true)
     }
 
     /// The chosen file, kept in the app's own folder under its own name, which goes in the form.
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard let (folder, done) = picking, let chosen = urls.first else { return }
         picking = nil
-        let dir = Core.folder(.applicationSupportDirectory, "Tin Pan").appendingPathComponent(folder, isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let name = chosen.lastPathComponent
-        let kept = dir.appendingPathComponent(name)
-        do {
-            if FileManager.default.fileExists(atPath: kept.path) { try FileManager.default.removeItem(at: kept) }
-            try FileManager.default.copyItem(at: chosen, to: kept)
-            done(name)
-        } catch {
-            say(Core.text("went_wrong"), level: "error")
-        }
+        if let name = Picked.keep(chosen, in: folder) { done(name) } else { say(Core.text("went_wrong"), level: "error") }
     }
 }

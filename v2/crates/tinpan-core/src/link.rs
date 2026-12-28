@@ -22,9 +22,16 @@ fn is_short_code(text: &str) -> bool {
 
 /// The song in one word: an address with or without https://, a path Suno redirects to, or an id.
 fn read_word(word: &str) -> Option<SongLink> {
-    let word = word.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '/');
-    if is_song_id(word) {
-        return Some(SongLink::Id(word.to_ascii_lowercase()));
+    // What's around it in a message (brackets, a full stop) goes; a short link's code may end in - or _.
+    let word = word.trim_start_matches(|c: char| !c.is_ascii_alphanumeric() && c != '/');
+    let word = word.trim_end_matches(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '/' | '-' | '_'));
+    // An id never ends in one of those, so there it's part of the message too (_like this_).
+    let song = |id: &str| {
+        let id = id.trim_end_matches(['-', '_']);
+        is_song_id(id).then(|| SongLink::Id(id.to_ascii_lowercase()))
+    };
+    if let Some(id) = song(word) {
+        return Some(id);
     }
     let word = word.split(['?', '#']).next().unwrap_or("");
     let path = match word.strip_prefix('/') {
@@ -44,7 +51,7 @@ fn read_word(word: &str) -> Option<SongLink> {
     };
     let mut parts = path.split('/').filter(|p| !p.is_empty());
     match (parts.next()?, parts.next()?) {
-        ("song" | "embed", id) if is_song_id(id) => Some(SongLink::Id(id.to_ascii_lowercase())),
+        ("song" | "embed", id) => song(id),
         ("s", code) if is_short_code(code) => Some(SongLink::Short(code.to_string())),
         _ => None,
     }
@@ -74,6 +81,8 @@ mod tests {
             format!(" {ID} "),
             format!("/song/{ID}?sh=abc"),
             format!("HTTPS://SUNO.COM/song/{}", ID.to_ascii_uppercase()),
+            format!("_https://suno.com/song/{ID}_"),
+            format!("__{ID}__"),
         ] {
             assert_eq!(read_song_link(&text), song, "{text}");
         }
@@ -83,6 +92,8 @@ mod tests {
     fn short_links_keep_their_code() {
         assert_eq!(read_song_link("https://suno.com/s/1YkOYOQleTyk"), Some(SongLink::Short("1YkOYOQleTyk".to_string())));
         assert_eq!(read_song_link("suno.com/s/ab-c_1?x=1"), Some(SongLink::Short("ab-c_1".to_string())));
+        assert_eq!(read_song_link("https://suno.com/s/abc12_"), Some(SongLink::Short("abc12_".to_string())));
+        assert_eq!(read_song_link("(https://suno.com/s/abc12-)."), Some(SongLink::Short("abc12-".to_string())));
     }
 
     #[test]

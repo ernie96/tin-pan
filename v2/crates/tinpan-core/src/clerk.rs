@@ -9,7 +9,7 @@ use reqwest::blocking::Client;
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, COOKIE, SET_COOKIE};
 use serde_json::Value;
 
-use crate::cookies::{SunoCookies, jwt_expiry};
+use crate::cookies::{SunoCookies, jwt_lifetime};
 use crate::error::{Error, Result};
 use crate::i18n::{t, tf};
 
@@ -17,6 +17,8 @@ use crate::i18n::{t, tf};
 pub(crate) const CLERK_BASES: [&str; 2] = ["https://auth.suno.com", "https://clerk.suno.com"];
 pub(crate) const CLERK_QUERY: &str = "__clerk_api_version=2025-11-10&_clerk_js_version=5.117.0";
 const REFRESH_MARGIN: chrono::TimeDelta = chrono::TimeDelta::seconds(15);
+/// How long a token is taken to last when it doesn't say.
+const UNREAD_LIFETIME: chrono::TimeDelta = chrono::TimeDelta::seconds(50);
 
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
 
@@ -73,6 +75,7 @@ pub struct ClerkSession {
     pub cookies: SunoCookies,
     clerk_base: Option<&'static str>,
     session_id: Option<String>,
+    /// The last token and when it ends, by this computer's own clock.
     jwt: Option<(String, DateTime<Utc>)>,
     /// The signed-in account's username, or full name.
     pub user_name: Option<String>,
@@ -144,6 +147,7 @@ impl ClerkSession {
         }
         let (base, sid) = (self.clerk_base.unwrap_or(CLERK_BASES[0]), self.session_id.clone().unwrap_or_default());
         let url = format!("{base}/v1/client/sessions/{sid}/tokens?{CLERK_QUERY}");
+        let asked = Utc::now();
         let response = self.send(reqwest::Method::POST, &url, Some("{}"))?;
         let status = response.status().as_u16();
         if matches!(status, 401 | 403 | 404) {
@@ -159,8 +163,7 @@ impl ClerkSession {
         }
         let body: Value = response.json().map_err(|_| Error::api(t("Suno's sign-in service sent a reply this app doesn't understand.")))?;
         let jwt = body.get("jwt").and_then(Value::as_str).filter(|j| !j.is_empty()).ok_or_else(|| Error::api(t("Suno sign-in returned no token.")))?;
-        let expires = jwt_expiry(jwt).unwrap_or_else(|| Utc::now() + chrono::TimeDelta::seconds(50));
-        self.jwt = Some((jwt.to_string(), expires));
+        self.jwt = Some((jwt.to_string(), asked + jwt_lifetime(jwt).unwrap_or(UNREAD_LIFETIME)));
         Ok(jwt.to_string())
     }
 

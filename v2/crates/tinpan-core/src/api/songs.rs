@@ -1,12 +1,11 @@
 //! Your songs: the library, workspaces, reactions, details, the trash and timed words.
 
-use std::thread;
 use std::time::Duration;
 
 use reqwest::Method;
 use serde_json::{Value, json};
 
-use super::{LibraryQuery, SITE, SunoApi, Workspace, cant_reach_suno, escape};
+use super::{LibraryQuery, SITE, SunoApi, Workspace, cant_reach_suno, escape, wait_for};
 use crate::clip::SunoClip;
 use crate::config::LibraryConfig;
 use crate::error::{Error, Result};
@@ -17,12 +16,12 @@ use crate::lyrics::{AlignedWord, read_words};
 
 /// Songs go to the trash, or are deleted, this many in one request.
 const CLIPS_PER_REQUEST: usize = 20;
-/// Timing a song's lyrics (v3) is asked about this often, this many times.
+/// Timing a song's lyrics (v3) is asked about this often, for this long.
 const ALIGN_EVERY: Duration = Duration::from_secs(2);
-const ALIGN_TRIES: u32 = 40;
-/// The downbeats analysis is asked for this many times, this far apart, while it's still running.
-const DOWNBEATS_TRIES: u32 = 4;
-const DOWNBEATS_EVERY: Duration = Duration::from_millis(1500);
+const ALIGN_WITHIN: Duration = Duration::from_secs(80);
+/// The downbeats analysis is asked for this often, for this long, while it's still running.
+const DOWNBEATS_EVERY: Duration = Duration::from_secs(2);
+const DOWNBEATS_WITHIN: Duration = Duration::from_secs(60);
 
 impl SunoApi {
     /// A page of the library (POST /api/feed/v3, as Suno's web library sends it).
@@ -73,33 +72,31 @@ impl SunoApi {
         })
     }
 
-    /// Your workspaces (GET /api/project/me), with "My Workspace" (id "default") first when Suno leaves it out.
+    /// Your workspaces (GET /api/project/me), every page (20 at most), with "My Workspace" (id "default") first when
+    /// Suno leaves it out.
     pub fn workspaces(&self) -> Result<Vec<Workspace>> {
-        let root = sj::parse(&self.send(Method::GET, "/api/project/me", None)?)?;
-        let mut list: Vec<Workspace> = root
-            .get("projects")
-            .and_then(Value::as_array)
-            .map(|projects| {
-                projects
-                    .iter()
-                    .filter_map(|p| {
-                        let id = match p.get("id")? {
-                            Value::String(s) => s.clone(),
-                            other => other.to_string(),
-                        };
-                        let name = p.get("name").and_then(Value::as_str).unwrap_or("").to_string();
-                        let name = if !name.is_empty() {
-                            name
-                        } else if id == "default" {
-                            t("My Workspace")
-                        } else {
-                            t("Untitled workspace")
-                        };
-                        (!id.is_empty()).then(|| Workspace { id, name, songs: p.get("clip_count").and_then(sj::as_int) })
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let mut list: Vec<Workspace> = Vec::new();
+        for page in 1..=20 {
+            let reply = match self.send(Method::GET, &format!("/api/project/me?page={page}&show_trashed=false"), None) {
+                Ok(reply) => reply,
+                // Suno doesn't say which page is the last, nor how it answers for one past it, so whatever goes wrong
+                // after the first ends the list: some of your workspaces are better than none.
+                Err(e) if page > 1 && !matches!(e, Error::SignInRequired(_)) => {
+                    log::warn!("Workspaces end at page {}: {e}", page - 1);
+                    break;
+                }
+                Err(e) => return Err(e),
+            };
+            let before = list.len();
+            for workspace in read_workspaces(&sj::parse(&reply)?) {
+                if list.iter().all(|w| w.id != workspace.id) {
+                    list.push(workspace);
+                }
+            }
+            if list.len() == before {
+                break;
+            }
+        }
         if list.iter().all(|w| w.id != "default") {
             list.insert(0, Workspace { id: "default".into(), name: t("My Workspace"), songs: None });
         }
@@ -122,15 +119,10 @@ impl SunoApi {
         Ok(sj::try_read_string(&reply, "reaction_type"))
     }
 
-    /// Changes what Suno shows for the song: its title, its lyrics, or both (POST /api/gen/{id}/set_metadata/).
-    pub fn set_details(&self, clip_id: &str, title: Option<&str>, lyrics: Option<&str>) -> Result<()> {
-        let mut body = serde_json::Map::new();
-        if let Some(title) = title {
-            body.insert("title".into(), json!(title));
-        }
-        if let Some(lyrics) = lyrics {
-            body.insert("lyrics".into(), json!(lyrics));
-        }
+    /// Changes what Suno shows for the song, whichever of these are given: its title, its lyrics, its style tags.
+    pub fn set_details(&self, clip_id: &str, title: Option<&str>, lyrics: Option<&str>, tags: Option<&str>) -> Result<()> {
+        let given = [("title", title), ("lyrics", lyrics), ("tags", tags)];
+        let body: serde_json::Map<String, Value> = given.into_iter().filter_map(|(name, text)| Some((name.to_string(), json!(text?)))).collect();
         if body.is_empty() {
             return Ok(());
         }
@@ -219,80 +211,64 @@ impl SunoApi {
     }
 
     /// POST /api/gen/{id}/aligned_lyrics/v3 with the lyrics, then the same path until it answers with
-    /// "alignment" (or state "error"), every 2 seconds for up to 40 tries.
+    /// "alignment" (or state "error"); no words when it can't, or takes too long.
     fn align_lyrics(&self, clip_id: &str, lyrics: &str) -> Result<Vec<AlignedWord>> {
         let path = format!("/api/gen/{}/aligned_lyrics/v3", escape(clip_id));
-        let mut reply = self.send(Method::POST, &path, Some(&json!({ "lyrics": lyrics, "enable_augmentation": false })))?;
-        for attempt in 0.. {
-            let root = sj::parse(&reply)?;
-            if let Some(words) = root.get("alignment").and_then(Value::as_array) {
-                return Ok(read_words(words).into_iter().filter(|w| w.end < 6000.0).collect());
-            }
-            if root.get("state").and_then(Value::as_str) == Some("error") || attempt >= ALIGN_TRIES {
-                return Ok(Vec::new());
-            }
-            thread::sleep(ALIGN_EVERY);
-            reply = self.send(Method::GET, &path, None)?;
+        // None while Suno is still timing them.
+        let timed = |reply: &Value| match reply.get("alignment").and_then(Value::as_array) {
+            Some(words) => Some(read_words(words).into_iter().filter(|w| w.end < 6000.0).collect()),
+            None => (reply.get("state").and_then(Value::as_str) == Some("error")).then(Vec::new),
+        };
+        let started = sj::parse(&self.send(Method::POST, &path, Some(&json!({ "lyrics": lyrics, "enable_augmentation": false })))?)?;
+        if let Some(words) = timed(&started) {
+            return Ok(words);
         }
-        unreachable!("the loop returns")
+        Ok(wait_for(ALIGN_EVERY, ALIGN_WITHIN, || Ok(timed(&self.poll(&path)?)))?.unwrap_or_default())
     }
 
-    /// Reads downbeats analysis from Suno Studio API and calculates the song's tempo in beats per minute.
+    /// The song's tempo in beats per minute, from the beats Suno finds in it (GET /api/gen/{id}/downbeats, asked
+    /// again while Suno is still looking); None when it found no steady tempo.
     pub fn downbeats_bpm(&self, clip_id: &str) -> Result<Option<u32>> {
-        for _ in 0..DOWNBEATS_TRIES {
-            let reply = self.send(Method::GET, &format!("/api/gen/{}/downbeats", escape(clip_id)), None)?;
-            let val = sj::parse(&reply)?;
-            if val.get("state").and_then(Value::as_str) == Some("running") {
-                thread::sleep(DOWNBEATS_EVERY);
-                continue;
-            }
-            let beats = val.get("downbeats").and_then(Value::as_array);
-            if let Some(beats) = beats {
-                if beats.len() < 2 {
-                    return Ok(None);
-                }
-                let first = beats.first().and_then(|b| b.as_array()).and_then(|a| a.first()).and_then(Value::as_f64);
-                let last = beats.last().and_then(|b| b.as_array()).and_then(|a| a.first()).and_then(Value::as_f64);
-                if let (Some(f), Some(l)) = (first, last)
-                    && l > f
-                {
-                    let bpm = (60.0 * (beats.len() - 1) as f64 / (l - f)).round() as u32;
-                    if (30..=300).contains(&bpm) {
-                        return Ok(Some(bpm));
-                    }
-                }
-            }
-            return Ok(None);
+        let path = format!("/api/gen/{}/downbeats", escape(clip_id));
+        // None while Suno is still looking.
+        let found = |reply: &Value| (!reply.is_null() && reply.get("state").and_then(Value::as_str) != Some("running")).then(|| tempo(reply));
+        if let Some(bpm) = found(&sj::parse(&self.send(Method::GET, &path, None)?)?) {
+            return Ok(bpm);
         }
-        Ok(None)
-    }
-
-    /// Updates metadata (title, lyrics, style tags, visibility) on a clip.
-    pub fn set_clip_metadata(&self, clip_id: &str, title: Option<&str>, lyrics: Option<&str>, tags: Option<&str>, public: Option<bool>) -> Result<()> {
-        let mut body = json!({});
-        if let Some(title) = title {
-            body["title"] = json!(title);
-        }
-        if let Some(lyrics) = lyrics {
-            body["lyrics"] = json!(lyrics);
-        }
-        if let Some(tags) = tags {
-            body["tags"] = json!(tags);
-        }
-        // Public or private goes through the route Make public uses; set_metadata isn't known to take it.
-        if body.as_object().is_some_and(|b| !b.is_empty()) {
-            self.post_metadata(clip_id, &body)?;
-        }
-        if let Some(public) = public {
-            self.set_public(clip_id, public)?;
-        }
-        Ok(())
+        wait_for(DOWNBEATS_EVERY, DOWNBEATS_WITHIN, || Ok(found(&self.poll(&path)?)))?
+            .ok_or_else(|| Error::api(t("Suno is still working out the tempo. Try again in a minute.")))
     }
 
     /// Shows or hides the list of remixes on the song's page.
     pub fn set_show_remixes(&self, clip_id: &str, show: bool) -> Result<()> {
         self.send(Method::POST, &format!("/api/clips/{}/toggle_show_remixes", escape(clip_id)), Some(&json!({ "show_remix": show }))).map(drop)
     }
+}
+
+/// The workspaces in one page of GET /api/project/me.
+fn read_workspaces(root: &Value) -> Vec<Workspace> {
+    let read = |p: &Value| {
+        let id = match p.get("id")? {
+            Value::String(s) => s.clone(),
+            other => other.to_string(),
+        };
+        let name = match p.get("name").and_then(Value::as_str).unwrap_or("") {
+            "" if id == "default" => t("My Workspace"),
+            "" => t("Untitled workspace"),
+            name => name.to_string(),
+        };
+        (!id.is_empty()).then(|| Workspace { id, name, songs: p.get("clip_count").and_then(sj::as_int) })
+    };
+    root.get("projects").and_then(Value::as_array).into_iter().flatten().filter_map(read).collect()
+}
+
+/// Beats per minute from Suno's list of beats, each one's time first; None when they give no likely tempo.
+fn tempo(reply: &Value) -> Option<u32> {
+    let beats = reply.get("downbeats")?.as_array()?;
+    let time = |beat: Option<&Value>| beat?.get(0)?.as_f64();
+    let length = time(beats.last())? - time(beats.first())?;
+    let bpm = (60.0 * (beats.len() - 1) as f64 / length).round();
+    (length > 0.0 && (30.0..=300.0).contains(&bpm)).then_some(bpm as u32)
 }
 
 pub const ANY: &str = "Any";
@@ -372,6 +348,24 @@ fn metadata_path(clip_id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_tempo_comes_from_the_first_and_last_beat() {
+        let beats = |times: &[f64]| json!({ "state": "complete", "downbeats": times.iter().map(|t| json!([t, 1])).collect::<Vec<_>>() });
+        assert_eq!(tempo(&beats(&[0.5, 1.0, 1.5, 2.0])), Some(120));
+        for none in [beats(&[]), beats(&[1.0]), beats(&[1.0, 1.0]), beats(&[0.0, 60.0]), json!({}), json!({ "downbeats": [[], []] })] {
+            assert_eq!(tempo(&none), None, "{none}");
+        }
+    }
+
+    #[test]
+    fn a_workspace_needs_an_id_and_gets_a_name() {
+        let page = json!({ "projects": [{ "id": "default", "name": "", "clip_count": 3 }, { "id": 7 }, { "id": "w", "name": "Demos" }, { "id": "" }, { "name": "no id" }] });
+        let read: Vec<_> = read_workspaces(&page).into_iter().map(|w| (w.id, w.name, w.songs)).collect();
+        let expected = [("default", "My Workspace", Some(3)), ("7", "Untitled workspace", None), ("w", "Demos", None)];
+        assert_eq!(read, expected.map(|(id, name, songs)| (id.to_string(), name.to_string(), songs)));
+        assert!(read_workspaces(&json!({ "projects": null })).is_empty());
+    }
 
     #[test]
     fn songs_go_to_a_workspace_in_suno_s_own_body() {

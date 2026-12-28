@@ -85,11 +85,13 @@ impl App {
     pub(crate) fn check_for_updates(&mut self, manual: bool) {
         if self.updating {
             if manual {
-                speech::say(&t("Already checking for updates."));
+                self.update_asked = true;
+                speech::say_error(&t("Already checking for updates."));
             }
             return;
         }
         self.updating = true;
+        self.update_asked = false;
         if manual {
             speech::say(&t("Checking for updates."));
         }
@@ -97,12 +99,13 @@ impl App {
     }
 
     pub(crate) fn update_checked(&mut self, result: Result<Option<UpdateInfo>, String>, manual: bool) {
+        let manual = manual || std::mem::take(&mut self.update_asked);
         let update = match result {
             Ok(Some(update)) => update,
             Ok(None) => {
                 self.updating = false;
                 if manual {
-                    speech::say(&tf("Tin Pan is up to date, version {0}.", &[&current().short()]));
+                    speech::say_error(&tf("Tin Pan is up to date, version {0}.", &[&current().short()]));
                 }
                 return;
             }
@@ -161,8 +164,7 @@ impl App {
     /// a form), or something is starting or running: a song being fetched or started, a download.
     fn quiet_enough_for_update_offer(&self) -> bool {
         self.sign_in_window.is_none()
-            && self.shown_create().is_none()
-            && !crate::windows::open_forms().iter().any(|d| d.is_shown())
+            && self.other_windows().is_empty()
             && self.wanted.is_none()
             && self.web_song.is_none()
             && !crate::net::long_jobs_running()
@@ -296,31 +298,34 @@ pub fn bring_to_front_after_update(frame: &Frame) {
     bring_to_front(frame);
 }
 
-/// Brings Tin Pan's window in front of whatever is, which Windows only allows with a little help.
+/// Brings Tin Pan's window in front of whatever is, which Windows only allows with a little help. With a dialog
+/// open over it, the dialog comes instead: the window under one takes no keys.
 pub fn bring_to_front(frame: &Frame) {
     #[cfg(windows)]
     {
         use windows::Win32::Foundation::HWND;
         use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
-        use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow};
-        let hwnd = frame.get_handle();
-        if hwnd.is_null() {
+        use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
+        use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetLastActivePopup, GetWindowThreadProcessId, SetForegroundWindow};
+        let hwnd = HWND(frame.get_handle());
+        if hwnd.is_invalid() {
             return;
         }
         // SAFETY: plain Win32 calls on our own window, from the window's thread.
         unsafe {
+            let hwnd = if IsWindowEnabled(hwnd).as_bool() { hwnd } else { GetLastActivePopup(hwnd) };
             let ours = GetCurrentThreadId();
             let foreground = GetForegroundWindow();
             let theirs = if foreground.is_invalid() { 0 } else { GetWindowThreadProcessId(foreground, None) };
             let attached = theirs != 0 && theirs != ours && AttachThreadInput(ours, theirs, true).as_bool();
-            let _ = SetForegroundWindow(HWND(hwnd));
+            let _ = SetForegroundWindow(hwnd);
             if attached {
                 let _ = AttachThreadInput(ours, theirs, false);
             }
         }
     }
     #[cfg(not(windows))]
-    let _ = frame;
+    frame.raise();
 }
 
 /// The one-minute timer behind the check every 6 hours, and the offer that waits until Tin Pan is idle.

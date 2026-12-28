@@ -88,8 +88,7 @@ impl App {
         };
         let not_signed_in = if self.signed_in || self.notebook.selection() == SETTINGS as i32 { String::new() } else { format!(" {}", t("You're not signed in. Ctrl+5 opens Settings.")) };
         // The other windows open, as Tin Pan 1 says them first.
-        let mut open: Vec<String> = self.shown_create().map(|_| t("Create a song")).into_iter().collect();
-        open.extend(crate::windows::open_forms().into_iter().filter(|d| d.is_shown()).filter_map(|d| d.get_label()));
+        let open: Vec<String> = self.other_windows().into_iter().filter_map(|d| d.get_label()).collect();
         let windows = if open.is_empty() { t("Ctrl+N opens Create; F6 then moves between it and the main window.") } else { tf("F6 moves between the main window and {0}.", &[&open.join(", ")]) };
         speech::say_error(&format!("{windows} {line}{not_signed_in} {}", t("Ctrl+F1 for all commands.")));
     }
@@ -129,11 +128,10 @@ impl App {
     }
 
     pub(crate) fn about(&self) {
-        let title = self.frame.get_title();
-        let account = match (self.signed_in, title.strip_prefix("Tin Pan - ")) {
+        let account = match (self.signed_in, self.user_name.as_str()) {
             (false, _) => t("Not signed in."),
-            (true, Some(name)) => tf("Signed in as {0}.", &[&name]),
-            (true, None) => t("Signed in."),
+            (true, "") => t("Signed in."),
+            (true, name) => tf("Signed in as {0}.", &[&name]),
         };
         let lines = vec![
             tf("Tin Pan {0}.", &[&tinpan_core::version()]),
@@ -170,11 +168,8 @@ impl App {
         } else {
             (t("Suggest a feature"), t("Goes privately to Tin Pan's author."))
         };
-        if !form::show(&self.frame, &title, &intro, &t("Send"), &mut fields) {
-            return;
-        }
-        if fields[0].text().trim().is_empty() {
-            speech::say_error(&t("Nothing sent: the description was empty."));
+        let described = |fields: &[Field]| if fields[0].text().is_empty() { Err(t("Nothing sent: the description was empty.")) } else { Ok(()) };
+        if !form::show_checked(&self.frame, &title, &intro, &t("Send"), &mut fields, described) {
             return;
         }
         let log = (problem && fields[2].checked()).then(read_recent_log);

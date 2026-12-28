@@ -75,7 +75,7 @@ pub fn asked(op: &str, request: &Value, state: &mut State) -> Result<Value, Erro
         "report" => report(request, state),
         "settings_form" => Ok(settings_form(&request["current"])),
         "about" => Ok(about(state)),
-        "help" => Ok(help()),
+        "help" => Ok(help(cfg!(target_os = "ios"))),
         "licenses" => {
             let notices = THIRD_PARTY.replace("Its license text follows these notices", "Its license text follows");
             let text = format!("{NOTICE}\n\n{notices}\n\nsunscreen license\n\n{SUNSCREEN_LICENSE}\n\nTin Pan's license\n\n{LICENSE}");
@@ -150,8 +150,21 @@ const HELP: [&str; 10] = [
     "Report a problem and Suggest a feature send a message privately to Tin Pan's author; no account is needed. A problem report can include Tin Pan's log, which has no passwords.",
 ];
 
-fn help() -> Value {
-    crate::page(t("Tin Pan help"), HELP.iter().map(|part| t(part)).collect::<Vec<_>>().join("\n\n"))
+/// The parts that are different on an iPhone, each after the part it takes the place of.
+const IPHONE_HELP: [(&str, &str); 2] = [
+    (
+        HELP[6],
+        "Lists you open from a menu or from a song open over the library. Close, at the top left, closes them, and on a tab it goes to your list; with VoiceOver a two-finger scrub does the same. Refresh, in More options, reads the list showing again.",
+    ),
+    (
+        HELP[8],
+        "Settings has the language, how much Tin Pan says, the playing song's cue, reading lyrics, Suno's picks when a list ends and the downloads. Repeat last message and Message history are in More options.",
+    ),
+];
+
+fn help(iphone: bool) -> Value {
+    let part = |part: &&str| t(IPHONE_HELP.iter().find(|(usual, _)| iphone && usual == part).map_or(*part, |(_, own)| own));
+    crate::page(t("Tin Pan help"), HELP.iter().map(part).collect::<Vec<_>>().join("\n\n"))
 }
 
 /// About Tin Pan, as the desktop's: the version, the credit and dedication the license keeps visible, the
@@ -180,6 +193,12 @@ fn about(state: &State) -> Value {
 
 /// Saved for a second output that is the phone's default, since "" means none (the desktop's value).
 const DEFAULT_AS_SECOND: &str = "*";
+
+/// Whether the app can send sound to an output of its choice: it lists the ones connected. An iPhone app can't, and
+/// sends no list (an empty one means the same).
+fn chooses_outputs(current: &Value) -> bool {
+    current["outputs"].as_array().is_some_and(|connected| !connected.is_empty())
+}
 
 /// An output setting's choices, as the desktop's: optionally none, then the default, then every connected output
 /// (`outputs`, which the app lists), then the chosen one when it isn't connected now; and which is chosen.
@@ -215,41 +234,44 @@ fn output_choices(current: &Value, second: bool) -> (Vec<Option<String>>, Vec<St
 
 /// The settings as the app keeps them, each with the desktop's words.
 fn settings_form(current: &Value) -> Value {
-    let (_, main_lines, main_at) = output_choices(current, false);
-    let (_, second_lines, second_at) = output_choices(current, true);
     let language = current["language"].as_str().unwrap_or("");
     let names: Vec<String> = LANGUAGES.iter().map(|(_, own, english)| if t(english) == *own { own.to_string() } else { format!("{own} ({})", t(english)) }).collect();
     let format = current["download_format"].as_str().unwrap_or("mp3");
     let check = |id: &str, label: &str| json!({ "id": id, "label": plain(t(label)), "kind": "check", "value": current[id] == true });
-    let fields = json!([
-        { "kind": "heading", "label": t("Language") },
-        { "id": "language", "label": plain(t("Language (changes the next time Tin Pan starts)")), "kind": "choice", "choices": names, "value": LANGUAGES.iter().position(|(code, _, _)| *code == language).unwrap_or(0) },
-        { "kind": "heading", "label": t("Speech") },
-        { "id": "speech_level", "label": plain(t("Tin Pan speaks")), "kind": "choice", "choices": SPEECH_LEVELS.iter().map(|(_, l)| t(l)).collect::<Vec<_>>(), "value": SPEECH_LEVELS.iter().position(|(key, _)| current["speech_level"] == *key).unwrap_or(0) },
-        { "id": "playing_cue", "label": plain(t("When a list reaches the playing song")), "kind": "choice", "choices": CUES.iter().map(|(_, l)| t(l)).collect::<Vec<_>>(), "value": CUES.iter().position(|(key, _)| current["playing_cue"] == *key).unwrap_or(0) },
+    let mut fields = vec![
+        json!({ "kind": "heading", "label": t("Language") }),
+        json!({ "id": "language", "label": plain(t("Language (changes the next time Tin Pan starts)")), "kind": "choice", "choices": names, "value": LANGUAGES.iter().position(|(code, _, _)| *code == language).unwrap_or(0) }),
+        json!({ "kind": "heading", "label": t("Speech") }),
+        json!({ "id": "speech_level", "label": plain(t("Tin Pan speaks")), "kind": "choice", "choices": SPEECH_LEVELS.iter().map(|(_, l)| t(l)).collect::<Vec<_>>(), "value": SPEECH_LEVELS.iter().position(|(key, _)| current["speech_level"] == *key).unwrap_or(0) }),
+        json!({ "id": "playing_cue", "label": plain(t("When a list reaches the playing song")), "kind": "choice", "choices": CUES.iter().map(|(_, l)| t(l)).collect::<Vec<_>>(), "value": CUES.iter().position(|(key, _)| current["playing_cue"] == *key).unwrap_or(0) }),
         // The desktop's words, without its keys: the phone has none.
         check("live_lyrics", "Live lyrics: read each line aloud as it is sung"),
         check("all_lyric_lines", "Live lyrics: also read hums, \"ooh\"s and backing vocals Suno didn't time"),
         check("autoplay", "When a list ends, keep playing songs Suno picks"),
-        { "kind": "heading", "label": t("Audio output") },
-        { "id": "output_device", "label": plain(t("Output device")), "kind": "choice", "choices": main_lines, "value": main_at },
-        // The desktop's is "for Ctrl+Shift+F12"; the phone switches from the Playback menu.
-        { "id": "second_output_device", "label": plain(t("Se_cond audio output...")).trim_end_matches('.'), "kind": "choice", "choices": second_lines, "value": second_at },
-        { "kind": "heading", "label": t("Updates") },
-        { "id": crate::updating::AT_START, "label": plain(t("Check for new versions when Tin Pan starts")), "kind": "check", "value": current[crate::updating::AT_START] != false },
-        { "kind": "heading", "label": t("Downloads") },
-        { "id": "download_format", "label": plain(t("Download format for Download all and the marked songs (WAV needs Pro or Premier)")), "kind": "choice", "choices": FORMATS.iter().map(|(_, l)| plain(t(l))).collect::<Vec<_>>(), "value": FORMATS.iter().position(|(f, _)| *f == format).unwrap_or(0) },
-        { "kind": "heading", "label": t("Also save next to each download:") },
+    ];
+    if chooses_outputs(current) {
+        let (_, main_lines, main_at) = output_choices(current, false);
+        let (_, second_lines, second_at) = output_choices(current, true);
+        fields.extend([
+            json!({ "kind": "heading", "label": t("Audio output") }),
+            json!({ "id": "output_device", "label": plain(t("Output device")), "kind": "choice", "choices": main_lines, "value": main_at }),
+            // The desktop's is "for Ctrl+Shift+F12"; the phone switches from the Playback menu.
+            json!({ "id": "second_output_device", "label": plain(t("Se_cond audio output...")).trim_end_matches('.'), "kind": "choice", "choices": second_lines, "value": second_at }),
+        ]);
+    }
+    fields.extend([
+        json!({ "kind": "heading", "label": t("Updates") }),
+        json!({ "id": crate::updating::AT_START, "label": plain(t("Check for new versions when Tin Pan starts")), "kind": "check", "value": current[crate::updating::AT_START] != false }),
+        json!({ "kind": "heading", "label": t("Downloads") }),
+        json!({ "id": "download_format", "label": plain(t("Download format for Download all and the marked songs (WAV needs Pro or Premier)")), "kind": "choice", "choices": FORMATS.iter().map(|(_, l)| plain(t(l))).collect::<Vec<_>>(), "value": FORMATS.iter().position(|(f, _)| *f == format).unwrap_or(0) }),
+        json!({ "kind": "heading", "label": t("Also save next to each download:") }),
         check("save_lyrics", "Lyrics as text"),
         check("save_timed_lyrics", "Timed lyrics (LRC)"),
         check("save_details", "Song details"),
         check("save_cover", "Cover art"),
     ]);
-    let mut fields = fields;
-    if let Some(all) = fields.as_array_mut() {
-        all.extend(crate::cleaning::fields(current));
-        all.push(json!({ "kind": "button", "label": t("Save"), "request": { "op": "settings", "current": current } }));
-    }
+    fields.extend(crate::cleaning::fields(current));
+    fields.push(json!({ "kind": "button", "label": t("Save"), "request": { "op": "settings", "current": current } }));
     json!({ "event": "form", "title": t("Settings"), "fields": fields })
 }
 
@@ -259,7 +281,7 @@ fn settings(values: &Value, current: &Value, state: &mut State) -> Result<Value,
     let language = LANGUAGES.get(chosen("language")).map_or("", |(code, _, _)| code);
     let format = FORMATS.get(chosen("download_format")).map_or("mp3", |(f, _)| f);
     state.download_format = format.to_string();
-    let saved = json!({
+    let mut saved = json!({
         "language": language,
         "live_lyrics": values["live_lyrics"] == true,
         "all_lyric_lines": values["all_lyric_lines"] == true,
@@ -273,21 +295,22 @@ fn settings(values: &Value, current: &Value, state: &mut State) -> Result<Value,
         "save_details": values["save_details"] == true,
         "save_cover": values["save_cover"] == true,
     });
-    let mut saved = saved;
     if let (Some(all), Value::Object(cleanup)) = (saved.as_object_mut(), crate::cleaning::saved(values, current)) {
         all.extend(cleanup);
     }
     state.cleanup = crate::cleaning::config(&saved, &state.files_dir);
     crate::cleaning::tidy_references(&state.files_dir, &saved);
-    if let Some(name) = output_choices(current, false).0.get(chosen("output_device")) {
-        saved["output_device"] = json!(name.clone().unwrap_or_default());
-    }
-    if let Some(name) = output_choices(current, true).0.get(chosen("second_output_device")) {
-        saved["second_output_device"] = json!(match name.as_deref() {
-            None => "",
-            Some("") => DEFAULT_AS_SECOND,
-            Some(n) => n,
-        });
+    if chooses_outputs(current) {
+        if let Some(name) = output_choices(current, false).0.get(chosen("output_device")) {
+            saved["output_device"] = json!(name.clone().unwrap_or_default());
+        }
+        if let Some(name) = output_choices(current, true).0.get(chosen("second_output_device")) {
+            saved["second_output_device"] = json!(match name.as_deref() {
+                None => "",
+                Some("") => DEFAULT_AS_SECOND,
+                Some(n) => n,
+            });
+        }
     }
     state.extras = crate::saving::extras(&saved);
     // Android keeps an app running after Back, so "the next start" is said plainly.
@@ -298,12 +321,12 @@ fn settings(values: &Value, current: &Value, state: &mut State) -> Result<Value,
 // ── Suno's picks ────────────────────────────────────────────────────
 
 /// When a list ends and Settings allows it: songs Suno picks to keep playing, for the app to queue.
-pub fn picks(result: Result<Vec<tinpan_core::clip::SunoClip>, Error>) -> Value {
+pub fn picks(result: Result<Vec<tinpan_core::clip::SunoClip>, Error>, state: &State) -> Value {
     let songs = result.unwrap_or_else(|e| {
         log::warn!("Autoplay: {e}");
         Vec::new()
     });
-    let rows: Vec<Value> = songs.iter().filter(|clip| clip.can_play()).map(|clip| crate::song(clip, false)).collect();
+    let rows: Vec<Value> = songs.iter().filter(|clip| clip.can_play()).map(|clip| crate::song(clip, state.owns(clip))).collect();
     json!({ "event": "autoplay", "rows": rows })
 }
 
@@ -377,5 +400,20 @@ mod tests {
         assert_eq!((&saved["settings"]["output_device"], &saved["settings"]["second_output_device"]), (&json!("Buds"), &json!("")));
         let saved = settings(&json!({ "language": 0, "output_device": 0, "second_output_device": 1 }), &current, &mut state).unwrap();
         assert_eq!((&saved["settings"]["output_device"], &saved["settings"]["second_output_device"]), (&json!(""), &json!("*")));
+    }
+
+    #[test]
+    fn an_iphone_chooses_no_outputs_and_is_helped_in_its_own_terms() {
+        let mut state = State::new(PathBuf::new(), PathBuf::new());
+        for current in [json!({ "language": "" }), json!({ "language": "", "outputs": [], "output_device": "", "second_output_device": "" })] {
+            let form = settings_form(&current);
+            assert!(form["fields"].as_array().unwrap().iter().all(|f| f["id"] != "output_device" && f["id"] != "second_output_device"), "{current}");
+            assert!(settings(&json!({ "language": 0 }), &current, &mut state).unwrap()["settings"].get("output_device").is_none(), "{current}");
+        }
+        let (android, iphone) = (help(false), help(true));
+        assert!(android["text"].as_str().unwrap().contains("Back closes them") && !iphone["text"].as_str().unwrap().contains("Back closes them"));
+        assert!(iphone["text"].as_str().unwrap().contains("two-finger scrub"));
+        let entries = |iphone| crate::playing::menu(iphone)["rows"].as_array().unwrap().len();
+        assert_eq!(entries(false) - entries(true), 2, "no second output, and none to switch to");
     }
 }

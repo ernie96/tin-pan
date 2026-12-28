@@ -5,7 +5,7 @@
 use wxdragon::ipc::{IPCClient, IPCConnection, IPCServer};
 use wxdragon::prelude::*;
 
-use crate::{App, with_app};
+use crate::with_app;
 
 const NAME: &str = "TinPan2.SingleInstance";
 const TOPIC: &str = "tinpan";
@@ -42,7 +42,7 @@ pub fn start() -> Start {
                         _ => data.strip_suffix(&[0]).unwrap_or(data) == SHOW.as_bytes(),
                     };
                     if show {
-                        with_app(App::bring_forward);
+                        bring_forward();
                     }
                     show
                 })
@@ -74,13 +74,12 @@ fn ask_open_one_forward() -> bool {
     }
 }
 
-impl App {
-    /// Another start of Tin Pan asked for this one: the main window comes forward, restored if it was minimized.
-    pub(crate) fn bring_forward(&mut self) {
-        self.frame.iconize(false);
-        self.frame.show(true);
-        self.frame.raise();
-        crate::updates::bring_to_front(&self.frame);
-        self.list().set_focus();
-    }
+/// Another start of Tin Pan asked for this one: the main window comes forward, restored if it was minimized, or
+/// the dialog open over it (the app is busy then, and its song list can't have the focus).
+fn bring_forward() {
+    let Some(frame) = crate::windows::main_window() else { return };
+    frame.iconize(false);
+    frame.show(true);
+    crate::updates::bring_to_front(&frame);
+    with_app(|app| app.list().set_focus());
 }

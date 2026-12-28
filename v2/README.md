@@ -34,6 +34,9 @@ the background needs the Visual Studio component "C++ ATL for latest build tools
 ## Layout
 
 - `crates/tinpan-core`: Suno's API and sign-in, song files, settings, updates and translations, with no window.
-- `crates/tinpan`: the windows, speech, playback and the network thread.
+- `crates/tinpan-net`: the network thread, and reading, converting and uploading song files.
+- `crates/tinpan`: the desktop app: its windows, speech and playback.
+- `crates/tinpan-mobile`: what the phone apps are built on: their lists, forms and texts.
+- `android` and `ios`: the phone apps themselves (Kotlin and Swift).
 - `xtask`: packaging (`cargo xtask macos` makes the macOS app and disk image).
 - `packaging/linux`: the AppImage's desktop file, icon and build script.

@@ -69,6 +69,11 @@ fn yes() -> bool {
 }
 
 impl SunoModel {
+    /// Suno's stem model, which every stem split goes to; it isn't one of the models listed to choose from.
+    pub fn for_stems() -> Self {
+        Self { external_key: STEM_MODEL.into(), can_use: true, ..Self::default() }
+    }
+
     pub fn display_name(&self) -> String {
         let name = if self.name.trim().is_empty() { self.external_key.clone() } else { self.name.trim().to_string() };
         if self.shared { tf("{0}, shared with you", &[&name]) } else { name }
@@ -313,23 +318,6 @@ pub struct Persona {
     pub name: String,
 }
 
-/// GET /api/persona/get-personas/: {personas: [{id, name}]}.
-pub fn read_personas(root: &Value) -> Vec<Persona> {
-    root.get("personas")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|p| {
-            let id = match p.get("id")? {
-                Value::String(s) => s.clone(),
-                other => other.to_string(),
-            };
-            let name = p.get("name").and_then(Value::as_str).unwrap_or("").trim().to_string();
-            (!id.is_empty()).then(|| Persona { id, name: if name.is_empty() { t("Unnamed persona") } else { name } })
-        })
-        .collect()
-}
-
 /// What a persona needs from get-persona: its source song and whether it's a voice persona.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PersonaInfo {
@@ -401,6 +389,14 @@ pub struct StemCondition {
     pub add: String,
     pub start: Option<f64>,
     pub end: Option<f64>,
+}
+
+impl StemCondition {
+    /// `what` as typed: "bass, piano" goes as "add bass, piano", and what already starts with "add" as it is.
+    pub fn new(clip_id: &str, what: &str, start: Option<f64>, end: Option<f64>) -> Self {
+        let add = if what.to_lowercase().starts_with("add ") { what.to_string() } else { format!("add {what}") };
+        Self { clip_id: clip_id.into(), add, start, end }
+    }
 }
 
 /// A part of another song to build on.
@@ -593,7 +589,7 @@ impl GenerateRequest {
     }
 
     /// Whether weirdness or influence numbers are set, for models that don't take them.
-    pub fn has_sliders(&self) -> bool {
+    fn has_sliders(&self) -> bool {
         self.weirdness.is_some() || self.style_influence.is_some() || self.audio_influence.is_some()
     }
 
@@ -803,6 +799,55 @@ impl GenerateRequest {
         request
     }
 
+    /// Makes the part of `song` from `start` to `end` again; the form adds its words (none for music only), style
+    /// and workspace. v4.5 replaces sections with a model of its own, as in Suno's form.
+    pub fn replace_section(song: &SunoClip, model: &SunoModel, start: f64, end: f64) -> Self {
+        let key = if model.external_key == "chirp-auk" { "chirp-auk-infill" } else { model.external_key.as_str() };
+        let mut request = Self::new(key, Mode::Custom);
+        request.title = match song.own_title() {
+            "" => t("Section"),
+            title => tf("{0} (Section)", &[&title]),
+        };
+        request.task = Some("infill".into());
+        request.is_remix = true;
+        request.infill = Some(Infill::new(&song.id, start, end, song.duration().unwrap_or(0.0)));
+        request
+    }
+
+    /// What to say when numbers were given for sliders the model doesn't take.
+    pub fn sliders_problem(&self, model: &SunoModel) -> Option<String> {
+        (self.has_sliders() && model.takes_sliders() == Some(false))
+            .then(|| tf("{0} doesn't take weirdness or influence numbers. Tick Let Suno choose for each, or choose another model.", &[&model.display_name()]))
+    }
+
+    /// The takes a Create form sends: this song as many times as its Takes choice says, with the weirdness
+    /// (`vary` 1) or the style influence (2) moving from 15 to 85 across them. Or what to say when the model takes
+    /// neither.
+    pub fn takes(self, choice: usize, vary: usize, model: &SunoModel) -> std::result::Result<Vec<Self>, String> {
+        if let Some(problem) = self.sliders_problem(model) {
+            return Err(problem);
+        }
+        let count = [1, 2, 3, 5].get(choice).copied().unwrap_or(1);
+        if count == 1 {
+            return Ok(vec![self]);
+        }
+        if matches!(vary, 1 | 2) && model.takes_sliders() == Some(false) {
+            return Err(tf("{0} doesn't take weirdness or influence numbers. Set Vary across takes to None, or choose another model.", &[&model.display_name()]));
+        }
+        Ok((0..count)
+            .map(|take| {
+                let mut one = self.clone();
+                let along = Some((15.0 + f64::from(take) / f64::from(count - 1) * 70.0).round());
+                match vary {
+                    1 => one.weirdness = along,
+                    2 => one.style_influence = along,
+                    _ => {}
+                }
+                one
+            })
+            .collect())
+    }
+
     /// The same limits the Suno web form applies, counted the same way (UTF-16 units).
     pub fn check_lengths(&self, limits: MaxLengths) -> Option<String> {
         let (prompt_name, prompt_text, prompt_limit) = if self.simple {
@@ -852,18 +897,6 @@ impl GenerateRequest {
             .to_string(),
         );
         Ok(())
-    }
-}
-
-/// "0 to 100" from a text box: None when empty, Err with what to say when it isn't such a number.
-pub fn percent(text: &str, name: &str) -> std::result::Result<Option<f64>, String> {
-    let text = text.trim();
-    if text.is_empty() {
-        return Ok(None);
-    }
-    match text.replace(',', ".").parse::<f64>() {
-        Ok(v) if (0.0..=100.0).contains(&v) => Ok(Some(v)),
-        _ => Err(tf("{0} must be a number from 0 to 100, or empty.", &[&name])),
     }
 }
 
@@ -932,13 +965,23 @@ pub fn vocal_gender(choice: usize) -> Option<String> {
     }
 }
 
-/// The voice choice as the style words Suno takes, for a described song, which has no voice setting of its own.
-pub fn voice_tag(choice: usize) -> &'static str {
-    match choice {
-        1 => "male vocals",
-        2 => "female vocals",
+/// How a filled-in Create form makes its song: from your own words (or from none: Mumble, or Instrumental with no
+/// description), or from the description, which Suno writes the words from. An instrumental sings nothing, so its
+/// description counts even when the Lyrics box has words. None when there's nothing to make a song from.
+pub fn create_mode(words: bool, described: bool, instrumental: bool, mumble: bool) -> Option<Mode> {
+    let own_words = if instrumental { !described } else { words || mumble };
+    if own_words { Some(Mode::Custom) } else { described.then_some(Mode::Simple) }
+}
+
+/// The style a Create form sends. A described song has no voice setting of its own, so the voice chosen goes with
+/// it as style words, unless nobody sings.
+pub fn created_style(style: &str, voice: usize, mode: Mode, instrumental: bool) -> String {
+    let voice = match voice {
+        1 if mode == Mode::Simple && !instrumental => "male vocals",
+        2 if mode == Mode::Simple && !instrumental => "female vocals",
         _ => "",
-    }
+    };
+    [style.trim(), voice].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ")
 }
 
 /// The written lyrics from POST /api/generate/lyrics/ and its polling.
@@ -1228,12 +1271,15 @@ mod tests {
         let body = midi.body();
         assert_eq!((body["user_uploaded_midi_id"].as_str(), body["task"].as_str(), body["metadata"]["lyrics_model"].as_str()), (Some("m1"), Some("agentic_thinking"), Some("default")));
 
-        let mut section = GenerateRequest::new("chirp-hawk", Mode::Custom);
+        let song = |title: &str| SunoClip::from_value(&json!({ "id": "song", "title": title, "metadata": { "duration": 50.0 } })).unwrap();
+        let model = |key: &str| SunoModel { external_key: key.into(), ..SunoModel::default() };
+        let mut section = GenerateRequest::replace_section(&song("Rain"), &model("chirp-hawk"), 30.01, 45.0);
         section.prompt = "new words".into();
-        section.task = Some("infill".into());
         section.length = Some(60);
-        section.infill = Some(Infill::new("song", 30.01, 45.0, 50.0));
         let body = section.body();
+        assert_eq!((body["mv"].as_str(), body["task"].as_str(), body["title"].as_str()), (Some("chirp-hawk"), Some("infill"), Some("Rain (Section)")));
+        let older = GenerateRequest::replace_section(&song(""), &model("chirp-auk"), 0.0, 20.0);
+        assert_eq!((older.model.as_str(), older.title.as_str()), ("chirp-auk-infill", "Section"));
         assert_eq!((body["infill_start_s"].as_f64(), body["infill_end_s"].as_f64(), body["infill_dur_s"].as_f64()), (Some(30.0), Some(45.0), Some(15.0)));
         assert_eq!((body["infill_context_start_s"].as_f64(), body["infill_context_end_s"].as_f64()), (Some(15.0), Some(50.0)));
         assert_eq!((body["include_history_s"].as_f64(), body["include_future_s"].as_f64()), (Some(15.0), Some(5.0)));
@@ -1246,7 +1292,8 @@ mod tests {
         let body = newer.body();
         assert_eq!((body["task"].as_str(), body["use_personalization"].as_bool(), body["do_personalize_lyrics"].as_bool()), (Some("agentic_thinking"), Some(true), Some(false)));
         let mut around = GenerateRequest::new("chirp-hawk", Mode::Custom);
-        around.stem_condition = Some(StemCondition { clip_id: "drums".into(), add: "add bass".into(), start: Some(0.0), end: None });
+        assert_eq!(StemCondition::new("drums", "Add bass", None, None).add, "Add bass");
+        around.stem_condition = Some(StemCondition::new("drums", "bass", Some(0.0), None));
         let body = around.body();
         assert_eq!((body["stem_condition_clip_id"].as_str(), body["stem_control_tags"].as_str(), body["batch_size"].as_i64()), (Some("drums"), Some("add bass"), Some(2)));
         assert!(body.get("use_personalization").is_none() && body.get("task").is_none());
@@ -1313,9 +1360,59 @@ mod tests {
         r.description = Some("a".repeat(11));
         let limits = MaxLengths { description: 10, ..MaxLengths::default() };
         assert_eq!(r.check_lengths(limits).as_deref(), Some("Description is 11 characters. The limit is 10."));
-        assert_eq!(percent(" 42,5 ", "Weirdness"), Ok(Some(42.5)));
-        assert!(percent("200", "Weirdness").is_err());
-        assert_eq!(percent("", "Weirdness"), Ok(None));
+    }
+
+    #[test]
+    fn the_create_form_makes_the_song_from_what_was_filled_in() {
+        // Words, description, Instrumental, Mumble.
+        assert_eq!(create_mode(false, false, false, false), None);
+        assert_eq!(create_mode(true, true, false, false), Some(Mode::Custom));
+        assert_eq!(create_mode(false, true, false, false), Some(Mode::Simple));
+        assert_eq!(create_mode(false, false, false, true), Some(Mode::Custom));
+        assert_eq!(create_mode(false, false, true, false), Some(Mode::Custom));
+        assert_eq!(create_mode(false, true, true, true), Some(Mode::Simple), "Mumble means nothing in an instrumental, so the description isn't dropped");
+        assert_eq!(create_mode(true, true, true, false), Some(Mode::Simple), "the words can't be sung, so the description isn't dropped");
+    }
+
+    #[test]
+    fn takes_move_one_number_across_them() {
+        let song = GenerateRequest::new("m", Mode::Custom);
+        let takes = |choice, vary| song.clone().takes(choice, vary, &SunoModel::default()).unwrap();
+        assert_eq!(takes(0, 1).iter().map(|s| s.weirdness).collect::<Vec<_>>(), [None], "one take isn't varied");
+        assert_eq!(takes(2, 1).iter().map(|s| s.weirdness).collect::<Vec<_>>(), [Some(15.0), Some(50.0), Some(85.0)]);
+        assert_eq!(takes(1, 2).iter().map(|s| (s.weirdness, s.style_influence)).collect::<Vec<_>>(), [(None, Some(15.0)), (None, Some(85.0))]);
+        assert_eq!(takes(3, 0).iter().filter(|s| s.weirdness.is_none() && s.style_influence.is_none()).count(), 5);
+    }
+
+    #[test]
+    fn a_model_without_sliders_says_which_choice_to_change() {
+        let without = SunoModel { features: Some(vec!["other".into()]), ..SunoModel::default() };
+        let mut song = GenerateRequest::new("m", Mode::Custom);
+        assert_eq!(song.clone().takes(1, 0, &without).map(|t| t.len()), Ok(2));
+        assert_eq!(song.clone().takes(0, 1, &without).map(|t| t.len()), Ok(1), "one take isn't varied");
+        assert!(song.clone().takes(1, 1, &without).unwrap_err().contains("Set Vary across takes to None"));
+        song.weirdness = Some(60.0);
+        assert!(song.takes(1, 1, &without).unwrap_err().contains("Tick Let Suno choose"));
+    }
+
+    #[test]
+    fn numbers_are_turned_down_for_a_model_without_sliders() {
+        let without = SunoModel { features: Some(vec!["other".into()]), ..SunoModel::default() };
+        let with = SunoModel { features: Some(vec!["create_control_sliders".into()]), ..SunoModel::default() };
+        let mut song = GenerateRequest::new("m", Mode::Custom);
+        assert!(song.sliders_problem(&without).is_none(), "Suno chooses");
+        song.weirdness = Some(60.0);
+        assert!(song.sliders_problem(&without).is_some());
+        assert!(song.sliders_problem(&with).is_none());
+        assert!(song.sliders_problem(&SunoModel::default()).is_none(), "Suno lists no features");
+    }
+
+    #[test]
+    fn a_described_song_takes_its_voice_as_style_words() {
+        assert_eq!(created_style(" waltz ", 1, Mode::Simple, false), "waltz, male vocals");
+        assert_eq!(created_style("", 2, Mode::Simple, false), "female vocals");
+        assert_eq!(created_style("waltz", 2, Mode::Simple, true), "waltz", "an instrumental asks for no voice");
+        assert_eq!(created_style("waltz", 2, Mode::Custom, false), "waltz", "it goes as vocal_gender instead");
     }
 
     #[test]

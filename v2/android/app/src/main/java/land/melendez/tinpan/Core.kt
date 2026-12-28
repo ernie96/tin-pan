@@ -105,6 +105,10 @@ object Core {
         return null
     }
 
+    /** A song's row drawn again with the change a "row" event brought; null when it can't be. */
+    fun redrawn(row: JSONObject, change: JSONObject): JSONObject? =
+        JSONObject(request(JSONObject().put("op", "row").put("row", row).put("change", change).toString())).takeIf { !it.has("error") }
+
     /** Says a line from the app's own code, as if Tin Pan's network thread had: every listener hears it. */
     fun say(text: String, level: String = "") {
         if (text.isNotEmpty()) tell(JSONObject().put("event", "say").put("said", text).apply { if (level.isNotEmpty()) put("level", level) })
@@ -137,11 +141,11 @@ object Core {
             }
             return
         }
-        // A form's answer (lyrics written, style ideas) goes to the form that last asked for one, not to every
-        // open one; a form closed since then gets none.
+        // A form's answer (lyrics written, style ideas) goes to the form that asked, by its number; one closed since
+        // then gets none.
         when (event.optString("event")) {
             "fill", "choose" -> {
-                asker?.invoke(event)
+                forms[event.optInt("form")]?.invoke(event)
                 return
             }
         }
@@ -160,17 +164,20 @@ object Core {
         edit.apply()
     }
 
-    /** The form that last asked for something to fill in or pick from. */
-    private var asker: ((JSONObject) -> Unit)? = null
+    /** The open forms, each by the number its requests carry, with what hears its answers. */
+    private val forms = HashMap<Int, (JSONObject) -> Unit>()
+    private var lastForm = 0
 
-    /** A form asked for something it fills in or picks from: the answer goes to `answer`. */
-    fun waitFor(answer: (JSONObject) -> Unit) {
-        asker = answer
+    /** A form opened: the number its requests carry, so what it asked for comes back to `answered`. */
+    fun openForm(answered: (JSONObject) -> Unit): Int {
+        lastForm += 1
+        forms[lastForm] = answered
+        return lastForm
     }
 
     /** A form closed: answers it asked for go nowhere. */
-    fun stopWaiting(answer: (JSONObject) -> Unit) {
-        if (asker === answer) asker = null
+    fun closeForm(number: Int) {
+        forms.remove(number)
     }
 
     // ── What's said ─────────────────────────────────────────────────────

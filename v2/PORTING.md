@@ -26,6 +26,8 @@ Built from Tin Pan 1's code itself (every `[RelayCommand]`, every Suno call in `
   - An entry without `encoding` is unencrypted. Otherwise the content-rights key (`POST /api/mango/rights`, three body shapes, both hosts) unlocks it with AES-CTR.
   - Fetch the song's own `media_urls` address first; a guessed CDN address is refused.
 - **Opus.** Suno's files are Opus in M4A. Symphonia reads the M4A, libopus decodes the Opus, and the channel count comes from the OpusHead in the extra data.
+- **Songs still being made.** Suno sends these as Opus in WebM, without a length or an index, and only as much as there is so far. They play, but they're never kept or downloaded as the finished song (song_source.rs, `is_complete`).
+- **Waiting for Suno.** Ask again until a time is up, not a number of times: one slow answer can take half a minute (`wait_for` in core api.rs).
 - **Library request.** The body is Suno's web one: every filter given explicitly, and the "presence" filters wrapped as `{"presence": value}`. Suno answers 500 otherwise.
 - **Hosts.** `suno.com/a` comes first, then `studio-api-prod.suno.com`. A request that makes or changes something only moves to the other host when this one surely did nothing.
 - **Sign-in.** Clerk takes the raw `__client` cookie as Authorization, with no Origin or Referer. Read suno.com, auth.suno.com and clerk.suno.com, in that order.
@@ -224,7 +226,7 @@ All in since 2.4.0.
 
 ## Added since 2.0
 
-From `CHANGELOG.md`, 2.0.2 to 2.9.0. New features only; fixes are in the changelog.
+From `CHANGELOG.md`, 2.0.2 to 2.14.1. New features only; fixes are in the changelog.
 
 - [x] 2.0.2: test builds for macOS (TinPan.dmg) and Linux (TinPan.AppImage), with reports saying which system they came from (help.rs `system_description`). Neither has been tried with a screen reader.
 - [x] 2.0.3: Open a Suno link (Ctrl+G, Discover menu): a pasted or copied suno.com link opens as a list in the Discover tab (link.rs, discover.rs).
@@ -256,3 +258,12 @@ From `CHANGELOG.md`, 2.0.2 to 2.9.0. New features only; fixes are in the changel
 - [x] 2.8.0: Song information and Details say the weirdness, style influence, audio influence, excluded styles and key (clip.rs).
 - [x] 2.9.0: the Mac build is one app for Intel and Apple silicon (`.github/workflows/build-macos.yml`, xtask). Not run on an Intel Mac.
 - [x] 2.9.0: background speech only through a running screen reader, never the system voice; one started later is found within a minute; Linda is recognised next to Orca on Linux (speech.rs). The Linux part hasn't been run on a real desktop.
+- [x] 2.10.0: Library tab, Liked songs and Listen history as lists of their own (views.rs, core discover.rs). Liked songs hasn't been tried against Suno.
+- [x] 2.11.0: Make from it, Reuse prompt (Ctrl+Alt+Shift+R; create_window.rs `reuse_prompt`).
+- [x] 2.12.0: WAV downloads ask first, saying how many are left (downloads.rs, core billing.rs `wav_question`).
+- [~] 2.12.0: Tin Pan for Android (tinpan-mobile, android/; `README-Android.md`). Tried on one phone and the emulator.
+- [~] 2.13.0: Tin Pan for iPhone (tinpan-mobile, ios/; `README-iOS.md`). Tried on one iPhone.
+- [x] 2.14.0: the Create window as one form, with Variety, Song length, Mumble, My taste and a melody from a MIDI file (create_window.rs, core create.rs).
+- [x] 2.14.0: Make from it: 12 stems, Pull out one part, Add vocals and Add instrumental (stems.rs); Replace a section, Mashup with the marked song, Sample it, Build a song around it, and Join the marked songs in Studio (sections.rs, core studio.rs).
+- [x] 2.14.0: Account, My taste (sections.rs).
+- [x] 2.14.1: Related songs, Its family tree (song_more.rs, core family.rs), and Suno's newer cover pictures (song_more.rs, core pictures.rs).

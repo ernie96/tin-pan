@@ -2,7 +2,7 @@
 //! "__client" cookie is what lets Tin Pan mint fresh API tokens.
 
 use base64::Engine;
-use chrono::{DateTime, Utc};
+use chrono::TimeDelta;
 
 const ATTRIBUTES: [&str; 8] = ["expires", "max-age", "domain", "path", "secure", "httponly", "samesite", "partitioned"];
 
@@ -75,15 +75,17 @@ impl SunoCookies {
     }
 }
 
-/// Reads a JWT's "exp" claim without checking its signature. None if it can't be read.
-pub fn jwt_expiry(token: &str) -> Option<DateTime<Utc>> {
+/// How long a JWT is good for, from when it was made ("iat") to its end ("exp"), without checking its signature.
+/// Counted from when it came, this holds on a computer whose clock is wrong. None if it can't be read.
+pub fn jwt_lifetime(token: &str) -> Option<TimeDelta> {
     let payload = token.split('.').nth(1)?;
     let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(payload.trim_end_matches('='))
         .or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(payload.trim_end_matches('=')))
         .ok()?;
     let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-    DateTime::from_timestamp(value.get("exp")?.as_i64()?, 0)
+    let seconds = |name: &str| value.get(name)?.as_i64();
+    TimeDelta::try_seconds(seconds("exp")?.checked_sub(seconds("iat")?)?).filter(|life| *life > TimeDelta::zero())
 }
 
 #[cfg(test)]
@@ -120,11 +122,13 @@ mod tests {
     }
 
     #[test]
-    fn jwt_expiry_reads_exp_and_refuses_garbage() {
-        assert_eq!(jwt_expiry(&token(r#"{"exp":1800000000,"sid":"s"}"#)), DateTime::from_timestamp(1_800_000_000, 0));
+    fn a_token_s_life_is_read_and_garbage_refused() {
+        assert_eq!(jwt_lifetime(&token(r#"{"iat":1799999940,"exp":1800000000,"sid":"s"}"#)), Some(TimeDelta::seconds(60)));
         for bad in ["", "not-a-jwt", "a.!!!.c"] {
-            assert_eq!(jwt_expiry(bad), None);
+            assert_eq!(jwt_lifetime(bad), None);
         }
-        assert_eq!(jwt_expiry(&token(r#"{"exp":99999999999999}"#)), None);
+        for bad in [r#"{"exp":1800000000}"#, r#"{"iat":1800000000,"exp":1800000000}"#, r#"{"iat":-1,"exp":9223372036854775807}"#] {
+            assert_eq!(jwt_lifetime(&token(bad)), None, "{bad}");
+        }
     }
 }

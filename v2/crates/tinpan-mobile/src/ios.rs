@@ -1,4 +1,4 @@
-//! The iOS app's way in: three C functions the Swift side calls (TinPanCore.h). Text goes in and out as
+//! The iOS app's way in: three C functions the Swift side calls (TinPan-Bridging-Header.h). Text goes in and out as
 //! UTF-8, nul-terminated; what Tin Pan hands back is freed with `tinpan_free`.
 
 use std::ffi::{CStr, CString, c_char};

@@ -58,23 +58,6 @@ impl App {
         }
     }
 
-    fn set_discover_view(&mut self, key: &ViewKey, songs: Vec<SunoClip>, announce: bool) {
-        let Some(view) = self.find_view_mut(key) else { return };
-        view.songs = songs;
-        view.loaded = true;
-        let text = self.find_view(key).map(|v| self.view_count_text(v));
-        if self.sections[DISCOVER].view().key == *key {
-            self.sections[DISCOVER].refresh(Select::Start);
-        }
-        if announce && let Some(text) = text {
-            speech::say(&text);
-        }
-    }
-
-    pub(crate) fn following_loaded(&mut self, songs: Vec<SunoClip>, announce: bool) {
-        self.set_discover_view(&ViewKey::Following, songs, announce);
-    }
-
     /// Explore's shelves come in: each becomes a list after Explore, whose own list has all their songs.
     pub(crate) fn explore_loaded(&mut self, shelves: Vec<ExploreShelf>, announce: bool) {
         let section = &mut self.sections[DISCOVER];
@@ -95,7 +78,7 @@ impl App {
         }
         section.shown = section.views.iter().position(|v| v.key == shown_key).unwrap_or(0);
         section.show_titles();
-        self.set_discover_view(&ViewKey::Explore, all, announce);
+        self.list_loaded(&ViewKey::Explore, all, announce);
         // A shelf on screen shows its songs too.
         self.sections[DISCOVER].refresh(Select::Keep);
     }
@@ -122,7 +105,7 @@ impl App {
         if let Some(view) = self.find_view_mut(&ViewKey::Contests) {
             view.labels = labels;
         }
-        self.set_discover_view(&ViewKey::Contests, ordered, announce);
+        self.list_loaded(&ViewKey::Contests, ordered, announce);
     }
 
     /// A list opened from a song or a creator: it joins the Discover tab's lists, shown and said.
@@ -203,12 +186,13 @@ impl App {
         }
         let copied = Clipboard::get().get_text().filter(|text| read_song_link(text).is_some()).unwrap_or_default();
         let mut fields = [form::Field { label: "_Link to the song", value: form::Value::Text { value: copied, multiline: false, max_len: 2000 } }];
-        if !form::show(&self.frame, &t("Open a Suno link"), &t("Paste a link to a Suno song. It opens as a list in the Discover tab."), &t("Open"), &mut fields) {
-            return;
-        }
-        match read_song_link(&fields[0].text()) {
-            Some(link) => self.net.send(Command::OpenLink { link }),
-            None => speech::say(&t("That isn't a link to a Suno song.")),
+        let mut link = None;
+        let accepted = form::show_checked(&self.frame, &t("Open a Suno link"), &t("Paste a link to a Suno song. It opens as a list in the Discover tab."), &t("Open"), &mut fields, |fields| {
+            link = read_song_link(&fields[0].text());
+            if link.is_some() { Ok(()) } else { Err(t("That isn't a link to a Suno song.")) }
+        });
+        if let Some(link) = link.filter(|_| accepted) {
+            self.net.send(Command::OpenLink { link });
         }
     }
 

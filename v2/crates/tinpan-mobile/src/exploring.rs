@@ -12,6 +12,7 @@ use tinpan_core::i18n::{plural, t, tf};
 use tinpan_core::link::read_song_link;
 use tinpan_net::{Command, PlaylistChange};
 
+use crate::rows::{self, OWN_TEXT};
 use crate::{State, list, page, plain, say, song};
 
 /// The requests handled here that aren't about one song.
@@ -56,11 +57,12 @@ pub fn song_asked(op: &str, request: &Value, clip: SunoClip, mine: bool, state: 
     let handle = handle_of(&clip);
     match op {
         "related" => return Ok(related(&clip, mine)),
-        "comments_list" => return Ok(comment_actions(&clip, mine)),
+        "comments_list" => return Ok(comment_actions(&clip)),
         "existing_stems" => state.then.push(Command::ExistingStems { clip: Box::new(clip) }),
         "family" => {
             let said = tf("Looking up the family tree of {0}.", &[&clip.display_title()]);
-            state.then.push(Command::Family { clip: Box::new(clip), known: Vec::new() });
+            // The lists are on the app's side, so only the songs Suno lists show here, not your own private ones.
+            state.then.push(Command::Family { clip: Box::new(clip), children: Vec::new() });
             return Ok(say(said));
         }
         "credits" => state.then.push(Command::Credits { clip: Box::new(clip) }),
@@ -80,8 +82,6 @@ pub fn song_asked(op: &str, request: &Value, clip: SunoClip, mine: bool, state: 
         _ => {
             let show = clip.metadata.as_ref().and_then(|m| m.show_remix) != Some(true);
             state.then.push(Command::ShowRemixes { clip_id: clip.id.clone(), show });
-            // As the song is here, so its row isn't drawn from a copy kept from another list.
-            state.changing.insert(clip.id.clone(), (clip, mine));
         }
     }
     Ok(json!({}))
@@ -96,13 +96,12 @@ fn handle_of(clip: &SunoClip) -> Option<String> {
 const LONGEST_COMMENT: usize = 1000;
 
 /// A list of what can be opened from a song, each with the song; picking one closes the list.
-fn song_list(title: String, clip: &SunoClip, mine: bool, entries: Vec<(String, Value)>) -> Value {
+fn song_list(title: String, clip: &SunoClip, entries: Vec<(String, Value)>) -> Value {
     let rows: Vec<Value> = entries
         .into_iter()
         .map(|(text, mut open)| {
             let ask = open.as_object_mut().and_then(|o| o.remove("ask"));
             open["clip"] = json!(clip);
-            open["mine"] = json!(mine);
             let mut row = json!({ "id": "", "text": text, "open": open, "once": true });
             if let Some(ask) = ask {
                 row["ask"] = ask;
@@ -132,13 +131,13 @@ fn related(clip: &SunoClip, mine: bool) -> Value {
         entries.push(entry("Creator's play_lists...", "creator_playlists"));
     }
     entries.push(entry("Song _tempo (BPM)...", "bpm"));
-    song_list(plain(t("Related so_ngs")), clip, mine, entries)
+    song_list(plain(t("Related so_ngs")), clip, entries)
 }
 
 /// Comments, as the desktop's submenu: read them, or write one.
-fn comment_actions(clip: &SunoClip, mine: bool) -> Value {
+fn comment_actions(clip: &SunoClip) -> Value {
     let write = json!({ "op": "post_comment", "ask": { "field": "text", "title": tf("Comment on {0}", &[&clip.display_title()]), "ok": t("Post") } });
-    song_list(plain(t("_Comments")), clip, mine, vec![(plain(t("S_how comments")), json!({ "op": "comments" })), (plain(t("_Write a comment...")), write)])
+    song_list(plain(t("_Comments")), clip, vec![(plain(t("S_how comments")), json!({ "op": "comments" })), (plain(t("_Write a comment...")), write)])
 }
 
 // ── What comes back ─────────────────────────────────────────────────
@@ -155,7 +154,7 @@ pub fn explored(shelves: Vec<ExploreShelf>, state: &mut State) -> Value {
 
 fn shelf(title: &str, state: &mut State) -> Result<Value, Error> {
     match state.shelves.iter().find(|shelf| shelf.title == title) {
-        Some(shelf) => Ok(list(shelf.title.clone(), &shelf.songs)),
+        Some(shelf) => Ok(list(shelf.title.clone(), &shelf.songs, state)),
         // Suno has changed its shelves since that list was read: Explore is read again.
         None => {
             state.then.push(Command::Explore { announce: true });
@@ -166,14 +165,15 @@ fn shelf(title: &str, state: &mut State) -> Result<Value, Error> {
 
 /// Contests: each contest's song, said as the contest (its title, when it ends, its entries). One without
 /// a song stays in the list, as on the desktop, with nothing to play.
-pub fn contests(contests: &[Contest], songs: &[SunoClip]) -> Value {
+pub fn contests(contests: &[Contest], songs: &[SunoClip], state: &State) -> Value {
     let mut rows: Vec<Value> = Vec::new();
     for contest in contests {
         match contest.base_clip_id.as_deref().and_then(|id| songs.iter().find(|song| song.id == id)) {
             Some(clip) if rows.iter().any(|row| row["id"] == clip.id.as_str()) => {}
             Some(clip) => {
-                let mut row = song(clip, false);
+                let mut row = song(clip, state.owns(clip));
                 row["text"] = json!(contest.spoken_text());
+                row[OWN_TEXT] = json!(true);
                 rows.push(row);
             }
             // Opening it says so, as the desktop does, with the contest.
@@ -191,8 +191,8 @@ pub fn contests(contests: &[Contest], songs: &[SunoClip]) -> Value {
 }
 
 /// A creator's songs: About this creator first, then the songs.
-pub fn creator_songs(title: String, songs: &[SunoClip], page: &CreatorPage) -> Value {
-    let mut shown = list(title, songs);
+pub fn creator_songs(title: String, songs: &[SunoClip], page: &CreatorPage, state: &State) -> Value {
+    let mut shown = list(title, songs, state);
     let about = json!({ "id": "", "text": plain(t("About this cr_eator")), "open": { "op": "page", "title": page.name(), "text": page.info_lines().join("\n") } });
     if let Some(rows) = shown["rows"].as_array_mut() {
         rows.insert(0, about);
@@ -276,13 +276,7 @@ pub fn tempo(title: &str, bpm: Option<u32>) -> Value {
 /// Shown or hidden on the song's page: the song's row says so from now on.
 pub fn remixes_shown(clip_id: &str, show: bool, state: &mut State) -> Value {
     let said = if show { t("The song's page now lists its remixes.") } else { t("The song's page no longer lists its remixes.") };
-    match state.changing.get_mut(clip_id) {
-        Some((clip, mine)) => {
-            clip.metadata.get_or_insert_with(Default::default).show_remix = Some(show);
-            json!({ "event": "row", "row": song(clip, *mine), "said": said })
-        }
-        None => say(said),
-    }
+    rows::changed(state, clip_id, json!({ "metadata": { "show_remix": show } }), said)
 }
 
 #[cfg(test)]
@@ -302,7 +296,7 @@ mod tests {
         assert!(ops.contains(&"creator") && ops.contains(&"creator_playlists") && ops.contains(&"credits"));
         let mine = related(&rain(Some("me")), true);
         assert!(mine["rows"].as_array().unwrap().iter().all(|r| r["open"]["op"] != "creator" && r["open"]["clip"]["id"] == "abc"));
-        let comments = comment_actions(&rain(None), false);
+        let comments = comment_actions(&rain(None));
         assert_eq!(comments["rows"][1]["ask"]["field"], "text", "writing one asks for the words");
         assert!(comments["rows"][1]["open"].get("ask").is_none());
     }
@@ -320,7 +314,7 @@ mod tests {
     #[test]
     fn a_contest_without_a_song_stays_in_the_list() {
         let contest = |title: &str, clip: Option<&str>| Contest { title: title.into(), description: String::new(), ends: None, entries: 0, base_clip_id: clip.map(str::to_string) };
-        let list = contests(&[contest("Spring", Some("abc")), contest("Summer", None)], &[rain(None)]);
+        let list = contests(&[contest("Spring", Some("abc")), contest("Summer", None)], &[rain(None)], &State::new(PathBuf::new(), PathBuf::new()));
         let rows = list["rows"].as_array().unwrap();
         assert_eq!((rows[0]["id"].as_str(), rows[1]["id"].as_str()), (Some("abc"), Some("")));
         assert!(rows[0]["text"].as_str().unwrap().contains("Spring"), "said as the contest");

@@ -11,7 +11,7 @@ use tinpan_core::i18n::{t, tf};
 use tinpan_core::listen::{Answer, BACKGROUNDS, CREATOR_TYPES, GENRES, LANGUAGES, OTHER, Profile, SETUPS, Task, letter};
 use tinpan_net::Command;
 
-use crate::{State, id_part, making, plain, say};
+use crate::{State, extension, id_part, making, plain, say};
 
 /// The requests handled here.
 pub const OPS: [&str; 7] = ["listen_start", "listen_profile", "listen_send", "listen_skip", "listen_release", "listen_check_done", "listen_check_failed"];
@@ -52,7 +52,6 @@ pub fn asked(op: &str, request: &Value, state: &mut State) -> Result<Value, Erro
                 return Ok(say(t("Suno's check wasn't passed, so the rating wasn't sent. You can try again.")));
             };
             state.then.push(Command::ListenSend { task_id: rating.task.id.clone(), answers, listened, check: Some(token) });
-            state.rating_sent = true;
             Ok(json!({}))
         }
         // The check wasn't passed: nothing was sent, and the task goes back to Suno to give again.
@@ -124,20 +123,19 @@ fn profile_sent(values: &Value, state: &mut State) -> Result<Value, Error> {
 
 // ── A task ──────────────────────────────────────────────────────────
 
-/// A task to rate: its songs written where the app plays them from, and the screen to rate it on.
-pub fn task(task: Task, songs: Vec<Vec<u8>>, check_due: bool, state: &mut State) -> Value {
+/// A task to rate: its songs written where the app plays them from, and the screen to rate it on. `said`, about
+/// the rating before it, is said on this screen, which is in front by then.
+pub fn task(task: Task, songs: Vec<Vec<u8>>, check_due: bool, said: &str, state: &mut State) -> Value {
     let dir = state.song_dir.join("listen");
     let _ = std::fs::remove_dir_all(&dir);
     let mut shown_songs = Vec::new();
     for (i, (song, data)) in task.songs.iter().zip(songs).enumerate() {
-        let path = dir.join(format!("{}-{}", i, id_part(&song.key)));
+        let path = dir.join(format!("{}-{}.{}", i, id_part(&song.key), extension(&data)));
         if let Err(e) = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, data)) {
             log::warn!("Listen for Credits: a song wasn't written: {e}");
             state.then.push(Command::ListenRelease);
             return say(t("Something went wrong. Details are in the log."));
         }
-        // As the phone's player takes it (a WAV on iOS).
-        let path = crate::for_this_phone(path);
         shown_songs.push(json!({ "key": song.key, "label": plain(tf("Song _{0}: play or pause", &[&letter(i)])), "letter": letter(i), "path": path }));
     }
     let mut intro = vec![task.question.clone(), task.instructions.clone()];
@@ -166,8 +164,6 @@ pub fn task(task: Task, songs: Vec<Vec<u8>>, check_due: bool, state: &mut State)
             })
         })
         .collect();
-    // The rating before it went: said on this screen, which is in front when Suno's answer comes.
-    let said = if std::mem::take(&mut state.rating_sent) { t("Rating sent.") } else { String::new() };
     let event = json!({
         "event": "listen_task",
         "said": said,
@@ -183,7 +179,6 @@ pub fn task(task: Task, songs: Vec<Vec<u8>>, check_due: bool, state: &mut State)
             "send": plain(t("_Send rating")),
             "skip": plain(t("S_kip this one")),
             "heard": t("Song {0} has been heard long enough."),
-            "didnt_play": t("That song didn't play."),
         },
     });
     state.rating = Some(Rating { task, check_due, waiting: None });
@@ -237,7 +232,6 @@ fn send(request: &Value, state: &mut State) -> Result<Value, Error> {
         return Ok(making::captcha_event(CHECK_PROVIDER, "listen_check_done", "listen_check_failed"));
     }
     state.then.push(Command::ListenSend { task_id: rating.task.id.clone(), answers: found, listened: heard, check: None });
-    state.rating_sent = true;
     Ok(json!({ "event": "listen_sent" }))
 }
 
@@ -278,8 +272,8 @@ mod tests {
             credits: Some(2.0),
         };
         let mut state = State::new(std::env::temp_dir().join(format!("tinpan-listen-{name}-{}", std::process::id())), PathBuf::new());
-        let event = super::task(task, vec![vec![1], vec![2]], check_due, &mut state);
-        assert_eq!(event["event"], "listen_task");
+        let event = super::task(task, vec![vec![1], vec![2]], check_due, "Rating sent.", &mut state);
+        assert_eq!((&event["event"], &event["said"]), (&json!("listen_task"), &json!("Rating sent.")));
         assert!(Path::new(event["songs"][1]["path"].as_str().unwrap()).is_file(), "the songs are where the app plays them from");
         state
     }

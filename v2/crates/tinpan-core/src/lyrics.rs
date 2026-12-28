@@ -118,7 +118,7 @@ fn same_line(timed: &str, written: &str) -> bool {
         return false;
     }
     let (short, long) = if timed.len() <= written.len() { (timed, written) } else { (written, timed) };
-    short == long || (short.len() >= SHORTEST_PARTIAL_MATCH && long.contains(short))
+    short == long || (short.chars().count() >= SHORTEST_PARTIAL_MATCH && long.contains(short))
 }
 
 /// Suno's timed lines plus the lines of the written lyrics Suno didn't time (hums, "ooh"s, backing vocals),
@@ -135,7 +135,7 @@ pub fn with_untimed_lines(timed: Vec<LyricLine>, written: &str, length: Option<f
         .map(|w| {
             let w = plain(w);
             if let Some(last) = next.checked_sub(1)
-                && w.len() >= SHORTEST_PARTIAL_MATCH
+                && w.chars().count() >= SHORTEST_PARTIAL_MATCH
                 && timed_plain[last].contains(&w)
             {
                 return Some(last);
@@ -242,10 +242,6 @@ impl LyricsCursor {
 
     pub fn new(lines: Vec<LyricLine>) -> Self {
         Self { lines, index: None }
-    }
-
-    pub fn len(&self) -> usize {
-        self.lines.len()
     }
 
     pub fn is_empty(&self) -> bool {

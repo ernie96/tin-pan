@@ -1,7 +1,6 @@
 //! More of what Suno does with a song's parts, in the Song menu's Make from it: splitting into up to 12 stems,
 //! and adding vocals or an instrumental to a song, as Suno's own Studio and Create pages send them.
 
-use tinpan_core::clip::SunoClip;
 use tinpan_core::create::{self, GenerateRequest, Mode, SunoModel};
 use tinpan_core::i18n::{t, tf};
 use wxdragon::prelude::*;
@@ -14,8 +13,8 @@ impl App {
     /// on) as new songs in the library. Suno charges for it and keeps it to paid plans; it says so if not.
     pub(crate) fn twelve_stems(&mut self) {
         self.with_finished_song(|app, song| {
-            let request = GenerateRequest::stem_split(&song.id, song.title.as_deref().unwrap_or("").trim(), true);
-            let model = SunoModel { external_key: create::STEM_MODEL.into(), can_use: true, ..SunoModel::default() };
+            let request = GenerateRequest::stem_split(&song.id, song.own_title(), true);
+            let model = SunoModel::for_stems();
             app.start_job(&tf("Splitting {0} into up to 12 stems. Its stems, under Related songs, lists them once they're ready.", &[&song.display_title()]), request, &model);
         });
     }
@@ -34,8 +33,8 @@ impl App {
                 let at = part.get_selection().unwrap_or(0) as usize;
                 let key = create::STEM_GROUPS.get(at).map(|g| g.0).or_else(|| create::STEM_INSTRUMENTS.get(at - create::STEM_GROUPS.len()).copied());
                 let Some(key) = key else { return };
-                let request = GenerateRequest::stem_extract(&song.id, song.title.as_deref().unwrap_or("").trim(), key);
-                let model = SunoModel { external_key: create::STEM_MODEL.into(), can_use: true, ..SunoModel::default() };
+                let request = GenerateRequest::stem_extract(&song.id, song.own_title(), key);
+                let model = SunoModel::for_stems();
                 let name = part.get_string_selection().unwrap_or_default();
                 with_app(|app| app.start_job(&tf("Pulling {0} out of {1}. Its stems, under Related songs, lists it once it's ready.", &[&name, &song.display_title()]), request, &model));
             });
@@ -48,10 +47,10 @@ impl App {
             let Some((models, at)) = app.models_for("overpainting", "songs with vocals added", &["overpaint"]) else { return };
             let intro = tf("Makes a new song with singing over the music of {0}. Type the words to sing.", &[&song.display_title()]);
             let form = ToolForm::new(&app.frame, &tf("Add vocals to {0}", &[&song.display_title()]), &intro);
-            let title = form.text("_Title", song.title.as_deref().unwrap_or("").trim(), 1);
+            let title = form.text("_Title", song.own_title(), 1);
             let lyrics = form.text("_Lyrics", "", 6);
             let lyrics_obf = form.choice("Lyrics obfuscation", tinpan_core::obfuscate::choices(), 0);
-            let style = form.text("_Style", style_of(&song), 1);
+            let style = form.text("_Style", song.style(), 1);
             let exclude = form.text("_Exclude styles", "", 1);
             let voice = form.choice("_Voice", crate::create_window::voice_choices(), 0);
             let model = form.choice("_Model", models.iter().map(SunoModel::display_name).collect(), at);
@@ -83,8 +82,8 @@ impl App {
             let Some((models, at)) = app.models_for("underpainting", "songs with music added", &["underpaint"]) else { return };
             let intro = tf("Makes a new song with music under the singing of {0}. Describe the music in Style.", &[&song.display_title()]);
             let form = ToolForm::new(&app.frame, &tf("Add an instrumental to {0}", &[&song.display_title()]), &intro);
-            let title = form.text("_Title", song.title.as_deref().unwrap_or("").trim(), 1);
-            let style = form.text("_Style", style_of(&song), 1);
+            let title = form.text("_Title", song.own_title(), 1);
+            let style = form.text("_Style", song.style(), 1);
             let exclude = form.text("_Exclude styles", "", 1);
             let lyrics = form.text("Lyrics of the sin_ging", song.lyrics().unwrap_or(""), 6);
             let model = form.choice("_Model", models.iter().map(SunoModel::display_name).collect(), at);
@@ -108,12 +107,9 @@ impl App {
     }
 }
 
-fn style_of(song: &SunoClip) -> &str {
-    song.metadata.as_ref().and_then(|m| m.tags.as_deref()).unwrap_or("")
-}
-
-/// What Add vocals and Add instrumental share: the model, title, style, styles left out and workspace.
-fn part_request(model: &SunoModel, title: &TextCtrl, style: &TextCtrl, exclude: &TextCtrl, workspace_ids: &[String], workspace: &Choice) -> GenerateRequest {
+/// What Add vocals, Add instrumental, Mashup and Sample share: the model, title, style, styles left out and
+/// workspace.
+pub(crate) fn part_request(model: &SunoModel, title: &TextCtrl, style: &TextCtrl, exclude: &TextCtrl, workspace_ids: &[String], workspace: &Choice) -> GenerateRequest {
     let mut request = GenerateRequest::new(&model.external_key, Mode::Custom);
     request.title = title.get_value().trim().to_string();
     request.tags = style.get_value().trim().to_string();

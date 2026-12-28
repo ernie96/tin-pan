@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -235,16 +236,17 @@ impl ConfigStore {
         Self::at(settings_dir().join("config.json"))
     }
 
-    /// The settings in `path`; defaults if it's missing. A damaged file is set aside, not overwritten.
+    /// The settings in `path`; defaults if it's missing. A file that can't be read is set aside, not overwritten.
     pub fn at(path: PathBuf) -> Self {
-        let mut current = match fs::read_to_string(&path) {
-            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
-                log::error!("Settings file was unreadable ({e}); started with defaults");
-                set_aside(&path);
-                AppConfig::default()
-            }),
-            Err(_) => AppConfig::default(),
-        };
+        let read = read_patiently(&path).and_then(|text| match text {
+            Some(text) => Ok(serde_json::from_slice(&text)?),
+            None => Ok(AppConfig::default()),
+        });
+        let mut current = read.unwrap_or_else(|e| {
+            log::error!("Settings file was unreadable ({e}); started with defaults");
+            set_aside(&path);
+            AppConfig::default()
+        });
         if current.user.device_id.is_empty() {
             current.user.device_id = uuid::Uuid::new_v4().to_string();
         }
@@ -260,9 +262,25 @@ impl ConfigStore {
         if let Some(dir) = self.path.parent() {
             fs::create_dir_all(dir)?;
         }
-        let temp = self.path.with_extension("json.tmp");
-        fs::write(&temp, serde_json::to_string_pretty(&self.current)?)?;
-        fs::rename(&temp, &self.path)
+        let text = serde_json::to_string_pretty(&self.current)?;
+        crate::files::write_whole(&self.path, |file| file.write_all(text.as_bytes()))
+    }
+}
+
+/// What's in the file, or None when there isn't one. Another program (a backup, an antivirus) may hold it for a
+/// moment, so reading is tried for a second before it counts as unreadable.
+fn read_patiently(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    let mut tries = 0;
+    loop {
+        match fs::read(path) {
+            Ok(text) => return Ok(Some(text)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(_) if tries < 5 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            Err(e) => return Err(e),
+        }
     }
 }
 
@@ -300,6 +318,18 @@ mod tests {
         assert!(!store.current.cleanup.gate && store.current.cleanup.matching, "Tin Pan 1's clean-up settings are read");
         assert_eq!(saved["Audio"]["PlayDirectly"], Value::Bool(false));
         let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn settings_that_cant_be_read_are_set_aside_too() {
+        // A folder in the file's place can't be read as a file, like one another program keeps locked.
+        let folder = temp_file("unreadable");
+        let path = folder.join("config.json");
+        fs::create_dir_all(&path).unwrap();
+        assert_eq!(ConfigStore::at(path.clone()).current.speech_level, "Everything");
+        assert!(!path.exists(), "it's moved, so saving the defaults can't replace it");
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

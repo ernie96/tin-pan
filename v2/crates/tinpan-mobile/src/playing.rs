@@ -11,10 +11,11 @@ use tinpan_net::Command;
 
 use crate::{State, plain};
 
-/// The Playback menu as a list; each entry stays, so several can be used one after another.
-pub fn menu() -> Value {
+/// The Playback menu as a list; each entry stays, so several can be used one after another. An iPhone chooses where
+/// sound goes itself (`iphone`), so it has one entry for that and no second output to switch to.
+pub fn menu(iphone: bool) -> Value {
     let row = |label: &str, request: Value| json!({ "id": "", "text": plain(t(label)), "open": request });
-    let rows = [
+    let mut rows = vec![
         row("_What's playing", json!({ "op": "now_playing" })),
         row("Bac_k 10 percent", json!({ "op": "seek_percent", "by": -10 })),
         row("Forwar_d 10 percent", json!({ "op": "seek_percent", "by": 10 })),
@@ -26,9 +27,11 @@ pub fn menu() -> Value {
         row("Read hu_ms and backing vocals too, on or off", json!({ "op": "all_lyric_lines" })),
         // The outputs are the phone's, so choosing and switching are the app's.
         row("_Audio output...", json!({ "op": "output" })),
-        row("Se_cond audio output...", json!({ "op": "second_output" })),
-        row("Switc_h to the other output", json!({ "op": "toggle_output" })),
     ];
+    if !iphone {
+        rows.push(row("Se_cond audio output...", json!({ "op": "second_output" })));
+        rows.push(row("Switc_h to the other output", json!({ "op": "toggle_output" })));
+    }
     json!({ "event": "list", "title": t("Playback"), "rows": rows })
 }
 
@@ -52,8 +55,8 @@ pub fn lines(clip_id: &str, words: &[AlignedWord], state: &mut State) -> Option<
 /// The words the app says for these, translated.
 pub fn texts() -> Value {
     json!({
-        "add_to_queue": plain(t("Add to _queue")),
-        "play_next": plain(t("Play ne_xt")),
+        "didnt_play": t("That song didn't play."),
+        "end_of_list": t("End of list."),
         "up_next": t("Up next"),
         "remove_from_queue": t("Remove from Up next"),
         "plays_next": t("{0} plays next."),
@@ -112,6 +115,6 @@ mod tests {
         assert_eq!(shown.len(), 2);
         assert_eq!(shown[1]["start"], 4.0);
         assert!(state.timed_for.is_none(), "answered once");
-        assert!(menu()["rows"].as_array().unwrap().iter().all(|r| !r["text"].as_str().unwrap().contains('_')));
+        assert!(menu(false)["rows"].as_array().unwrap().iter().all(|r| !r["text"].as_str().unwrap().contains('_')));
     }
 }

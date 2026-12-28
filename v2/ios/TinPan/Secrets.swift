@@ -19,7 +19,7 @@ enum Secrets {
         let found: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
         let changed = SecItemUpdate(found as CFDictionary, [kSecValueData as String: Data(cookies.utf8)] as CFDictionary)
         guard changed == errSecItemNotFound else {
-            if changed != errSecSuccess { NSLog("TinPan: the sign-in couldn't be kept (\(changed))") }
+            if changed != errSecSuccess { Core.log("the sign-in couldn't be kept (\(changed))") }
             return
         }
         var item = found
@@ -27,7 +27,7 @@ enum Secrets {
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         item[kSecValueData as String] = Data(cookies.utf8)
         let added = SecItemAdd(item as CFDictionary, nil)
-        if added != errSecSuccess { NSLog("TinPan: the sign-in couldn't be kept (\(added))") }
+        if added != errSecSuccess { Core.log("the sign-in couldn't be kept (\(added))") }
     }
 
     static func load() -> String? {

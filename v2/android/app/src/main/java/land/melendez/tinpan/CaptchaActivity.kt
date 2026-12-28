@@ -77,8 +77,9 @@ class CaptchaActivity : Activity() {
 
     override fun onDestroy() {
         clock.removeCallbacksAndMessages(null)
-        // Closed before it was passed: Tin Pan's code is told, so nothing waits for a token that won't come.
-        if (!over) end(null)
+        // Closed before it was passed: Tin Pan's code is told, so nothing waits for a token that won't come. When it's
+        // the phone that took the page away for a while, it comes back and starts the check again.
+        if (!over && isFinishing) end(null)
         if (::web.isInitialized) web.destroy()
         super.onDestroy()
     }

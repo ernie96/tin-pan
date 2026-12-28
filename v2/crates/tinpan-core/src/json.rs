@@ -14,7 +14,6 @@ pub struct FeedPage {
     pub clips: Vec<SunoClip>,
     pub next_cursor: Option<String>,
     pub has_more: Option<bool>,
-    pub num_total: Option<i64>,
 }
 
 pub fn parse(json: &str) -> Result<Value> {
@@ -46,7 +45,6 @@ pub fn read_feed_page(json: &str) -> Result<FeedPage> {
             clips: root.get("clips").and_then(Value::as_array).map(|l| clips(l)).unwrap_or_default(),
             next_cursor: root.get("next_cursor").and_then(Value::as_str).map(str::to_string),
             has_more: root.get("has_more").and_then(Value::as_bool),
-            num_total: root.get("num_total").and_then(as_int),
         },
         _ => FeedPage::default(),
     })
@@ -125,7 +123,7 @@ mod tests {
     #[test]
     fn reads_wrapped_and_bare_pages() {
         let page = read_feed_page(&format!(r#"{{"clips":[{CLIP}],"num_total":41,"next_cursor":"n","has_more":true}}"#)).unwrap();
-        assert_eq!((page.clips.len(), page.num_total, page.next_cursor.as_deref(), page.has_more), (1, Some(41), Some("n"), Some(true)));
+        assert_eq!((page.clips.len(), page.next_cursor.as_deref(), page.has_more), (1, Some("n"), Some(true)));
         assert_eq!(read_feed_page(&format!("[{CLIP}]")).unwrap().clips[0].title.as_deref(), Some("Song"));
     }
 

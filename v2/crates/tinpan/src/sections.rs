@@ -3,23 +3,14 @@
 //! part of another), as Suno's Create page sends them.
 
 use tinpan_core::clip::SunoClip;
-use tinpan_core::create::{GenerateRequest, Infill, Mode, Sample, StemCondition, SunoModel};
+use tinpan_core::create::{GenerateRequest, Mode, Sample, StemCondition, SunoModel};
 use tinpan_core::i18n::{t, tf};
+use tinpan_core::times;
 
-use crate::tool_form::{self, ToolForm};
 use crate::net::Command;
+use crate::stems::part_request;
+use crate::tool_form::ToolForm;
 use crate::{App, speech, with_app};
-
-/// Suno makes a section of up to two minutes, as its Studio checks it.
-const LONGEST_SECTION: f64 = 120.0;
-
-fn style_of(song: &SunoClip) -> &str {
-    song.metadata.as_ref().and_then(|m| m.tags.as_deref()).unwrap_or("")
-}
-
-fn plain_title(song: &SunoClip) -> String {
-    song.title.as_deref().map(str::trim).unwrap_or("").to_string()
-}
 
 impl App {
     /// Replace a section: Suno makes the part from Start to End again, with the new words if you give some,
@@ -34,33 +25,18 @@ impl App {
             let from = form.time("St_art (seconds, or minutes:seconds)", Some((middle - 15.0).max(0.0)));
             let to = form.time("_End (seconds, or minutes:seconds)", Some((middle + 15.0).min(length)));
             let words = form.text("_Words for the section", "", 4);
-            let style = form.text("_Style", style_of(&song), 1);
+            let style = form.text("_Style", song.style(), 1);
             let model = form.choice("_Model", models.iter().map(SunoModel::display_name).collect(), at);
             let (workspace, workspace_ids) = app.form_workspace(&form);
             form.show(&t("Replace section"), move || {
-                let (Some(start), Some(end)) = (tool_form::seconds(&from), tool_form::seconds(&to)) else {
-                    speech::say(&t("Type the start and end as seconds, or minutes:seconds."));
-                    return;
+                let (start, end) = match times::read_section(&from.get_value(), &to.get_value(), length) {
+                    Ok(section) => section,
+                    Err(problem) => return speech::say(&problem),
                 };
-                if end <= start || (length > 0.0 && end > length + 0.5) {
-                    speech::say(&t("The end has to come after the start, inside the song."));
-                    return;
-                }
-                if end - start > LONGEST_SECTION {
-                    speech::say(&t("Suno replaces up to two minutes at a time."));
-                    return;
-                }
                 let chosen = models[model.get_selection().unwrap_or(0) as usize].clone();
-                // v4.5 replaces sections with its own infill model, as Suno's form does.
-                let key = if chosen.external_key == "chirp-auk" { "chirp-auk-infill".to_string() } else { chosen.external_key.clone() };
-                let mut request = GenerateRequest::new(&key, Mode::Custom);
-                let title = plain_title(&song);
-                request.title = if title.is_empty() { t("Section") } else { tf("{0} (Section)", &[&title]) };
+                let mut request = GenerateRequest::replace_section(&song, &chosen, start, end);
                 request.tags = style.get_value().trim().to_string();
                 request.prompt = words.get_value().trim().to_string();
-                request.task = Some("infill".into());
-                request.is_remix = true;
-                request.infill = Some(Infill::new(&song.id, start, end, length));
                 request.workspace_id = crate::making::workspace_at(&workspace_ids, &workspace);
                 with_app(|app| app.start_job(&tf("Replacing a section of {0}.", &[&song.display_title()]), request, &chosen));
             });
@@ -78,24 +54,19 @@ impl App {
             let Some((models, at)) = app.models_for("mashup_condition", "mashups", &["mashup"]) else { return };
             let intro = tf("Makes a new song from {0} and {1} together. Leave Lyrics empty for an instrumental, or type the words to sing.", &[&song.display_title(), &other.display_title()]);
             let form = ToolForm::new(&app.frame, &tf("Mashup of {0} and {1}", &[&song.display_title(), &other.display_title()]), &intro);
-            let title = form.text("_Title", &tf("{0} x {1}", &[&plain_title(&song), &plain_title(&other)]), 1);
+            let title = form.text("_Title", &tf("{0} x {1}", &[&song.own_title(), &other.own_title()]), 1);
             let lyrics = form.text("_Lyrics", "", 6);
-            let style = form.text("_Style", style_of(&song), 1);
+            let style = form.text("_Style", song.style(), 1);
             let exclude = form.text("_Exclude styles", "", 1);
             let model = form.choice("_Model", models.iter().map(SunoModel::display_name).collect(), at);
             let (workspace, workspace_ids) = app.form_workspace(&form);
             form.show(&t("Make mashup"), move || {
                 let chosen = models[model.get_selection().unwrap_or(0) as usize].clone();
-                let mut request = GenerateRequest::new(&chosen.external_key, Mode::Custom);
-                request.title = title.get_value().trim().to_string();
+                let mut request = part_request(&chosen, &title, &style, &exclude, &workspace_ids, &workspace);
                 request.prompt = lyrics.get_value().trim().to_string();
                 request.instrumental = request.prompt.is_empty();
-                request.tags = style.get_value().trim().to_string();
-                request.negative_tags = exclude.get_value().trim().to_string();
                 request.task = Some("mashup_condition".into());
-                request.is_remix = true;
                 request.mashup_clip_ids = Some(vec![song.id.clone(), other.id.clone()]);
-                request.workspace_id = crate::making::workspace_at(&workspace_ids, &workspace);
                 with_app(|app| app.start_job(&tf("Making a mashup of {0} and {1}.", &[&song.display_title(), &other.display_title()]), request, &chosen));
             });
         });
@@ -123,13 +94,10 @@ impl App {
                     speech::say(&t("Say what to add first, for example: add bass, piano."));
                     return;
                 }
-                let (start, end) = (tool_form::seconds(&from), tool_form::seconds(&to));
-                if let (Some(s), Some(e)) = (start, end)
-                    && e <= s
-                {
-                    speech::say(&t("The end has to come after the start, inside the song."));
-                    return;
-                }
+                let (start, end) = match times::read_part(&from.get_value(), &to.get_value()) {
+                    Ok(part) => part,
+                    Err(problem) => return speech::say(&problem),
+                };
                 let chosen = models[model.get_selection().unwrap_or(0) as usize].clone();
                 let mut request = GenerateRequest::new(&chosen.external_key, Mode::Custom);
                 request.title = title.get_value().trim().to_string();
@@ -138,8 +106,7 @@ impl App {
                 request.tags = style.get_value().trim().to_string();
                 request.task = Some("stem_condition".into());
                 request.is_remix = true;
-                let add = if what.to_lowercase().starts_with("add ") { what } else { format!("add {what}") };
-                request.stem_condition = Some(StemCondition { clip_id: song.id.clone(), add, start, end });
+                request.stem_condition = Some(StemCondition::new(&song.id, &what, start, end));
                 request.workspace_id = crate::making::workspace_at(&workspace_ids, &workspace);
                 with_app(|app| app.start_job(&tf("Building a song around {0}.", &[&song.display_title()]), request, &chosen));
             });
@@ -159,8 +126,7 @@ impl App {
             speech::say(&t("Suno hasn't said how long one of the marked songs is. Refresh the list, then try again."));
             return;
         }
-        let first = plain_title(&songs[0]);
-        let mut fields = [crate::form::Field { label: "_Title", value: crate::form::Value::Text { value: tf("{0} (Joined)", &[&first]), multiline: false, max_len: 200 } }];
+        let mut fields = [crate::form::Field { label: "_Title", value: crate::form::Value::Text { value: tf("{0} (Joined)", &[&songs[0].own_title()]), multiline: false, max_len: 200 } }];
         let intro = tf("Joins {0} songs one after another, in the list's order, in a Suno Studio project, and exports them as one new song.", &[&songs.len()]);
         if !crate::form::show(&self.frame, &t("Join the marked songs in Studio"), &intro, &t("Join"), &mut fields) {
             return;
@@ -198,28 +164,20 @@ impl App {
             let model = form.choice("_Model", models.iter().map(SunoModel::display_name).collect(), at);
             let (workspace, workspace_ids) = app.form_workspace(&form);
             form.show(&t("Make song"), move || {
-                let (start, end) = (tool_form::seconds(&from), tool_form::seconds(&to));
-                if let (Some(s), Some(e)) = (start, end)
-                    && e <= s
-                {
-                    speech::say(&t("The end has to come after the start, inside the song."));
-                    return;
-                }
+                let (start, end) = match times::read_part(&from.get_value(), &to.get_value()) {
+                    Ok(part) => part,
+                    Err(problem) => return speech::say(&problem),
+                };
                 if style.get_value().trim().is_empty() {
                     speech::say(&t("Describe the new song in Style first."));
                     return;
                 }
                 let chosen = models[model.get_selection().unwrap_or(0) as usize].clone();
-                let mut request = GenerateRequest::new(&chosen.external_key, Mode::Custom);
-                request.title = title.get_value().trim().to_string();
+                let mut request = part_request(&chosen, &title, &style, &exclude, &workspace_ids, &workspace);
                 request.prompt = lyrics.get_value().trim().to_string();
                 request.instrumental = request.prompt.is_empty();
-                request.tags = style.get_value().trim().to_string();
-                request.negative_tags = exclude.get_value().trim().to_string();
                 request.task = Some("sample_condition".into());
-                request.is_remix = true;
                 request.sample = Some(Sample { clip_id: song.id.clone(), start, end });
-                request.workspace_id = crate::making::workspace_at(&workspace_ids, &workspace);
                 with_app(|app| app.start_job(&tf("Making a song built on {0}.", &[&song.display_title()]), request, &chosen));
             });
         });

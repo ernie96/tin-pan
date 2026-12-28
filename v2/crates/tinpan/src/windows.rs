@@ -12,6 +12,18 @@ thread_local! {
     static OPEN: std::cell::RefCell<Vec<Dialog>> = const { std::cell::RefCell::new(Vec::new()) };
     /// The Tin Pan window last in front: None for the main window, or Create or a form.
     static ACTIVE: std::cell::Cell<Option<Dialog>> = const { std::cell::Cell::new(None) };
+    /// The main window, for what has to reach it while the app is busy with a dialog.
+    static MAIN: std::cell::Cell<Option<Frame>> = const { std::cell::Cell::new(None) };
+}
+
+/// Tin Pan's main window, once it's made.
+pub fn set_main(frame: &Frame) {
+    MAIN.set(Some(*frame));
+    track_active(frame, None);
+}
+
+pub fn main_window() -> Option<Frame> {
+    MAIN.get()
 }
 
 /// Keeps track of when this window comes to the front, so focus can go back to it (after the captcha).
@@ -33,11 +45,17 @@ pub fn back_to_active(main: &Frame) {
             dialog.raise();
             dialog.set_focus();
         }
-        None => {
-            main.raise();
-            main.set_focus();
-            crate::with_app(|app| app.list().set_focus());
-        }
+        // Coming to the front puts the focus back on the control that had it. Setting it here as well would put
+        // it on the window itself, or move you off a button or box onto the song list.
+        None => main.raise(),
+    }
+}
+
+/// After Suno's hidden player loaded a page, which can take the focus: back to the Tin Pan window you were in.
+/// When you're in another program it's left alone; a song starting mustn't pull Tin Pan over it.
+pub fn back_from_player(main: &Frame) {
+    if speech::tin_pan_in_front() {
+        back_to_active(main);
     }
 }
 
@@ -46,11 +64,11 @@ pub fn form_opened(dialog: Dialog) {
     OPEN.with_borrow_mut(|open| open.push(dialog));
 }
 
-/// The forms still open, oldest first.
-pub fn open_forms() -> Vec<Dialog> {
+/// The forms on screen, oldest first.
+fn open_forms() -> Vec<Dialog> {
     OPEN.with_borrow_mut(|open| {
         open.retain(|d| d.is_valid());
-        open.clone()
+        open.iter().filter(|d| d.is_shown()).copied().collect()
     })
 }
 
@@ -60,14 +78,17 @@ impl App {
         self.create.filter(|w| w.dialog.is_shown())
     }
 
+    /// The windows on screen besides the main one: Create, then the forms that stay open.
+    pub(crate) fn other_windows(&self) -> Vec<Dialog> {
+        self.shown_create().map(|w| w.dialog).into_iter().chain(open_forms()).collect()
+    }
+
     /// F6 and Shift+F6: on to the next of Tin Pan's open windows (the main one, Create, the forms that stay
     /// open), or back, as in Tin Pan 1. `from` is the window it was pressed in; None is the main window.
     pub(crate) fn next_window_from(&mut self, from: Option<*mut std::ffi::c_void>, back: bool) {
-        let mut ring: Vec<Option<Dialog>> = vec![None];
-        ring.extend(self.shown_create().map(|w| Some(w.dialog)));
-        ring.extend(open_forms().into_iter().filter(|d| d.is_shown()).map(Some));
+        let ring: Vec<Option<Dialog>> = std::iter::once(None).chain(self.other_windows().into_iter().map(Some)).collect();
         if ring.len() < 2 {
-            speech::say(&t("No other window is open."));
+            speech::say_error(&t("No other window is open."));
             return;
         }
         let at = from.and_then(|h| ring.iter().position(|w| w.is_some_and(|d| d.get_handle() == h))).unwrap_or(0);

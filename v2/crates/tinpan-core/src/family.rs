@@ -109,11 +109,10 @@ fn walk(start: &str, mut parents: impl FnMut(&str) -> Result<Vec<CreditedSong>>)
 }
 
 impl SunoApi {
-    /// A song's family tree. `known` are songs already loaded: the ones made from this song are its children,
-    /// with the public covers and remixes Suno lists, which leave out your own private ones.
-    pub fn family(&self, clip: &SunoClip, known: Vec<SunoClip>) -> Result<Family> {
+    /// A song's family tree. `children` are the songs already loaded that were made from it; Suno's list of covers
+    /// and remixes adds the public ones, and leaves out your own private ones.
+    pub fn family(&self, clip: &SunoClip, mut children: Vec<SunoClip>) -> Result<Family> {
         let (ancestors, cut) = walk(&clip.id, |id| self.credited_songs(id))?;
-        let mut children: Vec<SunoClip> = known.into_iter().filter(|s| s.was_made_from(&clip.id)).collect();
         match self.remixes(&clip.id) {
             Ok(remixes) => children.extend(remixes),
             Err(e @ Error::SignInRequired(_)) => return Err(e),

@@ -166,11 +166,6 @@ impl App {
         self.sections.iter_mut().flat_map(|s| s.views.iter_mut()).find(|v| v.key == *key)
     }
 
-    /// The songs of the view the playing song started from.
-    pub(crate) fn queue(&self) -> &[SunoClip] {
-        self.find_view(&self.playing_from).map_or(&[], |v| v.songs.as_slice())
-    }
-
     /// A song in any view, by id.
     pub(crate) fn find_song(&self, id: &str) -> Option<SunoClip> {
         self.sections.iter().flat_map(|s| s.views.iter()).flat_map(|v| v.songs.iter()).find(|s| s.id == id).cloned()
@@ -291,29 +286,16 @@ impl App {
         }
     }
 
-    /// The Library's liked songs or listen history came: shown if that list is the chosen one, and said when
-    /// it was asked for.
-    pub(crate) fn library_list_loaded(&mut self, key: &ViewKey, songs: Vec<SunoClip>, announce: bool) {
+    /// A list's songs came: shown if that list is its tab's chosen one, and said when they were asked for.
+    pub(crate) fn list_loaded(&mut self, key: &ViewKey, songs: Vec<SunoClip>, announce: bool) {
         let Some(view) = self.find_view_mut(key) else { return };
         view.songs = songs;
         view.loaded = true;
-        let text = self.find_view(key).map(|v| self.view_count_text(v));
-        if self.sections[LIBRARY].view().key == *key {
-            self.sections[LIBRARY].refresh(Select::Start);
+        for section in self.sections.iter().filter(|s| s.view().key == *key) {
+            section.refresh(Select::Start);
         }
-        if announce && let Some(text) = text {
-            speech::say(&text);
-        }
-    }
-
-    pub(crate) fn trending_loaded(&mut self, songs: Vec<SunoClip>, announce: bool) {
-        let Some(view) = self.find_view_mut(&ViewKey::Trending) else { return };
-        view.songs = songs;
-        view.loaded = true;
-        let text = self.find_view(&ViewKey::Trending).map(|v| self.view_count_text(v));
-        self.sections[DISCOVER].refresh(Select::Start);
-        if announce && let Some(text) = text {
-            speech::say(&text);
+        if announce && let Some(view) = self.find_view(key) {
+            speech::say(&self.view_count_text(view));
         }
     }
 

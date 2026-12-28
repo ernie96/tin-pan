@@ -12,14 +12,6 @@ use crate::net::{Command, EditJob};
 use crate::tool_form::{self, ToolForm};
 use crate::{App, speech, with_app};
 
-/// "Rain (Reversed)", or the suffix alone for a song with no title.
-fn titled(song: &SunoClip, suffix: &str) -> String {
-    match song.title.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
-        Some(title) => format!("{title} ({suffix})"),
-        None => suffix.to_string(),
-    }
-}
-
 /// The title typed in a form, or `otherwise` when its box is empty.
 fn typed_title(title: &TextCtrl, otherwise: String) -> String {
     let typed = title.get_value().trim().to_string();
@@ -53,7 +45,7 @@ impl App {
             let lyrics = form.text("_Lyrics", "", 6);
             let lyrics_obf = form.choice("Lyrics obfuscation", tinpan_core::obfuscate::choices(), 0);
             let instrumental = form.check("_Instrumental (no singing)", false);
-            let style = form.text("_Style", song.metadata.as_ref().and_then(|m| m.tags.as_deref()).unwrap_or(""), 1);
+            let style = form.text("_Style", song.style(), 1);
             Self::form_style_buttons(&form, style, lyrics, Some(instrumental));
             let exclude = form.text("_Exclude styles", "", 1);
             let model = form.choice("_Model", models.iter().map(SunoModel::display_name).collect(), at);
@@ -106,7 +98,7 @@ impl App {
                     speech::say(&t("Choose a speed other than 100."));
                     return;
                 }
-                let name = typed_title(&title, titled(&song, &format!("{}x", form::trim_number(multiplier))));
+                let name = typed_title(&title, song.titled(&format!("{}x", tinpan_core::times::trim_number(multiplier))));
                 with_app(|app| app.start_edit(&song, &tf("Changing the speed of {0}.", &[&song.display_title()]), EditJob::Speed { multiplier, keep_pitch: keep_pitch.get_value(), title: name }));
             });
         });
@@ -115,9 +107,9 @@ impl App {
     pub(crate) fn reverse(&mut self) {
         self.with_finished_song(|app, song| {
             let form = ToolForm::new(&app.frame, &tf("Reverse {0}", &[&song.display_title()]), &tf("Makes a new song from {0} played backwards.", &[&song.display_title()]));
-            let title = form.text("_Title", &titled(&song, &t("Reversed")), 1);
+            let title = form.text("_Title", &song.titled(&t("Reversed")), 1);
             form.show(&t("Reverse"), move || {
-                let name = typed_title(&title, titled(&song, &t("Reversed")));
+                let name = typed_title(&title, song.titled(&t("Reversed")));
                 with_app(|app| app.start_edit(&song, &tf("Reversing {0}.", &[&song.display_title()]), EditJob::Reverse { title: name }));
             });
         });
@@ -134,7 +126,7 @@ impl App {
             let kind = form.choice("_What to do with that part", vec![t("Keep only this part"), t("Take this part out")], 0);
             let title = form.text("T_itle (empty says what was done)", "", 1);
             form.show(&t("Crop"), move || {
-                let within = |text: &TextCtrl, name: &str| match tool_form::seconds(text).filter(|s| (0.0..=max).contains(s)) {
+                let within = |text: &TextCtrl, name: &str| match tool_form::seconds_within(text, max) {
                     Some(s) => Some(s),
                     None => {
                         speech::say(&tf("{0} must be between {1} and {2}.", &[&name, &format_time(0.0), &format_time(max)]));
@@ -148,7 +140,7 @@ impl App {
                     return;
                 }
                 let remove = kind.get_selection() == Some(1);
-                let name = typed_title(&title, titled(&song, &if remove { t("Section removed") } else { t("Cropped") }));
+                let name = typed_title(&title, song.titled(&if remove { t("Section removed") } else { t("Cropped") }));
                 with_app(|app| app.start_edit(&song, &tf("Cropping {0}.", &[&song.display_title()]), EditJob::Crop { start, end, remove, title: name }));
             });
         });
@@ -173,7 +165,7 @@ impl App {
                     (Some(_), None) => t("Fade in"),
                     (None, Some(_)) => t("Fade out"),
                 };
-                let name = typed_title(&title, titled(&song, &suffix));
+                let name = typed_title(&title, song.titled(&suffix));
                 with_app(|app| app.start_edit(&song, &tf("Fading {0}.", &[&song.display_title()]), EditJob::Fade { fade_in, fade_out, title: name }));
             });
         });
@@ -201,15 +193,11 @@ impl App {
                 Field::check("_Public: others can use it too", false),
             ];
             let intro = t("A persona keeps this song's voice and style, so new songs, covers and extends can sound like it. Choose it in the Persona box when you make one.");
-            if !form::show(&app.frame, &tf("Make a persona from {0}", &[&song.display_title()]), &intro, &t("Make persona"), &mut fields) {
+            let named = |fields: &[Field]| if fields[0].text().is_empty() { Err(t("Give the persona a name.")) } else { Ok(()) };
+            if !form::show_checked(&app.frame, &tf("Make a persona from {0}", &[&song.display_title()]), &intro, &t("Make persona"), &mut fields, named) {
                 return;
             }
-            let name = fields[0].text();
-            if name.is_empty() {
-                speech::say(&t("Give the persona a name."));
-                return;
-            }
-            app.net.send(Command::MakePersona { clip_id: song.id, name, description: fields[1].text(), public: fields[2].checked() });
+            app.net.send(Command::MakePersona { clip_id: song.id, name: fields[0].text(), description: fields[1].text(), public: fields[2].checked() });
         });
     }
 }

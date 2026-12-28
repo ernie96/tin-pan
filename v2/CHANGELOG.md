@@ -1,5 +1,103 @@
 # Tin Pan 2 changes
 
+## Unreleased
+
+All of Tin Pan 2's code was read through for bugs, and what turned up is fixed here. No feature was added or taken out.
+What could be tested without Suno was; the rest, and everything in the phone apps, hasn't been tried yet.
+
+### Making songs
+
+- Fixed: when the models, personas or workspaces were read again, the Create window could change which one you had
+  chosen without saying so.
+- Fixed: a description was dropped when Mumble or Instrumental was ticked as well.
+- Fixed: Reuse prompt left the persona ID you had typed before, so the new song used it.
+- Fixed: Style boost, Style ideas, a lyrics rewrite and a mashup's lyrics could land in another form than the one
+  that asked.
+- Fixed: Cover ticked Instrumental when the song's lyrics didn't load. Back to the original words now says they
+  didn't load, and leaves the Lyrics box alone.
+- Fixed: Sample it and Build a song around it ignored a start or end time they couldn't read. Now Tin Pan says so.
+- Fixed: a captcha you had passed was lost if a dialog was open in Tin Pan at that moment. Several songs that need one
+  now share a single captcha.
+- Fixed: Listen for Credits' captcha was worded as if it were for a song. If you don't pass it, the task goes back.
+- Fixed: many forms closed and lost what you had typed when something was missing. They now say what's missing and stay
+  open.
+- Fixed: Batch edit marked songs dropped a space at the end of the title prefix. With nothing filled in, it now says so.
+- When the chosen model takes no weirdness or style influence numbers, Tin Pan says so before sending for Vary across
+  takes too.
+
+### Uploading
+
+- Fixed: an upload Suno had taken was called failed when only its title or lyrics couldn't be saved. Tin Pan now says
+  that part didn't work.
+- A song of the wrong length keeps the upload form open on the desktop, and is refused before it's sent on the phones.
+- Song tempo says when Suno is still working the tempo out, instead of saying there is none.
+
+### Lists
+
+- Fixed: only the first page of your liked songs, personas, workspaces and trashed playlists was read. Liked songs
+  goes up to 2,000. If a later page of them doesn't load, you get the ones that did, and Tin Pan says so.
+- Fixed: a reload that failed emptied the playlists and personas.
+- Fixed: a new cover picture didn't show until the list was read again.
+- The family tree's words (cover, mashup, stem and so on) are translated.
+
+### Playing and downloading
+
+- Fixed: songs Suno is still making didn't play in Tin Pan's own player, because they come in another format until
+  they're finished. What there is so far plays, and isn't kept as if it were the whole song.
+- Fixed: about one encrypted song in 2,000 was taken for an MP3 and didn't play.
+- Fixed: Enter pressed twice fetched the song twice.
+- Fixed: Stop didn't call off a next song that was still being looked for.
+- Fixed: F9 while a song was on its way could step through the wrong list, and an Up next song could end with "End of
+  library." when there was more to play.
+- Fixed: a failure that had nothing to do with the next song could stop it from playing.
+- Fixed: Suno's hidden player could take the focus, and its page stayed open after a failure.
+- Fixed: the Song menu could still show the entries for the song selected before, so Like could remove a like.
+- Fixed: clean-up could wait forever when sunscreen wrote a lot of messages.
+
+### Speech
+
+- Fixed: with "Only errors and what I ask to hear" chosen in Settings, some errors and some things you ask for, such as
+  the audio output and whether Tin Pan is up to date, weren't said.
+
+### Signing in, settings and the rest
+
+- Fixed: with the computer's clock set wrong, Tin Pan asked Suno for a new sign-in token for every request, or went on
+  using one that had ended.
+- Fixed: when Suno refused something, its reason wasn't said.
+- Fixed: a change could be sent twice when Suno's server took too long to answer.
+- Fixed: signing out left the last account's name, plan limits, workspaces and songs waiting for a captcha behind.
+- Fixed: a settings file that couldn't be read was overwritten with the defaults. It's now set aside first.
+- Fixed: Export catalog and Strip Suno watermark could leave a broken file in place of the old one when they failed.
+- Fixed: Check Suno watermark gave up after 30 seconds, too soon for a slow connection. Strip Suno watermark missed
+  content credentials that go by their other names.
+- Fixed: short Suno links ending in a hyphen or underscore didn't open.
+- Fixed: lyrics obfuscation changed tags that were inside a line, such as [soft].
+- Fixed: lyrics and styles in Cyrillic were measured in bytes rather than letters.
+- Fixed: some long jobs, such as the tempo or the watermark check, held up everything else.
+- Fixed: starting Tin Pan a second time didn't bring it forward when one of its dialogs was open.
+- Fixed: Check for updates said nothing if you pressed it during the check at startup.
+- Fixed: a crash when Windows shut down with Tin Pan open.
+
+### Android and iPhone
+
+- Fixed: the Up next list didn't follow what was playing. It now closes when its last song starts.
+- Fixed: your name stayed in the title after signing out.
+- Fixed: a song Suno was still making could be downloaded half finished.
+- Fixed: a page or captcha that came while Tin Pan was in the background was lost.
+- Fixed: a song that won't play is now said and skipped, and isn't kept to fail again.
+- Fixed: restoring a song from the trash stopped it if it was playing.
+- Android: a page of your library that didn't load was asked for over and over.
+- Android: there was no playing notification, so the phone could stop the song once you left Tin Pan.
+- Android: a headset's play button could start a song over the ones you were rating in Listen for Credits.
+- Android: pressing Tin Pan's icon, or connecting a keyboard or a braille display, no longer closes the page you had
+  open.
+- iPhone: the lock screen has next, previous and a position slider in place of the 10-second buttons.
+- iPhone: the keyboard no longer covers the field you're typing in, and dragging down puts it away.
+- iPhone: the next song starts with the screen locked, and the help describes the iPhone's own gestures.
+- iPhone: Settings no longer offers an output device, which an iPhone app can't choose. Playback, Audio output opens
+  the iPhone's own list.
+- iPhone: the update check never found a new version, because the releases had no signature for the iPhone app.
+
 ## 2.14.1
 
 - Fixed: Mashup with the marked song, Sample it and Build a song around it refused to start in 2.14.0, saying none of

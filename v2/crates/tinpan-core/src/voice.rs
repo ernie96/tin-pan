@@ -5,24 +5,23 @@
 //! decided); then POST /api/persona/create/ makes the persona.
 
 use std::path::Path;
-use std::thread;
 use std::time::Duration;
 
 use reqwest::Method;
 use reqwest::blocking::Client;
 use serde_json::{Value, json};
 
-use crate::api::{SunoApi, escape};
+use crate::api::{SunoApi, escape, wait_for};
 use crate::error::{Error, Result};
 use crate::i18n::t;
 use crate::json as sj;
 
-/// Suno's check of the phrase is asked about this often, this many times (a minute).
+/// Suno's check of the phrase is asked about this often, for this long.
 const CHECK_EVERY: Duration = Duration::from_millis(1500);
-const CHECK_TRIES: u32 = 40;
-/// The vocals taken out of the singing are asked for this often, this many times (2 minutes).
+const CHECK_WITHIN: Duration = Duration::from_secs(60);
+/// The vocals taken out of the singing are asked for this often, for this long.
 const VOCALS_EVERY: Duration = Duration::from_secs(1);
-const VOCALS_TRIES: u32 = 120;
+const VOCALS_WITHIN: Duration = Duration::from_secs(120);
 
 /// Your singing, ready to be checked and made into a persona.
 #[derive(Debug, Clone)]
@@ -95,32 +94,19 @@ impl SunoApi {
             return Ok(done);
         }
         let id = started.get("id").and_then(Value::as_str).unwrap_or("").to_string();
-        for _ in 0..CHECK_TRIES {
-            thread::sleep(CHECK_EVERY);
-            if let Some(done) = read_check(&sj::parse(&self.send(Method::GET, &format!("/api/voice-verification/{}", escape(&id)), None)?)?) {
-                return Ok(done);
-            }
-        }
-        Ok(Check::TakingLong)
+        let path = format!("/api/voice-verification/{}", escape(&id));
+        Ok(wait_for(CHECK_EVERY, CHECK_WITHIN, || Ok(read_check(&self.poll(&path)?)))?.unwrap_or(Check::TakingLong))
     }
 
-    /// Waits for the singing's vocals, then makes the persona; its id.
-    pub fn create_voice(&self, singing: &Singing, verification_id: &str, name: &str, description: &str, styles: &str) -> Result<String> {
-        let mut ready = false;
-        for _ in 0..VOCALS_TRIES {
-            let reply = sj::parse(&self.send(Method::GET, &format!("/api/processed_clip/{}", escape(&singing.processed_id)), None)?)?;
-            match reply.get("status").and_then(Value::as_str) {
-                Some("complete" | "completed") => {
-                    ready = true;
-                    break;
-                }
-                Some("failed" | "error") => return Err(Error::api(t("Suno couldn't take the vocals out of your singing."))),
-                _ => thread::sleep(VOCALS_EVERY),
-            }
-        }
-        if !ready {
-            return Err(Error::api(t("Suno is taking long to take the vocals out of your singing. Try again later.")));
-        }
+    /// Waits for the singing's vocals, then makes the persona.
+    pub fn create_voice(&self, singing: &Singing, verification_id: &str, name: &str, description: &str, styles: &str) -> Result<()> {
+        let path = format!("/api/processed_clip/{}", escape(&singing.processed_id));
+        wait_for(VOCALS_EVERY, VOCALS_WITHIN, || match self.poll(&path)?.get("status").and_then(Value::as_str) {
+            Some("complete" | "completed") => Ok(Some(())),
+            Some("failed" | "error") => Err(Error::api(t("Suno couldn't take the vocals out of your singing."))),
+            _ => Ok(None),
+        })?
+        .ok_or_else(|| Error::api(t("Suno is taking long to take the vocals out of your singing. Try again later.")))?;
         let mut body = json!({
             "is_voice_recording": true, "voice_recording_id": singing.recording_id, "name": name.trim(), "description": description.trim(),
             "is_public": false, "persona_type": "vox", "source": "random_song", "verification_id": verification_id,
@@ -129,8 +115,8 @@ impl SunoApi {
         if !styles.trim().is_empty() {
             body["user_input_styles"] = json!(styles.trim());
         }
-        let reply = sj::parse(&self.send(Method::POST, "/api/persona/create/", Some(&body))?)?;
-        Ok(reply.get("id").and_then(Value::as_str).unwrap_or("").to_string())
+        let reply = self.send(Method::POST, "/api/persona/create/", Some(&body))?;
+        sj::non_empty_string(&reply, "id").map(drop).ok_or_else(|| Error::api(t("Suno didn't say whether the persona was made. Check your personas.")))
     }
 }
 

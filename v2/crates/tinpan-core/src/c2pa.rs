@@ -2,9 +2,9 @@
 //! Detection queries Suno's official validator: POST https://studio-api-prod.suno.com/api/c2pa/detect
 //! Stripping removes the C2PA JUMBF / GEOB metadata without re-encoding audio.
 
-use std::fs::File;
 use std::io::Write;
 use std::path::Path;
+use std::time::Duration;
 
 use reqwest::blocking::Client;
 use serde::Deserialize;
@@ -48,6 +48,8 @@ pub fn detect_watermark(client: &Client, file_path: &Path) -> Result<WatermarkVe
     let res = client
         .post(format!("{}/api/c2pa/detect", crate::api::HOSTS[1]))
         .multipart(form)
+        // The whole file goes up, which on a slow connection takes far longer than the usual 30 seconds.
+        .timeout(Duration::from_secs(10 * 60))
         .send()
         .map_err(|e| Error::api(format!("{}: {e}", crate::api::cant_reach_suno())))?;
 
@@ -92,8 +94,7 @@ pub fn strip_watermark(input: &Path, output: &Path) -> Result<bool> {
     };
 
     if found {
-        let mut f = File::create(output).map_err(failed)?;
-        f.write_all(&stripped_data).map_err(failed)?;
+        crate::files::write_whole(output, |file| file.write_all(&stripped_data)).map_err(failed)?;
     }
 
     Ok(found)
@@ -120,7 +121,16 @@ fn read_u32_be(bytes: &[u8]) -> usize {
         | (bytes[3] as usize)
 }
 
-/// Strips GEOB frames containing "application/jumbf" from ID3v2 tags.
+/// The types a GEOB frame with content credentials goes by: C2PA's own, its older name, and the bare box type.
+const MANIFEST_TYPES: [&[u8]; 3] = [b"application/c2pa", b"application/x-c2pa-manifest-store", b"application/jumbf"];
+
+/// Whether a GEOB frame (its text encoding, then the type up to a zero byte) holds content credentials.
+fn is_manifest(content: &[u8]) -> bool {
+    let kind = content.get(1..).unwrap_or_default().split(|b| *b == 0).next().unwrap_or_default();
+    MANIFEST_TYPES.iter().any(|known| kind.eq_ignore_ascii_case(known))
+}
+
+/// Strips the GEOB frames that hold content credentials from ID3v2 tags.
 fn strip_id3_jumbf(data: &[u8]) -> (Vec<u8>, bool) {
     if data.len() < 10 || !data.starts_with(b"ID3") {
         return (data.to_vec(), false);
@@ -161,15 +171,10 @@ fn strip_id3_jumbf(data: &[u8]) -> (Vec<u8>, bool) {
         }
 
         let frame_data = &data[pos..pos + frame_total_len];
-        if frame_id == b"GEOB" {
-            // Check if GEOB contains "application/jumbf"
-            let content = &data[pos + 10..pos + frame_total_len];
-            let is_jumbf = content.windows(17).any(|w| w.eq_ignore_ascii_case(b"application/jumbf"));
-            if is_jumbf {
-                stripped_any = true;
-                pos += frame_total_len;
-                continue;
-            }
+        if frame_id == b"GEOB" && is_manifest(&data[pos + 10..pos + frame_total_len]) {
+            stripped_any = true;
+            pos += frame_total_len;
+            continue;
         }
 
         frames_out.extend_from_slice(frame_data);
@@ -289,6 +294,15 @@ mod tests {
         assert_eq!(&clean[35..], &data[35..]);
         data[16] ^= 1;
         assert_eq!(strip_m4a_c2pa(&data), (data, false));
+    }
+
+    #[test]
+    fn content_credentials_are_known_by_every_name_they_go_by() {
+        for kind in ["application/c2pa", "application/x-c2pa-manifest-store", "application/jumbf"] {
+            assert!(is_manifest(format!("\0{kind}\0c2pa\0desc\0payload").as_bytes()), "{kind}");
+        }
+        assert!(!is_manifest(b"\0image/png\0c2pa.png\0application/c2pa\0"), "only the type counts");
+        assert!(!is_manifest(b""));
     }
 
     #[test]

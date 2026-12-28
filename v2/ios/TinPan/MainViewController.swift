@@ -1,6 +1,5 @@
-import AVKit
 import UIKit
-import UniformTypeIdentifiers
+import WebKit
 
 /// Tin Pan's main screen: the library, and the lists opened on top of it, with the player's buttons and the bar of
 /// tabs at the bottom. What the lists hold, what can be done with a row and what the menus offer all come from Tin
@@ -14,7 +13,6 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
     private let playback = UIStackView()
     private let tabBar = UIStackView()
     private let tabScroller = UIScrollView()
-    private var listener = 0
 
     private var signedIn = false
     private var userName = ""
@@ -23,8 +21,8 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
     private var nextCursor: String?
     /// What to do once the library page asked for is in.
     private var afterPage: (() -> Void)?
-    /// The request whose list hasn't come back yet; Refresh on that list sends it again.
-    private var opening: Json?
+    /// The library changed while a page of it was on its way: that page isn't shown, and the library is read again.
+    private var pageOutdated = false
     private var inFront = false
     private var saidMeanwhile: String?
     /// How the line of the event being handled is to be spoken: "quiet" news, "error", or asked for ("").
@@ -83,8 +81,8 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
             page.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
             page.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
         ])
-        listener = Core.listen { [weak self] event in self?.heard(event) }
-        Playback.playingChanged = { [weak self] in self?.refreshRows() }
+        Core.listen { [weak self] event in self?.heard(event) }
+        Playback.playingChanged = { [weak self] in self?.playingChanged() }
         // VoiceOver reached the playing song: a click, when Settings asks for one, as the desktop's arrow keys get.
         NotificationCenter.default.addObserver(forName: UIAccessibility.elementFocusedNotification, object: nil, queue: .main) { [weak self] note in
             guard let self, Core.cueClicks, let cell = note.userInfo?[UIAccessibility.focusedElementUserInfoKey] as? UITableViewCell,
@@ -114,12 +112,9 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         if let line = saidMeanwhile {
             saidMeanwhile = nil
             status.text = line
-            Core.announce(line)
+            Core.announceAfterOpening(line)
         }
-        if let page = pageLater {
-            pageLater = nil
-            showTextPage(page)
-        }
+        showPageLater()
         current?.form.shown()
     }
 
@@ -159,9 +154,7 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         case "page": showTextPage(event)
         case "captcha": presentOnTop(CaptchaViewController(event))
         // Create and the forms made from a song open as tabs, which stay for more variations; others as a page.
-        case "form":
-            opening = nil
-            if event.bool("tab") { openTab(event) } else { presentOnTop(FormViewController(event)) }
+        case "form": if event.bool("tab") { openTab(event) } else { presentOnTop(FormViewController(event)) }
         case "listen_task": presentOnTop(ListenViewController(event))
         case "save_file": saveFile(event)
         case "confirm": confirm(event)
@@ -183,10 +176,8 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         case "song": if Playback.playing == event.str("id") { say(event.str("said")) }
         case "song_failed": if Playback.gaveUp(on: event.str("id")) { failed(event) }
         case "row":
-            if let changed = event.obj("row") {
-                for screen in screens { for row in screen.rows where row.isSong && row.id == changed.str("id") { row.json = changed } }
-                refreshRows()
-            }
+            for screen in screens { for row in screen.rows where row.isSong && row.id == event.str("id") { row.redraw(event.obj("change") ?? [:]) } }
+            refreshRows()
             say(event.str("said"))
         case "removed":
             let ids = (event["ids"] as? [String]) ?? []
@@ -195,6 +186,7 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
                 screen.marked.removeAll { ids.contains($0) }
             }
             show()
+            closeEmptyQueue()
             say(event.str("said"))
         case "say": if inFront || !event.bool("now_only") { say(event.str("said")) }
         case "settings_saved":
@@ -203,13 +195,12 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         // New Library filters, or songs changed together: the library is read again.
         case "filters_saved", "reload_library":
             say(event.str("said"))
+            reloadLibrary()
+        // The library didn't load (why comes next, as "failed"): it can be asked for again.
+        case "library_failed":
             loading = false
-            afterPage = nil
-            loadLibrary(more: false)
-        case "failed":
-            loading = false
-            afterPage = nil
-            failed(event)
+            if !readAgain() { afterPage = nil }
+        case "failed": failed(event)
         default: break
         }
     }
@@ -250,10 +241,11 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         showTab(nil)
         Playback.stop()
         screens.removeAll()
+        userName = ""
         nextCursor = nil
         loading = false
         afterPage = nil
-        opening = nil
+        pageOutdated = false
         signInButton.isHidden = false
         table.isHidden = true
         playback.isHidden = true
@@ -300,8 +292,7 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
     private func signOut() {
         Secrets.forget()
         // The sign-in page's own copy of the sign-in goes too, so the next sign-in starts clean.
-        let store = WKWebsiteDataStoreAccess.store
-        store.removeData(ofTypes: WKWebsiteDataStoreAccess.allTypes, modifiedSince: .distantPast) {}
+        WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {}
         Core.send(["op": "sign_out"])
     }
 
@@ -309,6 +300,9 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
     private func failed(_ event: Json) {
         if event.bool("sign_in_needed") {
             Secrets.forget()
+            // Tin Pan's own code forgets the account too: its name, plan, personas and lists. Up next and Resume stay,
+            // as it's most often the same person who signs in again.
+            Core.send(["op": "sign_out", "ended": true])
             showSignedOut(event.str("error"))
         } else {
             say(event.str("error"), "error")
@@ -326,6 +320,25 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
             return table.reloadData()
         }
         table.reconfigureRows(at: onScreen)
+    }
+
+    /// Another song plays, or none. One that came from Up next leaves that list when it's the one showing.
+    private func playingChanged() {
+        if let top = screens.last, top.isQueue {
+            let waiting = Set(Playback.queued().map(\.id))
+            let played = top.rows.indices.filter { !waiting.contains(top.rows[$0].id) }
+            let shownWhole = current == nil && table.numberOfRows(inSection: 0) == top.rows.count
+            top.rows.removeAll { !waiting.contains($0.id) }
+            if top.rows.isEmpty { return closeEmptyQueue() }
+            // Only those rows go, so VoiceOver stays on the one it's on.
+            if shownWhole && !played.isEmpty { table.deleteRows(at: played.map { IndexPath(row: $0, section: 0) }, with: .none) }
+        }
+        refreshRows()
+    }
+
+    /// Up next closes once nothing is left in it, as when its last song is taken out by hand.
+    private func closeEmptyQueue() {
+        if let top = screens.last, top.isQueue, top.rows.isEmpty { openQueue(replace: true) }
     }
 
     /// Puts the list on top on screen, with its name in the title.
@@ -348,12 +361,31 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         afterPage = then
         var request: Json = ["op": "library", "more": more]
         if more, let cursor = nextCursor { request["cursor"] = cursor }
-        Core.send(request)
+        if let refused = Core.ask(request) {
+            loading = false
+            afterPage = nil
+            say(refused, "error")
+        }
+    }
+
+    /// The library from its start again; a page of it that's on its way comes first, and isn't shown.
+    private func reloadLibrary() {
+        if loading { pageOutdated = true } else { loadLibrary(more: false) }
+    }
+
+    /// Reads the library again if it changed while the page that has just come, or failed, was on its way.
+    private func readAgain() -> Bool {
+        guard pageOutdated else { return false }
+        pageOutdated = false
+        // A song waiting for the page to go on (the last one ended) waits for this one instead.
+        loadLibrary(more: false, then: afterPage)
+        return true
     }
 
     private func showLibraryPage(_ event: Json) {
         guard let library = screens.first else { return }
         loading = false
+        if readAgain() { return }
         if !event.bool("more") { library.rows.removeAll() }
         let before = library.rows.count
         for json in event.list("rows") {
@@ -380,14 +412,19 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
     /// A list that came back: it opens on top, or takes the place of itself when it's the one showing. One read
     /// again after a change (`refresh`) is only shown in place of itself.
     private func openList(_ event: Json) {
-        guard signedIn else { return }
+        let request = event.obj("request")
+        guard signedIn else {
+            // Contact's addresses, which need no account and no screen for lists.
+            if Self.withoutAccount.contains(request?.str("op") ?? "") { pickFrom(event) }
+            return
+        }
         let title = event.str("title")
         let said = event.str("said")
         let refresh = event.bool("refresh")
         let showing = screens.count > 1 && screens.last?.title == title
         if refresh && !showing { return say(said) }
-        let screen = Screen(title: title, request: refresh ? screens.last?.request : opening, end: event.str("end").isEmpty ? nil : event.str("end"))
-        if !refresh { opening = nil }
+        // Refresh sends the request the list answers again; one read again after a change keeps the first one's.
+        let screen = Screen(title: title, request: refresh ? screens.last?.request : request, end: event.str("end").isEmpty ? nil : event.str("end"))
         screen.rows = event.list("rows").map(Row.init)
         if showing, let replaced = screens.popLast() {
             // What's playing from the list goes on from the list that takes its place, and so do its marks.
@@ -407,12 +444,21 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         if !said.isEmpty { say(said) } else if !refresh { say(title) }
     }
 
-    /// Sends a request that may come back as a list. False, having said why, when it can't be done.
+    /// A list as a sheet to pick from, with no screen for lists (signed out).
+    private func pickFrom(_ event: Json) {
+        let sheet = UIAlertController(title: event.str("title"), message: nil, preferredStyle: .actionSheet)
+        for row in event.list("rows").map(Row.init) {
+            sheet.addAction(UIAlertAction(title: row.text, style: .default) { [weak self] _ in self?.activate(row) })
+        }
+        sheet.addAction(UIAlertAction(title: Core.text("cancel"), style: .cancel))
+        sheet.popoverPresentationController?.barButtonItem = navigationItem.rightBarButtonItems?.first
+        presentOnTop(sheet)
+    }
+
+    /// Sends a request. False, having said why, when it can't be done.
     @discardableResult
     private func open(_ request: Json) -> Bool {
-        opening = request
         guard let refused = Core.ask(request) else { return true }
-        opening = nil
         say(refused, "error")
         return false
     }
@@ -423,10 +469,7 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         if playerAsked(request) { return then() }
         if let pick = wanted.obj("pick") {
             picking = (pick, request, then)
-            let kinds = ((pick["types"] as? [String]) ?? [pick.str("mime")]).compactMap { UTType(mimeType: $0) }
-            let picker = UIDocumentPickerViewController(forOpeningContentTypes: kinds.isEmpty ? [.item] : kinds, asCopy: true)
-            picker.delegate = self
-            present(picker, animated: true)
+            present(Picked.picker((pick["types"] as? [String]) ?? [pick.str("mime")], for: self), animated: true)
         } else if let ask = wanted.obj("ask") {
             let dialog = UIAlertController(title: ask.str("title"), message: ask.str("intro").isEmpty ? nil : ask.str("intro"), preferredStyle: .alert)
             dialog.addTextField { line in
@@ -490,10 +533,10 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
             if let cookies = Secrets.load() { signIn(cookies) }
         } else if screens.last?.isQueue == true {
             openQueue(replace: true)
-        } else if screens.count == 1 || screens.last?.request == nil {
-            loadLibrary(more: false)
-        } else if let request = screens.last?.request {
+        } else if screens.count > 1, let request = screens.last?.request {
             open(request)
+        } else {
+            reloadLibrary()
         }
     }
 
@@ -587,7 +630,9 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
 
     private func markAll() {
         guard let screen = screens.last else { return }
-        for row in screen.rows where row.isSong && !screen.marked.contains(row.id) { screen.marked.append(row.id) }
+        let songs = screen.rows.filter(\.isSong)
+        if songs.isEmpty { return say(Core.text("no_songs")) }
+        for row in songs where !screen.marked.contains(row.id) { screen.marked.append(row.id) }
         refreshRows()
         say(countMarked(screen))
     }
@@ -611,7 +656,9 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
     /// A song picked in Up next plays from there and leaves it; any other plays from its list.
     private func play(_ row: Row) {
         let screen = screens.last
-        if screen?.isQueue == true { Playback.playQueued(row) } else { Playback.play(row, from: screen) }
+        guard screen?.isQueue == true else { return Playback.play(row, from: screen) }
+        Playback.playQueued(row)
+        openQueue(replace: true)
     }
 
     /// With nothing playing, the first song of the list showing plays.
@@ -627,7 +674,9 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         case "restart": Playback.restart()
         case "resume": Playback.resume()
         case "up_next": openQueue(replace: false)
-        case "queue_clear": Playback.clearQueue()
+        case "queue_clear":
+            Playback.clearQueue()
+            if screens.last?.isQueue == true { openQueue(replace: true) }
         case "live_lyrics": Playback.toggleLiveLyrics()
         case "all_lyric_lines": Playback.toggleAllLines()
         // The iPhone chooses where sound goes itself: its own route picker, as Control Center has.
@@ -641,21 +690,7 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
     }
 
     private func showRoutePicker() {
-        let page = UIViewController()
-        page.title = Core.text("output_title")
-        page.view.backgroundColor = .systemBackground
-        let picker = AVRoutePickerView()
-        picker.accessibilityLabel = Core.text("output_title")
-        picker.translatesAutoresizingMaskIntoConstraints = false
-        page.view.addSubview(picker)
-        NSLayoutConstraint.activate([
-            picker.centerXAnchor.constraint(equalTo: page.view.centerXAnchor),
-            picker.centerYAnchor.constraint(equalTo: page.view.centerYAnchor),
-            picker.widthAnchor.constraint(equalToConstant: 88),
-            picker.heightAnchor.constraint(equalToConstant: 88),
-        ])
-        page.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak page] _ in page?.dismiss(animated: true) })
-        presentOnTop(page)
+        presentOnTop(OutputViewController())
     }
 
     /// Up next, as a list made here from the player's queue.
@@ -664,10 +699,12 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         if queued.isEmpty && !replace { return say(Core.text("queue_empty")) }
         let screen = Screen(title: Core.text("up_next"), request: nil, end: Core.text("queue_empty"))
         screen.isQueue = true
-        let remove: Json = ["label": Core.text("remove_from_queue"), "request": ["op": "queue_remove"]]
+        // An action only the list a row is in gives it (`list_only`).
+        let remove: Json = ["label": Core.text("remove_from_queue"), "request": ["op": "queue_remove"], "list_only": true]
         for row in queued {
             var json = row.json
-            json["actions"] = [remove] + row.actions
+            // Without the ones that act on the list the song was queued from (Remove from playlist, Move up).
+            json["actions"] = [remove] + row.actions.filter { !$0.bool("list_only") }
             screen.rows.append(Row(json))
         }
         if replace && screens.last?.isQueue == true { screens.removeLast() }
@@ -689,10 +726,18 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         let keep = event.obj("keep_when_shown")
         if keep != nil && (!inFront || presentedViewController != nil) {
             pageLater = event
+            // A dialog over this screen (the update offer) closes without telling it: looked for again in a moment.
+            if inFront { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.showPageLater() } }
             return
         }
         presentOnTop(TextViewController(title: event.str("title"), text: event.str("text")))
         if let keep { Core.keep(keep) }
+    }
+
+    private func showPageLater() {
+        guard let page = pageLater else { return }
+        pageLater = nil
+        showTextPage(page)
     }
 
     /// A request waiting for a file to be chosen: the field its path goes in, and what runs once it's sent.
@@ -714,22 +759,15 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
             let name = urls.first?.lastPathComponent ?? written.str("name")
             return say(written.str("said").replacingOccurrences(of: "{name}", with: name), "")
         }
+        guard let chosen = urls.first else { return }
         if let into = pickingInto {
             pickingInto = nil
-            if let chosen = urls.first { keepPicked(chosen, into) }
-            return
+            guard let name = Picked.keep(chosen, in: into.folder) else { return say(Core.text("went_wrong"), "error") }
+            return into.done(name)
         }
-        guard let waiting = picking, let chosen = urls.first else { return }
+        guard let waiting = picking else { return }
         picking = nil
-        // Copied where Tin Pan's own code reads it, under a name of its own, so one still being sent isn't written over.
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("picked", isDirectory: true)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let copy = folder.appendingPathComponent("picked-\(Int(Date().timeIntervalSince1970 * 1000)).\(chosen.pathExtension.lowercased())")
-        do {
-            try FileManager.default.copyItem(at: chosen, to: copy)
-        } catch {
-            return say(Core.text("went_wrong"), "error")
-        }
+        guard let copy = Picked.toSend(chosen) else { return say(Core.text("went_wrong"), "error") }
         var request = waiting.request
         request[waiting.pick.str("field")] = copy.path
         if !waiting.pick.str("name").isEmpty { request[waiting.pick.str("name")] = chosen.lastPathComponent }
@@ -877,31 +915,18 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
 
     fileprivate func pickIntoFolder(types: [String], folder: String, done: @escaping (String) -> Void) {
         pickingInto = (folder, done)
-        let kinds = types.compactMap { UTType(mimeType: $0) }
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: kinds.isEmpty ? [.item] : kinds, asCopy: true)
-        picker.delegate = self
-        presentOnTop(picker)
-    }
-
-    /// The chosen file, kept in the app's own folder under its own name, which goes in the form.
-    private func keepPicked(_ chosen: URL, _ waiting: (folder: String, done: (String) -> Void)) {
-        let dir = Core.folder(.applicationSupportDirectory, "Tin Pan").appendingPathComponent(waiting.folder, isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let name = chosen.lastPathComponent
-        let kept = dir.appendingPathComponent(name)
-        do {
-            if FileManager.default.fileExists(atPath: kept.path) { try FileManager.default.removeItem(at: kept) }
-            try FileManager.default.copyItem(at: chosen, to: kept)
-            waiting.done(name)
-        } catch {
-            say(Core.text("went_wrong"), "error")
-        }
+        presentOnTop(Picked.picker(types, for: self))
     }
 
     private var tabs: [Tab] = []
     /// The tab on screen; nil for the list.
     private var current: Tab?
-    private lazy var listButton: UIButton = tabButton(Core.text("library"), nil)
+    /// The bar's first button: the list, named after the one showing.
+    private lazy var listButton: UIButton = {
+        let made = UIButton(type: .system)
+        self.configure(made, Core.text("library"), nil)
+        return made
+    }()
 
     private func openTab(_ described: Json) {
         // Two tabs of the same name (two Create tabs) are told apart by a number.
@@ -935,6 +960,8 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
 
     /// Shows a tab, or the list for nil, and marks it chosen in the bar.
     private func showTab(_ tab: Tab?) {
+        // The keyboard goes with the form it was typing in.
+        if current !== tab { current?.form.view.endEditing(true) }
         current = tab
         table.isHidden = tab != nil || !signedIn
         table.reloadData()
@@ -967,12 +994,6 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
     private func mark(_ button: UIButton, chosen: Bool) {
         button.isSelected = chosen
         if chosen { button.accessibilityTraits.insert(.selected) } else { button.accessibilityTraits.remove(.selected) }
-    }
-
-    private func tabButton(_ label: String, _ tab: Tab?) -> UIButton {
-        let made = UIButton(type: .system)
-        configure(made, label, tab)
-        return made
     }
 
     private func configure(_ button: UIButton, _ label: String, _ tab: Tab?) {
@@ -1010,12 +1031,4 @@ private final class TabMenu: NSObject, UIContextMenuInteractionDelegate {
             UIMenu(children: [UIAction(title: Core.text("close_tab"), attributes: .destructive) { _ in close() }])
         }
     }
-}
-
-import WebKit
-
-/// The web views' shared store (sign-in and captcha), emptied on sign-out.
-enum WKWebsiteDataStoreAccess {
-    static var store: WKWebsiteDataStore { .default() }
-    static var allTypes: Set<String> { WKWebsiteDataStore.allWebsiteDataTypes() }
 }

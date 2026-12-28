@@ -20,7 +20,6 @@ protocol FormHost: AnyObject {
 
 extension FormHost {
     func sending(_ going: Bool) {}
-    func pick(types: [String], folder: String, done: @escaping (String) -> Void) {}
 }
 
 /// A form Tin Pan's own code describes (Create a song, Cover, Settings...): headings, fields and buttons, in its
@@ -29,7 +28,7 @@ extension FormHost {
 final class FormView: NSObject, UITextFieldDelegate {
     private weak var host: FormHost?
     let title: String
-    let view = UIScrollView()
+    let view = FieldsView()
     private let fields = UIStackView()
     /// Each field's value as it is now, by the field's id.
     private var values: [(id: String, value: () -> Any)] = []
@@ -39,7 +38,8 @@ final class FormView: NSObject, UITextFieldDelegate {
     private var readOnly: Set<UITextField> = []
     private var chooseLater: Json?
     private var listener = 0
-    private var waiting = 0
+    /// This form's number, which its requests carry, so what they asked for comes back here.
+    private var number = 0
     private var sentAt = Date.distantPast
 
     init(_ form: Json, host: FormHost) {
@@ -59,6 +59,7 @@ final class FormView: NSObject, UITextFieldDelegate {
         if !form.str("intro").isEmpty { fields.addArrangedSubview(label(form.str("intro"))) }
         for field in form.list("fields") { add(field) }
         listener = Core.listen { [weak self] event in self?.heard(event) }
+        number = Core.openForm { [weak self] event in self?.answered(event) }
     }
 
     private func heard(_ event: Json) {
@@ -88,7 +89,7 @@ final class FormView: NSObject, UITextFieldDelegate {
     /// The form is gone for good.
     func close() {
         Core.unlisten(listener)
-        Core.stopWaiting(waiting)
+        Core.closeForm(number)
     }
 
     private func label(_ text: String) -> UILabel {
@@ -149,7 +150,7 @@ final class FormView: NSObject, UITextFieldDelegate {
                 picker.accessibilityValue = choices.isEmpty ? "" : choices[chosen]
             }
             show()
-            picker.addAction(UIAction { [weak self] _ in
+            picker.addAction(UIAction { [weak self, weak picker] _ in
                 guard let presenter = self?.host?.presenter else { return }
                 let sheet = UIAlertController(title: name, message: nil, preferredStyle: .actionSheet)
                 for (i, choice) in choices.enumerated() {
@@ -171,6 +172,7 @@ final class FormView: NSObject, UITextFieldDelegate {
             editor.font = .preferredFont(forTextStyle: .body)
             editor.accessibilityLabel = name
             editor.isEditable = !field.bool("read_only")
+            if editor.isEditable { editor.inputAccessoryView = view.keyboardBar }
             editor.layer.borderWidth = 1
             editor.layer.borderColor = UIColor.separator.cgColor
             editor.heightAnchor.constraint(greaterThanOrEqualToConstant: 96).isActive = true
@@ -186,6 +188,7 @@ final class FormView: NSObject, UITextFieldDelegate {
             editor.accessibilityLabel = name
             editor.font = .preferredFont(forTextStyle: .body)
             editor.delegate = self
+            editor.inputAccessoryView = view.keyboardBar
             if field.str("kind") == "number" { editor.keyboardType = field.bool("signed") ? .numbersAndPunctuation : .numberPad }
             if field.bool("read_only") { readOnly.insert(editor) }
             // A number typed where Suno can choose it instead means Suno isn't to choose, as on the desktop.
@@ -203,11 +206,18 @@ final class FormView: NSObject, UITextFieldDelegate {
         !readOnly.contains(textField)
     }
 
+    /// Return puts the keyboard away.
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        textField.resignFirstResponder()
+        return true
+    }
+
     private func filled(_ request: Json) -> Json {
         var all: Json = [:]
         for (id, value) in values { all[id] = value() }
         var sent = copyJson(request)
         sent["values"] = all
+        sent["form"] = number
         return sent
     }
 
@@ -246,11 +256,7 @@ final class FormView: NSObject, UITextFieldDelegate {
         guard let request, let presenter = host?.presenter else { return }
         let go: (Json) -> Void = { [weak self] sent in
             guard let self else { return }
-            if let refused = Core.ask(self.filled(sent)) {
-                self.host?.say(refused, level: "error")
-            } else {
-                self.waiting = Core.waitFor { [weak self] event in self?.answered(event) }
-            }
+            if let refused = Core.ask(self.filled(sent)) { self.host?.say(refused, level: "error") }
         }
         if let ask = wanted.obj("ask") {
             let dialog = UIAlertController(title: ask.str("title"), message: nil, preferredStyle: .alert)
@@ -306,6 +312,10 @@ final class FormView: NSObject, UITextFieldDelegate {
     /// Lines to pick one of: Style ideas, lyrics drafts and what to do with one.
     private func choose(_ event: Json) {
         guard let presenter = host?.presenter else { return }
+        // A question or another list is open: this one waits for it, as the iPhone would drop it.
+        guard presenter.presentedViewController == nil else {
+            return DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.answered(event) }
+        }
         let picks = event.list("choices")
         let sheet = UIAlertController(title: event.str("title"), message: nil, preferredStyle: .actionSheet)
         for pick in picks {

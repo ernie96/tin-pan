@@ -7,7 +7,7 @@ on:
   push:
     branches: [main, macos]
     tags: ['v2.*']
-    paths: ['v2/**', '.github/workflows/build-linux.yml']
+    paths: ['v2/**', 'TinPan/Localization/translations.json', 'deps/sunscreen/**', '.github/workflows/build-linux.yml']
   workflow_dispatch:
 
 permissions:

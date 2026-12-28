@@ -66,6 +66,8 @@ def v2_sources():
 def v2_keys():
     """Tin Pan 2's texts: t(), tf() and plural() calls, its command table, and texts its code picks before t()."""
     keys = []
+    # Texts translated where they stand, single words included ("mashup" in the family tree).
+    said = set()
     calls = re.compile(r'\b(?:t|tf|wx_label)\(\s*&?' + RUST_TEXT)
     plural = re.compile(r'\bplural\([^,]+,\s*' + RUST_TEXT + r',\s*' + RUST_TEXT)
     table = re.compile(r'\bentry\(G::\w+,\s*' + RUST_TEXT)
@@ -75,7 +77,11 @@ def v2_keys():
     # Texts kept in tables and translated where they're shown: ("False", "Hide songs I disliked") and the like.
     pairs = re.compile(r'\((?:"[^"]*"|[A-Z_]+),\s*' + RUST_TEXT + r'\)')
     for path, text in v2_sources():
-        keys += [rust_unescape(m.group(1)) for m in calls.finditer(text)]
+        # What a form makes, said when no model on the plan can: app.models_for("cover", "covers", ...),
+        # models_for(state, extend_task(clip), "extensions", ...).
+        for m in [*calls.finditer(text), *MODELS_FOR.finditer(text)]:
+            keys.append(rust_unescape(m.group(1)))
+            said.add(keys[-1])
         keys += [rust_unescape(m.group(1)) + '|' + rust_unescape(m.group(2)) for m in plural.finditer(text)]
         keys += [rust_unescape(m.group(1)) for m in table.finditer(text)]
         if path.endswith(('commands.rs', 'filters.rs')):
@@ -92,11 +98,10 @@ def v2_keys():
             keys += [rust_unescape(m.group(1)) for m in CREATE_PAIR.finditer(text)]
         if os.sep + 'tinpan-mobile' + os.sep in path:
             # The phone's own helpers, translated where they're shown: check("live_lyrics", "Live lyrics: ..."),
-            # entry("Download marked songs", json!(...)), and the help parts in helping.rs's HELP list.
+            # entry("Download marked songs", json!(...)), and the help parts in helping.rs's HELP and IPHONE_HELP lists.
             keys += [rust_unescape(m.group(1)) for m in re.finditer(r'\bcheck\(\s*"[^"]*",\s*' + RUST_TEXT, text)]
             keys += [rust_unescape(m.group(1)) for m in re.finditer(r'\bentry\(\s*' + RUST_TEXT + r'\s*,', text)]
-            if path.endswith('helping.rs') and 'const HELP' in text:
-                help_list = text.split('const HELP', 1)[1].split('];', 1)[0]
+            for help_list in re.findall(r'\bconst (?:IPHONE_)?HELP\b.*?\n\];', text, flags=re.S):
                 keys += [rust_unescape(m.group(1)) for m in re.finditer(RUST_TEXT, help_list)]
         if path.endswith('pictures.rs'):
             # The picture qualities: ("image-1", "Suno's newer pictures, Fast (1 credit)").
@@ -105,8 +110,6 @@ def v2_keys():
             # Split from Mix's parts: ("Drums", "Drum Kit", "Drums"), the last shown in Pull out one part.
             groups_table = text.split('pub const STEM_GROUPS', 1)[1].split('];', 1)[0]
             keys += [rust_unescape(m.group(1)) for m in re.finditer(r'\("[^"]*",\s*"[^"]*",\s*' + RUST_TEXT + r'\)', groups_table)]
-        # What a form makes, said when no model on the plan can: app.models_for("cover", "covers", ...).
-        keys += [rust_unescape(m.group(1)) for m in re.finditer(r'\bmodels_for\(\s*"[^"]*",\s*' + RUST_TEXT, text)]
         if path.endswith(('making.rs', 'editing.rs', 'personas.rs', 'extras.rs', 'stems.rs', 'sections.rs')):
             keys += [rust_unescape(m.group(1)) for m in TOOL_FIELD.finditer(text)]
             keys += [rust_unescape(m.group(2)) for m in TOOL_SLIDER_BOX.finditer(text)]
@@ -121,12 +124,15 @@ def v2_keys():
             for m in WORD_PAIRS.finditer(text):
                 keys.append(rust_unescape(m.group(2) or m.group(1)))
             keys += [rust_unescape(m.group(2)) for m in CREATE_SLIDER_BOX.finditer(text)]
-    # Words for the screen reader's ears only: Suno's own values and the like are left out, except the
-    # single words Tin Pan 2 says after a song in a list.
-    row_words = {'marked', 'sounds'}
-    return [k for k in keys if k in row_words or (re.search('[a-z]', k) and not re.fullmatch(r'[a-z_]+', k))]
+    # The tables also hold Suno's own values ("gen_stem"), which aren't said: a single word in small letters is
+    # one of those, unless it's translated where it stands.
+    return [k for k in keys if k in said or (re.search('[a-z]', k) and not re.fullmatch(r'[a-z_]+', k))]
 
 
+# The words for what a form makes: the first text after the task, which can be a call (extend_task(clip)).
+MODELS_FOR = re.compile(r'\bmodels_for\((?:\w+, )?(?:"[^"]*"|\w+(?:\(\w*\))?),\s*' + RUST_TEXT)
+# A plain dialog's fields (form.rs): Field { label: "_Name", ... }, Field::check("_Public...", ...).
+DIALOG_FIELD = re.compile(r'(?:\bField::(?:check|choice)\(|\bField \{ label: |\bbutton: )' + RUST_TEXT)
 # The Create window's headings, labels and buttons: heading(&panel, &s, "...") and the like.
 CREATE_FIELD = re.compile(r'\b(heading|text_box|choice|check|button|slider)\(&panel, &s, ' + RUST_TEXT)
 # Its paired buttons, ("Style _boost", App::boost_style), and each slider's "Let Suno choose" box.
@@ -170,18 +176,24 @@ def v2_command_groups():
     create = open(os.path.join(V2, 'tinpan', 'src', 'create_window.rs'), encoding='utf-8').read()
     groups['Tin Pan 2 Create window'] = [rust_unescape(m.group(2)) for m in CREATE_FIELD.finditer(create) if m.group(1) != 'heading']
     groups['Tin Pan 2 Create window'] += [rust_unescape(m.group(1)) for m in CREATE_PAIR.finditer(create)]
-    # Each form in making.rs is one function; the Style buttons it adds are its too.
-    making = open(os.path.join(V2, 'tinpan', 'src', 'making.rs'), encoding='utf-8').read()
-    making += open(os.path.join(V2, 'tinpan', 'src', 'editing.rs'), encoding='utf-8').read()
-    making += open(os.path.join(V2, 'tinpan', 'src', 'stems.rs'), encoding='utf-8').read()
-    making += open(os.path.join(V2, 'tinpan', 'src', 'sections.rs'), encoding='utf-8').read()
-    style_buttons = [rust_unescape(m.group(1)) for m in TOOL_FIELD.finditer(making.split('fn form_style_buttons', 1)[1].split('    pub(crate) fn', 1)[0])]
-    for chunk in making.split('    pub(crate) fn ')[1:]:
-        labels = [rust_unescape(m.group(1)) for m in TOOL_FIELD.finditer(chunk)]
-        if len(labels) > 1:
-            if 'form_style_buttons(' in chunk:
-                labels += style_buttons
-            groups['Tin Pan 2 form ' + chunk.split('(', 1)[0]] = labels
+    # Each form that stays open, and each dialog, is one function; the fields other functions add are its too.
+    functions = {}
+    for path, text in v2_sources():
+        if os.path.join(V2, 'tinpan', 'src') in path:
+            for chunk in re.split(r'^ *(?:pub(?:\(crate\))? )?fn (?=\w)', text, flags=re.M)[1:]:
+                name = re.match(r'\w+', chunk).group()
+                functions[f'{name} ({os.path.basename(path)})'] = chunk
+    added = {name: [rust_unescape(m.group(1)) for m in TOOL_FIELD.finditer(next(c for n, c in functions.items() if n.startswith(name + ' (')))]
+             for name in ('form_style_buttons', 'form_workspace')}
+    for name, chunk in functions.items():
+        # A field worded one way on Windows and another elsewhere (Report a problem's log) is one field.
+        chunk = re.sub(r'(cfg!\(windows\) \{[^{}]*\}) else \{[^{}]*\}', r'\1', chunk)
+        for kind, fields in (('form', TOOL_FIELD), ('dialog', DIALOG_FIELD)):
+            labels = [rust_unescape(m.group(1)) for m in fields.finditer(chunk)]
+            if kind == 'form' and labels:
+                labels += [label for helper, more in added.items() if helper + '(' in chunk for label in more]
+            if len(labels) > 1:
+                groups[f'Tin Pan 2 {kind} {name}'] = labels
     page = open(os.path.join(V2, 'tinpan', 'src', 'settings_page.rs'), encoding='utf-8').read()
     groups['Tin Pan 2 Settings tab'] = [rust_unescape(m.group(1)) for r in (SETTINGS_FIELD, SETTINGS_BUTTON, SETTINGS_ACTION) for m in r.finditer(page) if '_' in m.group(1)]
     account = open(os.path.join(V2, 'tinpan', 'src', 'account_page.rs'), encoding='utf-8').read()
@@ -319,7 +331,7 @@ def main():
 
     unused = [k for k in table if k not in used]
     if sys.argv[1:]:
-        ordered = {k: table[k] for k in used}
+        ordered = {k: table[k] for k in used if k in table}
         with open(OUT, 'w', encoding='utf-8', newline='\n') as f:
             json.dump(ordered, f, ensure_ascii=False, indent=1)
             f.write('\n')

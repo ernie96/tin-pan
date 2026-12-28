@@ -31,14 +31,25 @@ object Downloads {
         File(saved.getString("dir")).deleteRecursively()
     }
 
-    private fun isMedia(name: String): Boolean {
-        val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()).orEmpty()
-        return type.startsWith("audio/") || type.startsWith("video/")
+    /**
+     * The file's type as the phone has it, which its folders go by: a WebM is a video to it, and the music folder
+     * refuses one even when it holds only sound. An LRC file has no type the phone knows. Plain text would make it
+     * "Song.lrc.txt", which players don't find beside the song; a type with no extension of its own keeps the name.
+     */
+    private fun typeOf(name: String): String {
+        val extension = name.substringAfterLast('.', "").lowercase()
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: when (extension) {
+            "mp4" -> "video/mp4"
+            "m4a", "mp3", "wav" -> "audio/mpeg"
+            else -> "application/octet-stream"
+        }
     }
 
+    private fun isMedia(name: String): Boolean = typeOf(name).let { it.startsWith("audio/") || it.startsWith("video/") }
+
     private fun keepOne(context: Context, file: File, name: String, withExtras: Boolean) {
-        val extension = name.substringAfterLast('.', "").lowercase()
-        val video = extension == "mp4"
+        val type = typeOf(name)
+        val video = type.startsWith("video/")
         val kind = when {
             withExtras -> Environment.DIRECTORY_DOWNLOADS
             video -> Environment.DIRECTORY_MOVIES
@@ -58,13 +69,7 @@ object Downloads {
         }
         val entry = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-            // An LRC file has no type the phone knows. Plain text would make it "Song.lrc.txt", which players
-            // don't find beside the song; a type with no extension of its own keeps the name as it is.
-            put(MediaStore.MediaColumns.MIME_TYPE, MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: when {
-                video -> "video/mp4"
-                extension in listOf("m4a", "mp3", "wav") -> "audio/mpeg"
-                else -> "application/octet-stream"
-            })
+            put(MediaStore.MediaColumns.MIME_TYPE, type)
             put(MediaStore.MediaColumns.RELATIVE_PATH, "$kind/$FOLDER")
             // Hidden from other apps until it's whole.
             put(MediaStore.MediaColumns.IS_PENDING, 1)

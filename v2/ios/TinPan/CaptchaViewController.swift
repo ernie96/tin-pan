@@ -55,7 +55,7 @@ final class CaptchaViewController: UIViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        Core.announce(status.text ?? "")
+        Core.announceAfterOpening(status.text ?? "")
     }
 
     private func load() {
@@ -107,7 +107,7 @@ final class CaptchaViewController: UIViewController {
                 if !result.isEmpty && !result.hasPrefix("ERR:") {
                     self.end(result)
                 } else if result.hasPrefix("ERR:") || waited > (self.shown ? 180 : 20) {
-                    NSLog("TinPan: Suno's captcha failed (\(self.shown ? "shown" : "unseen")): \(result)")
+                    Core.log("Suno's captcha failed (\(self.shown ? "shown" : "unseen")): \(result)")
                     self.notPassed()
                 }
             }
@@ -166,6 +166,6 @@ final class CaptchaViewController: UIViewController {
         let done = check.str("done_op").isEmpty ? "captcha_done" : check.str("done_op")
         let failed = check.str("failed_op").isEmpty ? "captcha_failed" : check.str("failed_op")
         Core.send(token.map { ["op": done, "token": $0] } ?? ["op": failed])
-        dismiss(animated: true)
+        closePage()
     }
 }

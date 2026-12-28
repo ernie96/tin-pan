@@ -6,7 +6,7 @@ name: Build 2.x
 on:
   push:
     branches: [main]
-    paths: ['v2/**', '.github/workflows/build-v2.yml']
+    paths: ['v2/**', 'TinPan/Localization/translations.json', 'deps/sunscreen/**', '.github/workflows/build-v2.yml']
   workflow_dispatch:
 
 jobs:

@@ -8,6 +8,7 @@ import android.os.Looper
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import org.json.JSONObject
 
 /**
@@ -38,7 +39,11 @@ class SignInActivity : Activity() {
         web.settings.userAgentString = web.settings.userAgentString.replace("; wv", "").replace(Regex("Version/\\S+ "), "")
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
         web.webViewClient = WebViewClient()
-        setContentView(web)
+        // Keeps the page clear of the phone's own bars and the keyboard.
+        setContentView(FrameLayout(this).apply {
+            fitsSystemWindows = true
+            addView(web)
+        })
         web.loadUrl("https://suno.com/sign-in")
         Core.listen(heard)
     }
@@ -55,6 +60,7 @@ class SignInActivity : Activity() {
 
     override fun onDestroy() {
         Core.unlisten(heard)
+        handler.removeCallbacksAndMessages(null)
         web.destroy()
         super.onDestroy()
     }
@@ -87,12 +93,18 @@ class SignInActivity : Activity() {
     private val heard: (JSONObject) -> Unit = { event ->
         when (event.optString("event")) {
             "signed_in" -> finish()
-            "sign_in_failed", "failed" -> trying = false
+            "sign_in_failed" -> {
+                trying = false
+                // It wasn't Suno that said no (the network was away): the same cookies are worth another try.
+                if (!event.optBoolean("sign_in_needed")) handler.postDelayed({ tried = "" }, TRY_AGAIN_AFTER_MS)
+            }
+            "failed" -> trying = false
         }
     }
 
     companion object {
         private const val CHECK_EVERY_MS = 1000L
+        private const val TRY_AGAIN_AFTER_MS = 5000L
         private val COOKIE_SITES = listOf("https://suno.com", "https://auth.suno.com", "https://clerk.suno.com")
     }
 }

@@ -45,11 +45,16 @@ impl Field {
         Self { label, value: Value::Heading }
     }
 
-    /// The text of a text or path field.
+    /// The text of a text or path field, without spaces around it.
     pub fn text(&self) -> String {
+        self.typed().trim().to_string()
+    }
+
+    /// The text of a text or path field just as typed, for where a space at the end counts (a title's prefix).
+    pub fn typed(&self) -> &str {
         match &self.value {
-            Value::Text { value, .. } | Value::Path { value, .. } => value.clone(),
-            _ => String::new(),
+            Value::Text { value, .. } | Value::Path { value, .. } => value,
+            _ => "",
         }
     }
 
@@ -72,6 +77,16 @@ enum Control {
     Choice(Choice),
     Check(CheckBox),
     None,
+}
+
+/// Shows the form until it's cancelled or `check` finds nothing wrong with it. What's wrong is said in a message,
+/// then the form comes back with everything that was filled in.
+pub fn show_checked(parent: &impl WxWidget, title: &str, intro: &str, ok_text: &str, fields: &mut [Field], mut check: impl FnMut(&[Field]) -> Result<(), String>) -> bool {
+    while show(parent, title, intro, ok_text, fields) {
+        let Err(problem) = check(fields) else { return true };
+        MessageDialog::builder(parent, &problem, title).with_style(MessageDialogStyle::OK | MessageDialogStyle::IconWarning).build().show_modal();
+    }
+    false
 }
 
 /// Shows the form; true when OK was pressed, with the fields holding their new values.
@@ -215,7 +230,7 @@ pub fn show(parent: &impl WxWidget, title: &str, intro: &str, ok_text: &str, fie
     if accepted {
         for (field, control) in fields.iter_mut().zip(controls.iter()) {
             match (&mut field.value, control) {
-                (Value::Text { value, .. } | Value::Path { value, .. }, Control::Text(c)) => *value = c.get_value().trim().to_string(),
+                (Value::Text { value, .. } | Value::Path { value, .. }, Control::Text(c)) => *value = c.get_value(),
                 (Value::Choice { selected, .. }, Control::Choice(c)) => *selected = c.get_selection().unwrap_or(0) as usize,
                 (Value::Check { value }, Control::Check(c)) => *value = c.get_value(),
                 _ => {}
@@ -253,36 +268,14 @@ impl Check {
     }
 }
 
-/// A number with "." or ","; for a time, also minutes:seconds.
-pub fn parse_number(text: &str, is_time: bool) -> Option<f64> {
-    if text.is_empty() {
-        return None;
-    }
-    if is_time && let Some((m, s)) = text.split_once(':') {
-        let minutes: u32 = m.trim().parse().ok()?;
-        let seconds: f64 = s.trim().replace(',', ".").parse().ok()?;
-        return (0.0..60.0).contains(&seconds).then_some(f64::from(minutes) * 60.0 + seconds);
-    }
-    text.replace(',', ".").parse().ok().filter(|v: &f64| v.is_finite())
-}
-
-/// 1.5 as "1.5" and 2.0 as "2".
-pub(crate) fn trim_number(v: f64) -> String {
-    let text = format!("{v:.2}");
-    text.trim_end_matches('0').trim_end_matches('.').to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn numbers_and_times_read_as_tin_pan_1_reads_them() {
-        assert_eq!(parse_number("2:30", true), Some(150.0));
-        assert_eq!(parse_number("1,5", false), Some(1.5));
-        assert_eq!(parse_number("1:75", true), None);
-        assert_eq!(parse_number("abc", false), None);
-        assert_eq!(trim_number(2.50), "2.5");
+    fn a_field_is_read_without_the_spaces_around_it_unless_asked_for_as_typed() {
+        let field = Field { label: "_Title prefix (optional)", value: Value::Text { value: "Live ".into(), multiline: false, max_len: 50 } };
+        assert_eq!((field.text().as_str(), field.typed()), ("Live", "Live "));
     }
 
     #[test]

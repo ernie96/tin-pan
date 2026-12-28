@@ -61,9 +61,14 @@ pub fn upload(request: &Value, state: &mut State) -> Result<Value, Error> {
 }
 
 /// The new song goes to the top of the library and is followed until Suno has it ready.
-pub fn uploaded(clip: &SunoClip, title: &str, state: &mut State) -> Value {
+pub fn uploaded(clip: &SunoClip, title: &str, details_saved: bool, state: &mut State) -> Value {
     let mut added = making::started(std::slice::from_ref(clip), true, state);
-    added["said"] = json!(tf("Uploaded {0}. It's at the top of your library.", &[&title]));
+    if details_saved {
+        added["said"] = json!(tf("Uploaded {0}. It's at the top of your library.", &[&title]));
+    } else {
+        added["said"] = json!(tf("Uploaded {0}, but Suno didn't save its title and lyrics. Use Edit title and lyrics to set them.", &[&title]));
+        added["level"] = json!("error");
+    }
     added
 }
 

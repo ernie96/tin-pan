@@ -1,7 +1,9 @@
 //! Songs Suno is making: the captcha it may want first, the new songs put at the top of your songs, and
 //! asking how they are doing until each is ready or has failed.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use quiet_list::Select;
@@ -10,25 +12,58 @@ use tinpan_core::create::{GenerateRequest, finished_text};
 use tinpan_core::i18n::{plural, t};
 
 use crate::net::Command;
-use crate::{App, captcha, speech, with_app};
+use crate::{App, captcha, speech};
 
 /// Songs Suno is still making are checked this often, and given up on after this long, as in Tin Pan 1.
 pub const WATCH_EVERY: Duration = Duration::from_secs(5);
 const GIVE_UP_AFTER: Duration = Duration::from_secs(10 * 60);
 const FAILURES_IN_A_ROW: u8 = 5;
 
+/// The songs that wait for the captcha being passed for another.
+type Waiting = Rc<RefCell<Vec<Command>>>;
+
+thread_local! {
+    /// While a song's captcha is being passed: the songs that need one too.
+    static WAITING_FOR_CAPTCHA: RefCell<Option<Waiting>> = const { RefCell::new(None) };
+}
+
 impl App {
     /// Suno wants a captcha first: it's passed in a web view here, then the request goes again with its token.
+    /// One at a time: songs that need one meanwhile (several takes) wait for it and then ask Suno again, which
+    /// may not want another. If it isn't passed, none of them is made.
     pub(crate) fn captcha_needed(&mut self, mut request: GenerateRequest, provider: i32, model_takes_voice: Option<bool>, job: bool) {
         log::info!("Captcha required (provider {provider})");
-        captcha::solve(&self.frame, provider, move |result| match result {
-            Ok((token, used)) => with_app(|app| {
-                request.token = Some(token);
-                request.token_provider = Some(used);
-                app.net.send(Command::Generate { request: Box::new(request), model_takes_voice, job });
-            }),
-            Err(why) => speech::say(&why),
+        let song = move |request| Command::Generate { request: Box::new(request), model_takes_voice, job };
+        if let Some(waiting) = WAITING_FOR_CAPTCHA.with_borrow(Clone::clone) {
+            waiting.borrow_mut().push(song(request));
+            return;
+        }
+        let waiting = Waiting::default();
+        WAITING_FOR_CAPTCHA.set(Some(waiting.clone()));
+        // Sent directly, not through the app, which may be busy with a dialog when the captcha is passed.
+        let commands = self.net.sender();
+        captcha::solve(&self.frame, provider, move |result| {
+            // Signed out since: the songs were for that account. Another captcha may be up for the new one.
+            if !WAITING_FOR_CAPTCHA.with_borrow(|now| now.as_ref().is_some_and(|now| Rc::ptr_eq(now, &waiting))) {
+                return;
+            }
+            WAITING_FOR_CAPTCHA.set(None);
+            match result {
+                Ok((token, used)) => {
+                    request.token = Some(token);
+                    request.token_provider = Some(used);
+                    for command in std::iter::once(song(request)).chain(waiting.take()) {
+                        commands.send(command);
+                    }
+                }
+                Err(why) => speech::say_error(&why),
+            }
         });
+    }
+
+    /// Signing out drops the songs waiting for a captcha.
+    pub(crate) fn drop_songs_waiting_for_captcha(&self) {
+        WAITING_FOR_CAPTCHA.set(None);
     }
 
     /// Suno started the songs: they go to the top of your songs and are followed until they're ready.
@@ -84,9 +119,13 @@ impl App {
             }
             Err(e) => {
                 log::warn!("Checking on new songs failed: {e}");
-                self.watch_failures += 1;
+                // A lost connection or a busy Suno passes; the songs are still given up on after GIVE_UP_AFTER.
+                if !e.may_pass() {
+                    self.watch_failures += 1;
+                }
                 if matches!(e, tinpan_core::Error::SignInRequired(_)) || self.watch_failures >= FAILURES_IN_A_ROW {
                     self.watching.clear();
+                    self.watch_failures = 0;
                 }
                 return;
             }

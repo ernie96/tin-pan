@@ -1,25 +1,26 @@
 //! Making songs: generating, the edits that make a new song, videos, covers, stems and the lyrics tools.
 
-use std::thread;
 use std::time::Duration;
 
 use reqwest::Method;
 use serde_json::{Value, json};
 
-use super::{SunoApi, escape};
+use super::{SunoApi, escape, wait_for};
 use crate::clip::SunoClip;
 use crate::create::{GenerateRequest, LyricsDraft, LyricsResult, Persona, PersonaInfo, RemasterRequest};
 use crate::error::{Error, Result};
 use crate::i18n::{t, tf};
 use crate::json as sj;
+use crate::personas::PersonaList;
 
-/// Lyrics Suno is writing are asked for this often, this many times (a minute).
+/// Lyrics Suno is writing are asked for this often, for this long.
 const LYRICS_EVERY: Duration = Duration::from_secs(2);
-const LYRICS_TRIES: u32 = 30;
+const LYRICS_WITHIN: Duration = Duration::from_secs(60);
 
 impl SunoApi {
+    /// Your personas, for choosing one to sing a new song.
     pub fn personas(&self) -> Result<Vec<Persona>> {
-        Ok(crate::create::read_personas(&sj::parse(&self.send(Method::GET, "/api/persona/get-personas/", None)?)?))
+        Ok(self.persona_list(PersonaList::Mine)?.into_iter().map(|p| Persona { name: p.display_name(), id: p.id }).collect())
     }
 
     /// None when Suno needs no captcha; otherwise 1 (hCaptcha) or 2 (Turnstile).
@@ -190,19 +191,19 @@ impl SunoApi {
     pub fn write_lyrics(&self, topic: &str) -> Result<LyricsResult> {
         let started: LyricsResult = serde_json::from_str(&self.send(Method::POST, "/api/generate/lyrics/", Some(&json!({ "prompt": topic })))?).unwrap_or_default();
         let Some(id) = started.id.filter(|i| !i.is_empty()) else { return Err(Error::api(t("Suno didn't start writing the lyrics."))) };
-        for _ in 0..LYRICS_TRIES {
-            thread::sleep(LYRICS_EVERY);
-            let result: LyricsResult = serde_json::from_str(&self.send(Method::GET, &format!("/api/generate/lyrics/{}", escape(&id)), None)?).unwrap_or_default();
+        let path = format!("/api/generate/lyrics/{}", escape(&id));
+        let written = wait_for(LYRICS_EVERY, LYRICS_WITHIN, || {
+            let result: LyricsResult = serde_json::from_value(self.poll(&path)?).unwrap_or_default();
             if let Some(why) = result.error_message.as_deref().filter(|m| !m.trim().is_empty()) {
                 return Err(Error::api(tf("Suno couldn't write those lyrics: {0}", &[&why])));
             }
             match result.status.as_deref() {
-                Some("complete") => return Ok(result),
-                Some("error") => return Err(Error::api(t("Suno couldn't write lyrics for that topic."))),
-                _ => {}
+                Some("complete") => Ok(Some(result)),
+                Some("error") => Err(Error::api(t("Suno couldn't write lyrics for that topic."))),
+                _ => Ok(None),
             }
-        }
-        Err(Error::api(t("Suno took too long writing the lyrics. Try again.")))
+        })?;
+        written.ok_or_else(|| Error::api(t("Suno took too long writing the lyrics. Try again.")))
     }
 
     /// Style boost: Suno rewrites the style into a fuller description, using the lyrics as a hint.

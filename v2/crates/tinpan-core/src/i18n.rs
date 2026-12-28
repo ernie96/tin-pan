@@ -207,7 +207,6 @@ mod tests {
         assert_eq!(fill("{2} stays", &[&1]), "{2} stays");
     }
 
-    // One test, since the language is shared by the whole process and tests run at the same time.
     #[test]
     fn plurals_in_each_language_and_the_translation_table_loads() {
         use_language("en", "");

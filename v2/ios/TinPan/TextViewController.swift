@@ -31,7 +31,7 @@ final class TextViewController: UIViewController {
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: Core.text("close"), style: .done, target: self, action: #selector(close))
     }
 
-    @objc private func close() { dismiss(animated: true) }
+    @objc private func close() { closePage() }
 
     /// VoiceOver's escape (a two-finger scrub) closes the page.
     override func accessibilityPerformEscape() -> Bool {

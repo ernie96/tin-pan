@@ -127,6 +127,7 @@ impl App {
             self.refresh_rows(Select::Keep);
         }
     }
+
     /// Changes titles, styles, or visibility on marked songs in one batch.
     pub(crate) fn batch_edit_marked(&mut self) {
         let songs = self.shown().marked_songs();
@@ -141,41 +142,18 @@ impl App {
             Field::choice("_Visibility", vis_choices, 0),
         ];
         let intro = tf("Changes apply to {0}.", &[&plural(songs.len() as i64, "{0} song", "{0} songs")]);
-        if !form::show(&self.frame, &t("Batch edit marked songs"), &intro, &t("Save"), &mut fields) {
-            return;
-        }
-        let prefix = fields[0].text();
-        let append_style = fields[1].text();
-        let vis_sel = fields[2].selected();
-        let public_opt = match vis_sel {
-            1 => Some(true),
-            2 => Some(false),
-            _ => None,
+        let asked = |fields: &[Field]| {
+            let public = match fields[2].selected() {
+                1 => Some(true),
+                2 => Some(false),
+                _ => None,
+            };
+            crate::net::batch_updates(&songs, fields[0].typed(), fields[1].typed(), public)
         };
-
-        let mut updates = Vec::new();
-        for song in &songs {
-            let new_title = if !prefix.is_empty() {
-                // An untitled song gets the prefix alone, not the words "Untitled song".
-                let title = song.title.as_deref().map(str::trim).unwrap_or("");
-                Some(if title.is_empty() { prefix.trim().to_string() } else { format!("{prefix}{title}") })
-            } else {
-                None
-            };
-            let new_tags = if !append_style.is_empty() {
-                let existing = song.metadata.as_ref().and_then(|m| m.tags.as_deref()).unwrap_or("");
-                Some(if existing.is_empty() {
-                    append_style.trim().to_string()
-                } else {
-                    format!("{}, {}", existing, append_style.trim())
-                })
-            } else {
-                None
-            };
-            updates.push((song.id.clone(), new_title, new_tags, public_opt));
+        let something = |fields: &[Field]| if asked(fields).is_empty() { Err(t("Type a prefix or styles, or choose a visibility.")) } else { Ok(()) };
+        if form::show_checked(&self.frame, &t("Batch edit marked songs"), &intro, &t("Save"), &mut fields, something) {
+            self.net.send(Command::BatchEditMetadata { updates: asked(&fields) });
         }
-
-        self.net.send(Command::BatchEditMetadata { updates });
     }
 
     pub(crate) fn search_community_styles(&mut self) {

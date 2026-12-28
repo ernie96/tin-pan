@@ -5,7 +5,7 @@
 //! The page is read with a timer, not waited on, so the window stays responsive: load the page, wait for the
 //! captcha script to be ready, run it, then read the token it leaves in `window.__tinpanCaptcha`.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -16,6 +16,17 @@ use wxdragon::widgets::WebView;
 
 use crate::speech;
 
+/// Listen for Credits' own Turnstile check.
+pub const LISTEN_FOR_CREDITS: i32 = 3;
+
+/// What to say when the check wasn't passed.
+fn not_passed(provider: i32) -> String {
+    if provider == LISTEN_FOR_CREDITS {
+        t("Suno's check wasn't passed, so the rating wasn't sent. You can try again.")
+    } else {
+        t("Suno's captcha wasn't passed, so no song was made. You can try again, or make this one on suno.com.")
+    }
+}
 
 /// What the check hands back: the token and its provider, or what to say.
 type Done = Box<dyn FnOnce(Result<(String, i32), String>)>;
@@ -71,12 +82,15 @@ pub fn solve(parent: &Frame, provider: i32, done: impl FnOnce(Result<(String, i3
     crate::windows::back_to_active(parent);
 
     let check = Rc::new(RefCell::new(Check { frame, view, parent: *parent, provider, visible: false, step: Step::Loading, since: Instant::now(), reloads: 0, done: Some(Box::new(done)) }));
+    // The window was closed while a page script ran.
+    let given_up = Rc::new(Cell::new(false));
     let timer = Rc::new(Timer::new(&check.borrow().frame));
-    let (ticking, me) = (timer.clone(), check.clone());
+    let (ticking, me, asked_to_close) = (timer.clone(), check.clone(), given_up.clone());
     timer.on_tick(move |_| {
         // Running a page script lets events through while it waits, this timer's among them: skip those ticks.
         let Ok(mut check) = me.try_borrow_mut() else { return };
-        if check.tick() {
+        let over = check.tick() || (asked_to_close.get() && check.give_up());
+        if over {
             ticking.stop();
         }
     });
@@ -84,11 +98,15 @@ pub fn solve(parent: &Frame, provider: i32, done: impl FnOnce(Result<(String, i3
     // Closing the window gives up on the check.
     let (closing, me) = (timer.clone(), check.clone());
     check.borrow().frame.on_close(move |event| {
+        // A page script is running, and this came while it was waited for: the window has to stay until it
+        // ends, and the check then closes it.
+        let Ok(mut check) = me.try_borrow_mut() else {
+            given_up.set(true);
+            return;
+        };
         closing.stop();
-        if let Ok(mut check) = me.try_borrow_mut()
-            && let Some(done) = check.done.take()
-        {
-            done(Err(t("Suno's captcha wasn't passed, so no song was made. You can try again, or make this one on suno.com.")));
+        if let Some(done) = check.done.take() {
+            done(Err(not_passed(check.provider)));
         }
         event.skip(true);
     });
@@ -182,7 +200,7 @@ impl Check {
     /// Not passed: the first, invisible try brings the window on screen for the check box; the second gives up.
     fn failed(&mut self) -> bool {
         if self.visible {
-            return self.finish(Err(t("Suno's captcha wasn't passed, so no song was made. You can try again, or make this one on suno.com.")));
+            return self.give_up();
         }
         self.visible = true;
         crate::out_of_reach::set(&self.frame, false);
@@ -194,6 +212,10 @@ impl Check {
         self.reloads = 0;
         self.next(Step::Loading);
         false
+    }
+
+    fn give_up(&mut self) -> bool {
+        self.finish(Err(not_passed(self.provider)))
     }
 
     fn finish(&mut self, result: Result<(String, i32), String>) -> bool {

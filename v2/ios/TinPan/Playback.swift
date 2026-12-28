@@ -33,9 +33,18 @@ enum Playback {
     static var playingChanged: (() -> Void)?
     private static var playingRow: Row?
     private static var playingTitle = ""
+    /// The playing song's file; nil once it turned out not to play, and was deleted.
+    private static var playingFile: URL?
+    /// Songs in a row whose files didn't play. After this many, playing stops.
+    private static var failures = 0
+    private static let failuresInARow = 3
     private static var from: Screen?
     /// The last song played from that list: after Up next's songs, the list goes on from it.
     private static var fromAt: String?
+    /// Pages of the list that came while looking for its next song. No more than the desktop's three are read: a song
+    /// that has left the list would otherwise have all of it read.
+    private static var pagesForNext = 0
+    private static let mostPagesForNext = 3
     /// Up next, in order.
     private static var queue: [Row] = []
     /// The song Resume started, and where in it to start.
@@ -52,25 +61,29 @@ enum Playback {
 
     static func start() {
         Core.listen(heard)
+        // The lock screen, Control Center and a headset's buttons. The iPhone has room for either the next and the
+        // previous song or skipping some seconds, not both; the place in the song can be moved there instead.
         let commands = MPRemoteCommandCenter.shared()
-        commands.playCommand.addTarget { _ in
-            guard playing != nil, let player else { return .noActionableNowPlayingItem }
-            player.play()
-            return .success
+        func on(_ command: MPRemoteCommand, _ act: @escaping (MPRemoteCommandEvent) -> Void) {
+            command.addTarget { event in
+                guard playing != nil, !rating else { return .noActionableNowPlayingItem }
+                act(event)
+                return .success
+            }
         }
-        commands.pauseCommand.addTarget { _ in
+        on(commands.playCommand) { _ in goOn() }
+        on(commands.pauseCommand) { _ in
             player?.pause()
             keepForResume()
-            return .success
         }
-        commands.togglePlayPauseCommand.addTarget { _ in _ = playOrPause(); return .success }
-        commands.nextTrackCommand.addTarget { _ in next(atEnd: false); return .success }
-        commands.previousTrackCommand.addTarget { _ in previous(); return .success }
-        commands.stopCommand.addTarget { _ in stop(said: true); return .success }
-        commands.skipForwardCommand.preferredIntervals = [NSNumber(value: seekSeconds)]
-        commands.skipBackwardCommand.preferredIntervals = [NSNumber(value: seekSeconds)]
-        commands.skipForwardCommand.addTarget { _ in seekBy(seekSeconds); return .success }
-        commands.skipBackwardCommand.addTarget { _ in seekBy(-seekSeconds); return .success }
+        on(commands.togglePlayPauseCommand) { _ in _ = playOrPause() }
+        on(commands.nextTrackCommand) { _ in next(atEnd: false) }
+        on(commands.previousTrackCommand) { _ in previous() }
+        on(commands.stopCommand) { _ in stop(said: true) }
+        on(commands.changePlaybackPositionCommand) { event in
+            guard let place = event as? MPChangePlaybackPositionCommandEvent else { return }
+            player?.seek(to: CMTime(seconds: place.positionTime, preferredTimescale: 1000))
+        }
         // A phone call or Siri pauses the song; it goes on afterwards when the iPhone says it should.
         NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { note in
             guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt, let kind = AVAudioSession.InterruptionType(rawValue: raw) else { return }
@@ -81,7 +94,7 @@ enum Playback {
                 keepForResume()
             case .ended:
                 let options = AVAudioSession.InterruptionOptions(rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
-                if pausedByInterruption && options.contains(.shouldResume) && playing != nil { player?.play() }
+                if pausedByInterruption && options.contains(.shouldResume) && playing != nil && !rating { player?.play() }
                 pausedByInterruption = false
             @unknown default: break
             }
@@ -101,12 +114,20 @@ enum Playback {
     private static func heard(_ event: Json) {
         switch event.str("event") {
         case "song": startPlaying(event)
-        // A song moved to the trash or deleted stops if it's the one playing, and leaves Up next.
+        // A song moved to the trash or deleted (`gone`) stops if it's the one playing, isn't waited for, and leaves Up
+        // next. One restored from the trash only leaves the trash's list.
         case "removed":
+            guard event.bool("gone") else { return }
             let ids = (event["ids"] as? [String]) ?? []
             queue.removeAll { ids.contains($0.id) }
+            for id in ids { _ = gaveUp(on: id) }
             if let playing, ids.contains(playing) { stop() }
+        // The rows kept here, which may be in no list on screen any more, change with their song.
+        case "row":
+            for row in queue + [playingRow, wanted].compactMap({ $0 }) where row.id == event.str("id") { row.redraw(event.obj("change") ?? [:]) }
         case "autoplay": picked(event.list("rows"))
+        // The page with the next song didn't come: there's nothing to stay awake for.
+        case "library_failed": if wanted == nil && !waitingForPicks { letSleep() }
         case "signed_out":
             queue.removeAll()
             stop()
@@ -123,6 +144,8 @@ enum Playback {
 
     /// Asks for a song's file; it plays when the file is in.
     static func play(_ row: Row, from list: Screen?, queued: Bool = false) {
+        // Not over a song being rated.
+        guard !rating else { return }
         // Resume's place goes with the song Resume asked for, and with no other.
         if resumeAt?.id != row.id { resumeAt = nil }
         guard row.canPlay else {
@@ -132,7 +155,12 @@ enum Playback {
         wanted = row
         wantedFrom = list
         wantedQueued = queued
-        Core.send(["op": "play", "clip": row.clip])
+        pagesForNext = 0
+        stayAwake()
+        if let refused = Core.ask(["op": "play", "clip": row.clip]) {
+            _ = gaveUp(on: row.id)
+            Core.say(refused, level: "error")
+        }
     }
 
     /// Whether this song is the one waited for, which then no longer is: fetching it failed.
@@ -140,7 +168,23 @@ enum Playback {
         guard wanted?.id == id else { return false }
         wanted = nil
         resumeAt = nil
+        letSleep()
         return true
+    }
+
+    /// Time from the iPhone to fetch the next song with the screen off. Between two songs nothing plays, and the
+    /// iPhone would stop the app before the next one is in.
+    private static var awake = UIBackgroundTaskIdentifier.invalid
+
+    private static func stayAwake() {
+        guard awake == .invalid else { return }
+        awake = UIApplication.shared.beginBackgroundTask(withName: "next song") { letSleep() }
+    }
+
+    private static func letSleep() {
+        guard awake != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(awake)
+        awake = .invalid
     }
 
     /// A list took the place of another on screen: what plays from the old one goes on from the new one.
@@ -161,16 +205,21 @@ enum Playback {
         resumeAt = nil
         let made = AVPlayer(url: file)
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
-        endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: made.currentItem, queue: .main) { _ in next(atEnd: true) }
+        endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: made.currentItem, queue: .main) { _ in
+            // Unless a song chosen meanwhile is on its way: that one is next.
+            if wanted == nil { next(atEnd: true) }
+        }
         if let failObserver { NotificationCenter.default.removeObserver(failObserver) }
         failObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: made.currentItem, queue: .main) { _ in didntPlay() }
         player?.pause()
         player = made
         if startAt > 0 { made.seek(to: CMTime(seconds: startAt, preferredTimescale: 1000)) }
         made.play()
+        letSleep()
         playing = id
         playingRow = row
         playingTitle = event.str("title")
+        playingFile = file
         if !wantedQueued {
             from = wantedFrom
             fromAt = id
@@ -236,58 +285,75 @@ enum Playback {
             queue.removeAll { $0.id == queued.id }
             return play(queued, from: from, queued: true)
         }
-        guard let list = from else { return ended(atEnd, Core.text("stopped")) }
+        guard let list = from else { return ended(atEnd, Core.text("end_of_list")) }
         let was = playing
+        // Once the page is in, unless another song was chosen meanwhile.
+        let pageIn: () -> Void = {
+            guard playing == was && wanted == nil else { return }
+            pagesForNext += 1
+            next(atEnd: atEnd)
+        }
         if let next = afterInList() {
             play(next, from: list)
-        } else if list.more?({ if playing == was && wanted == nil { next(atEnd: atEnd) } }) == true {
-            // Once the page is in, unless another song was chosen meanwhile.
+        } else if pagesForNext < mostPagesForNext, list.more?(pageIn) == true {
+            stayAwake()
         } else {
-            ended(atEnd, list.end ?? Core.text("stopped"))
+            ended(atEnd, list.end ?? Core.text("end_of_list"))
         }
     }
 
     /// The list has no song after this one. When the song ended by itself and Settings allows it, songs Suno
-    /// picks keep playing, as on the desktop; otherwise the end is said.
+    /// picks keep playing, as on the desktop; otherwise the end is said, quietly when it came by itself.
     private static func ended(_ atEnd: Bool, _ said: String) {
+        pagesForNext = 0
         if atEnd, let seed = playing, !waitingForPicks, defaults.bool(forKey: "autoplay") {
             endSaid = said
+            // Refused (signed out): the end is said, and the next end asks again.
             waitingForPicks = Core.ask(["op": "autoplay", "seed": seed]) == nil
-            if waitingForPicks { return }
+            if waitingForPicks { return stayAwake() }
         }
+        // Next pressed while Suno's picks were on their way: they aren't wanted any more.
         waitingForPicks = false
-        if atEnd { finished() }
-        Core.say(said)
+        if atEnd { nothingPlays() }
+        Core.say(said, level: atEnd ? "quiet" : "")
     }
 
-    /// The last song ended: nothing plays, the lock screen no longer shows it, and other apps may play again.
-    private static func finished() {
+    /// Nothing plays any more: the lock screen no longer shows a song, and other apps may play again.
+    private static func nothingPlays() {
         playing = nil
         playingRow = nil
+        playingFile = nil
         lines = nil
+        failures = 0
         timer?.invalidate()
+        player?.pause()
+        player = nil
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-        letOthersPlay()
-    }
-
-    private static func letOthersPlay() {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        letSleep()
     }
 
-    /// The song's file couldn't be played: that's said, and nothing more plays.
+    /// The song's file won't play: it isn't kept to fail again, that's said, and the next song plays, as at a song's
+    /// end. After a few in a row nothing more is tried, rather than fetching a whole list that won't play.
     private static func didntPlay() {
-        guard playing != nil else { return }
-        stop()
-        Core.say(Core.text("went_wrong"), level: "error")
+        // Once for each song: the player says so, and the timer finds it too.
+        guard playing != nil, let file = playingFile else { return }
+        playingFile = nil
+        Core.log("playing didn't work: \(player?.currentItem?.error?.localizedDescription ?? "no reason given")")
+        try? FileManager.default.removeItem(at: file)
+        failures += 1
+        Core.say(Core.text("didnt_play"), level: "error")
+        if failures >= failuresInARow { stop() } else if wanted == nil { next(atEnd: true) }
     }
 
     private static func picked(_ rows: [Json]) {
         guard waitingForPicks else { return }
         waitingForPicks = false
+        // Something else started meanwhile: the picks aren't wanted any more.
         if wanted != nil || isPlaying { return }
         if rows.isEmpty {
-            finished()
-            return Core.say(endSaid)
+            nothingPlays()
+            return Core.say(endSaid, level: "quiet")
         }
         queue.append(contentsOf: rows.map(Row.init))
         next(atEnd: true)
@@ -334,10 +400,25 @@ enum Playback {
             player.pause()
             keepForResume()
             Core.say(Core.text("paused"))
-        } else {
-            player.play()
+        } else if goOn() {
             Core.say(Core.text("playing"))
         }
+        return true
+    }
+
+    /// Plays on from where the song is. False when its file didn't play and was deleted: it's fetched again, and
+    /// said when it starts.
+    @discardableResult
+    private static func goOn() -> Bool {
+        if wanted == nil {
+            if playingFile == nil, let row = playingRow {
+                play(row, from: from, queued: row.id != fromAt)
+                return false
+            }
+            // At its end with nothing after it on the way (the list's next page didn't load): from the start again.
+            if length > 0 && position >= length - 0.5 { player?.seek(to: .zero) }
+        }
+        player?.play()
         return true
     }
 
@@ -368,25 +449,25 @@ enum Playback {
         tick.play()
     }
 
-    /// Pauses what's playing, without a word: Listen for Credits' songs are about to play.
-    static func pauseIfPlaying() {
-        if isPlaying { player?.pause() }
+    /// Listen for Credits is open: its songs play on a player of their own. What was playing is paused, without a word,
+    /// and nothing starts here, from a headset's button either, until it's closed.
+    static var rating = false {
+        didSet {
+            guard rating else { return }
+            wanted = nil
+            waitingForPicks = false
+            letSleep()
+            player?.pause()
+        }
     }
 
     static func stop(said: Bool = false) {
         wanted = nil
         waitingForPicks = false
         resumeAt = nil
-        playing = nil
-        playingRow = nil
         from = nil
         fromAt = nil
-        lines = nil
-        timer?.invalidate()
-        player?.pause()
-        player = nil
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-        letOthersPlay()
+        nothingPlays()
         if said { Core.say(Core.text("stopped")) }
     }
 
@@ -508,6 +589,7 @@ enum Playback {
             }
             guard isPlaying else { return }
             lastHeardPlaying = Date()
+            if player?.currentItem?.status == .readyToPlay { failures = 0 }
             if let all = lines {
                 let at = position + lyricsLead
                 let index = all.lastIndex { $0.start <= at } ?? -1
@@ -530,13 +612,13 @@ enum Playback {
     private static func keepNewestFiles(_ current: URL) {
         try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: current.path)
         let all = (try? FileManager.default.contentsOfDirectory(at: Core.songDir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        let newestFirst = all.sorted {
+        // The songs being rated have a folder of their own, which isn't one of these.
+        let newestFirst = all.filter { !$0.hasDirectoryPath }.sorted {
             let a = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
             let b = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
             return a > b
         }
-        // A song is kept as it came and as the WAV played here, so twice as many files.
-        for old in newestFirst.dropFirst(songFilesKept * 2) { try? FileManager.default.removeItem(at: old) }
+        for old in newestFirst.dropFirst(songFilesKept) { try? FileManager.default.removeItem(at: old) }
     }
 }
 

@@ -110,11 +110,29 @@ impl SunoClip {
         (!clip.id.is_empty()).then_some(clip)
     }
 
+    /// Its title as Suno has it, or empty when it has none.
+    pub fn own_title(&self) -> &str {
+        self.title.as_deref().map_or("", str::trim)
+    }
+
     pub fn display_title(&self) -> String {
-        match self.title.as_deref().map(str::trim) {
-            Some(title) if !title.is_empty() => title.to_string(),
-            _ => t("Untitled song"),
+        match self.own_title() {
+            "" => t("Untitled song"),
+            title => title.to_string(),
         }
+    }
+
+    /// "Rain (Reversed)", or the suffix alone for a song with no title.
+    pub fn titled(&self, suffix: &str) -> String {
+        match self.own_title() {
+            "" => suffix.to_string(),
+            title => format!("{title} ({suffix})"),
+        }
+    }
+
+    /// Its style of music (Suno's tags), or empty when it has none.
+    pub fn style(&self) -> &str {
+        self.metadata.as_ref().and_then(|m| m.tags.as_deref()).unwrap_or("")
     }
 
     pub fn duration(&self) -> Option<f64> {
@@ -190,6 +208,12 @@ impl SunoClip {
     pub fn set_reaction(&mut self, state: Option<&str>) {
         self.is_liked = state == Some("L");
         self.reaction = state.map(|s| serde_json::Value::String(s.to_string()));
+    }
+
+    /// Takes a new cover picture. Suno names only one; the large picture it gave before is the old cover's.
+    pub fn set_cover(&mut self, url: &str) {
+        self.image_url = Some(url.to_string());
+        self.image_large_url = None;
     }
 
     /// Why Suno says the song failed, in a sentence; None when it gave no reason.
@@ -311,13 +335,21 @@ impl SunoClip {
 #[serde(default)]
 pub struct MediaUrl {
     pub url: Option<String>,
-    /// Present (for example "m4a-opus") only on encrypted files.
+    /// Present (for example "1.0.0") only on encrypted files.
     pub encoding: Option<serde_json::Value>,
+    /// "progressive" is the whole song; "streaming" is what there is of one still being made.
+    #[serde(deserialize_with = "lenient::opt_text")]
+    pub delivery: Option<String>,
 }
 
 impl MediaUrl {
     pub fn is_encrypted(&self) -> bool {
         self.encoding.as_ref().is_some_and(|e| !e.is_null())
+    }
+
+    /// What there is so far of a song still being made, rather than the whole file.
+    pub fn is_stream(&self) -> bool {
+        self.delivery.as_deref() == Some("streaming")
     }
 
     pub fn is_video(&self) -> bool {
@@ -471,6 +503,9 @@ mod tests {
         assert_eq!((clip.id.as_str(), clip.play_count, clip.upvote_count, clip.is_public), ("c1", 0, 12, true));
         assert!(clip.created_at.is_some());
         assert_eq!(clip.spoken_text(), "Song, 2:05, whole song");
+        assert_eq!((clip.own_title(), clip.titled("Reversed").as_str(), clip.style()), ("Song", "Song (Reversed)", "pop"));
+        let unnamed = SunoClip::from_value(&serde_json::json!({ "id": "c2", "title": "  " })).unwrap();
+        assert_eq!((unnamed.own_title(), unnamed.titled("Reversed").as_str(), unnamed.display_title().as_str(), unnamed.style()), ("", "Reversed", "Untitled song", ""));
     }
 
     #[test]

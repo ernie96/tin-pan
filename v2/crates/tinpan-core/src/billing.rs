@@ -5,6 +5,7 @@ use chrono::DateTime;
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
+use crate::clip::format_time;
 use crate::i18n::{plural, t, tf};
 
 fn int<'de, D: Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error> {
@@ -62,13 +63,17 @@ pub struct UploadLimits {
 }
 
 impl UploadLimits {
-    /// Values that can't be seconds (zero, negative, or over 10 hours) count as unknown, as in Tin Pan 1.
-    pub fn min_seconds(&self) -> Option<f64> {
-        self.min.filter(|m| *m > 0.0 && *m < 36_000.0)
-    }
-
-    pub fn max_seconds(&self) -> Option<f64> {
-        self.max.filter(|m| *m > 0.0 && *m < 36_000.0)
+    /// Whether this account may upload a song this long, or what's wrong with its length. Limits that can't be
+    /// seconds (zero, negative, or over 10 hours) count as unknown, as in Tin Pan 1.
+    pub fn check(&self, seconds: f64) -> Result<(), String> {
+        let known = |limit: Option<f64>| limit.filter(|m| *m > 0.0 && *m < 36_000.0);
+        if let Some(min) = known(self.min).filter(|m| seconds < *m) {
+            return Err(tf("That song is {0}. Suno takes uploads of at least {1}.", &[&format_time(seconds), &format_time(min)]));
+        }
+        if let Some(max) = known(self.max).filter(|m| seconds > *m) {
+            return Err(tf("That song is {0}. Suno takes uploads of up to {1} on this account.", &[&format_time(seconds), &format_time(max)]));
+        }
+        Ok(())
     }
 }
 
@@ -320,6 +325,17 @@ mod tests {
         assert!(text.contains("5 downloads left: 7 a month, 2 used."), "{text}");
         assert!(text.contains("3 free covers left. Remasters need Pro or Premier."), "{text}");
         assert!(text.ends_with("Style ideas and boosts are shaped to your taste."));
+    }
+
+    #[test]
+    fn an_upload_has_to_fit_the_accounts_limits() {
+        let limits = |min, max| UploadLimits { min, max };
+        assert_eq!(limits(Some(6.0), Some(60.0)).check(30.0), Ok(()));
+        assert_eq!(limits(Some(6.0), Some(60.0)).check(5.0), Err("That song is 0:05. Suno takes uploads of at least 0:06.".into()));
+        assert_eq!(limits(Some(6.0), Some(60.0)).check(61.0), Err("That song is 1:01. Suno takes uploads of up to 1:00 on this account.".into()));
+        // Limits Suno didn't say, or that can't be seconds, refuse nothing.
+        assert_eq!(limits(None, None).check(5_000.0), Ok(()));
+        assert_eq!(limits(Some(40_000.0), Some(0.0)).check(30.0), Ok(()));
     }
 
     #[test]

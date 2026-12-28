@@ -1,22 +1,21 @@
 //! Personas (yours, loved and followed), custom models trained on your songs, and lyrics mashup, as Tin Pan 1
 //! has them in the Library menu.
 
-use std::thread;
 use std::time::Duration;
 
 use reqwest::Method;
 use serde_json::{Value, json};
 
-use crate::api::{SunoApi, escape};
+use crate::api::{SunoApi, escape, wait_for};
 use crate::clip::SunoClip;
 use crate::create::{LyricsResult, PersonaInfo};
 use crate::error::{Error, Result};
 use crate::i18n::{t, tf};
 use crate::json as sj;
 
-/// A lyrics mashup is asked for this often, this many times (a minute).
+/// A lyrics mashup is asked for this often, for this long.
 const MASHUP_EVERY: Duration = Duration::from_secs(2);
-const MASHUP_TRIES: u32 = 30;
+const MASHUP_WITHIN: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PersonaList {
@@ -214,16 +213,16 @@ impl SunoApi {
         let body = json!({ "lyrics_a": first, "lyrics_b": second, "create_session_token": uuid::Uuid::new_v4().to_string(), "source": "create_ui" });
         let id = sj::non_empty_string(&self.send(Method::POST, "/api/generate/lyrics-mashup", Some(&body))?, "mashup_id")
             .ok_or_else(|| Error::api(t("Suno didn't start the mashup.")))?;
-        for _ in 0..MASHUP_TRIES {
-            thread::sleep(MASHUP_EVERY);
-            let result: LyricsResult = serde_json::from_str(&self.send(Method::GET, &format!("/api/generate/lyrics/{}", escape(&id)), None)?).unwrap_or_default();
+        let path = format!("/api/generate/lyrics/{}", escape(&id));
+        let written = wait_for(MASHUP_EVERY, MASHUP_WITHIN, || {
+            let result: LyricsResult = serde_json::from_value(self.poll(&path)?).unwrap_or_default();
             match result.status.as_deref() {
-                Some("complete") if result.text.as_deref().is_some_and(|t| !t.trim().is_empty()) => return Ok(result.text.unwrap_or_default()),
-                Some("error" | "failed") => return Err(Error::api(t("Suno couldn't mash those lyrics up."))),
-                _ => {}
+                Some("complete") => Ok(result.text.filter(|words| !words.trim().is_empty())),
+                Some("error" | "failed") => Err(Error::api(t("Suno couldn't mash those lyrics up."))),
+                _ => Ok(None),
             }
-        }
-        Err(Error::api(t("Suno took too long writing the lyrics. Try again.")))
+        })?;
+        written.ok_or_else(|| Error::api(t("Suno took too long writing the lyrics. Try again.")))
     }
 }
 

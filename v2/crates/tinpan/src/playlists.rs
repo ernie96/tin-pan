@@ -101,15 +101,12 @@ impl App {
                 form::Field { label: "Name for a _new playlist", value: form::Value::Text { value: String::new(), multiline: false, max_len: PLAYLIST_NAME_MAX } },
             ];
             let title = tf("Add {0} to a playlist", &[&crate::marks::songs_text(&songs)]);
-            if !form::show(&app.frame, &title, &t("Pick a playlist, or New playlist and give it a name."), &t("Add"), &mut fields) {
+            let named = |fields: &[form::Field]| if fields[0].selected() == 0 && fields[1].text().is_empty() { Err(t("Give the new playlist a name.")) } else { Ok(()) };
+            if !form::show_checked(&app.frame, &title, &t("Pick a playlist, or New playlist and give it a name."), &t("Add"), &mut fields, named) {
                 return;
             }
             let target = fields[0].selected().checked_sub(1).and_then(|i| playlists.get(i)).cloned();
             let new_name = fields[1].text();
-            if target.is_none() && new_name.is_empty() {
-                speech::say(&t("Give the new playlist a name."));
-                return;
-            }
             app.net.send(Command::AddToPlaylist { playlist: target, new_name, clip_ids: songs.into_iter().map(|s| s.id).collect() });
         });
     }
@@ -125,7 +122,7 @@ impl App {
         if let Some(view) = self.find_view_mut(&ViewKey::Playlist(playlist.id.clone())) {
             view.loaded = false;
         }
-        self.net.send(Command::Playlists);
+        self.net.send(Command::Playlists { asked: false });
     }
 
     /// Delete in a playlist's songs: the song, or the marked songs, out of the playlist (they stay in your library).
@@ -203,13 +200,13 @@ impl App {
     /// Suno made the playlist: said, and the playlists are read again.
     pub(crate) fn playlist_made(&mut self, playlist: &Playlist) {
         speech::say(&tf("Made playlist {0}.", &[&playlist.display_name()]));
-        self.net.send(Command::Playlists);
+        self.net.send(Command::Playlists { asked: false });
     }
 
     /// A playlist's new name and description are saved.
     pub(crate) fn playlist_renamed(&mut self) {
         speech::say(&t("Saved."));
-        self.net.send(Command::Playlists);
+        self.net.send(Command::Playlists { asked: false });
     }
 
     /// A playlist went to the trash: its view goes from the Library tab.
@@ -227,6 +224,6 @@ impl App {
     /// A playlist came back from the trash.
     pub(crate) fn playlist_restored(&mut self, name: &str) {
         speech::say(&tf("Restored {0}.", &[&name]));
-        self.net.send(Command::Playlists);
+        self.net.send(Command::Playlists { asked: false });
     }
 }

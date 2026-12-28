@@ -68,13 +68,9 @@ impl App {
     }
 
     pub(crate) fn load_notifications(&mut self, say: bool) {
-        if !self.signed_in {
-            if say {
-                speech::say(&t("Not signed in."));
-            }
-            return;
+        if self.signed_in || (say && self.signed_in_or_say()) {
+            self.net.send(Command::Notifications { say });
         }
-        self.net.send(Command::Notifications { say });
     }
 
     pub(crate) fn notifications_loaded(&mut self, list: Vec<Notification>, say: bool) {
@@ -94,7 +90,7 @@ impl App {
     }
 
     pub(crate) fn mark_notifications_read(&mut self) {
-        if self.signed_in {
+        if self.signed_in_or_say() {
             self.net.send(Command::MarkNotificationsRead);
         }
     }

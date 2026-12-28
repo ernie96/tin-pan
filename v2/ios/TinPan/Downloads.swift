@@ -23,7 +23,7 @@ enum Downloads {
                 if FileManager.default.fileExists(atPath: to.path) { try FileManager.default.removeItem(at: to) }
                 try FileManager.default.moveItem(at: from, to: to)
             } catch {
-                NSLog("TinPan: a download wasn't kept: \(error)")
+                Core.log("a download wasn't kept: \(error)")
                 allKept = false
             }
         }

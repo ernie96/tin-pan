@@ -33,16 +33,12 @@ pub fn is_forbidden_decoy(url: Option<&str>) -> bool {
     url.is_none_or(|u| u.trim().is_empty() || u.to_ascii_lowercase().contains("forbidden"))
 }
 
-/// The best media address for a clip and whether it is encrypted: an unencrypted progressive file
-/// first (when `prefer_unencrypted`), then the encrypted one, then the CDN's usual address.
-pub fn pick_media_url(clip: &SunoClip, prefer_unencrypted: bool) -> (String, bool) {
-    let media = clip.media_urls.as_deref().unwrap_or_default();
-    if prefer_unencrypted
-        && let Some(url) = media.iter().find(|m| !m.is_encrypted() && !m.is_video() && !is_forbidden_decoy(m.url.as_deref()))
-    {
-        return (url.url.clone().unwrap_or_default(), false);
-    }
-    if let Some(m) = media.iter().find(|m| !m.is_video() && !is_forbidden_decoy(m.url.as_deref())) {
+/// The best media address for a clip and whether it is encrypted: a whole file before the stream of a song still
+/// being made, then an unencrypted one before an encrypted one, then the CDN's usual address.
+pub fn pick_media_url(clip: &SunoClip) -> (String, bool) {
+    let media = clip.media_urls.as_deref().unwrap_or_default().iter();
+    let best = media.filter(|m| !m.is_video() && !is_forbidden_decoy(m.url.as_deref())).min_by_key(|m| (m.is_stream(), m.is_encrypted()));
+    if let Some(m) = best {
         return (m.url.clone().unwrap_or_default(), m.is_encrypted());
     }
     if !is_forbidden_decoy(clip.audio_url.as_deref()) {
@@ -139,7 +135,8 @@ pub fn unwrap_rights(rights: &SunoRights, clip_id: &str, bearer_token: Option<&s
     Err(Error::api(t("Couldn't unlock this song's free file with your account.")))
 }
 
-/// "m4a", "mp3", "wav", "flac", "ogg" or "unknown", from a file's first bytes: the containers the player reads.
+/// "m4a", "mp3", "wav", "flac", "ogg", "webm" (which Suno sends while a song is being made) or "unknown", from a
+/// file's first bytes: the containers the player reads.
 pub fn detect_container(header: &[u8]) -> &'static str {
     if header.len() >= 8 && &header[4..8] == b"ftyp" {
         "m4a"
@@ -151,6 +148,8 @@ pub fn detect_container(header: &[u8]) -> &'static str {
         "flac"
     } else if header.starts_with(b"OggS") {
         "ogg"
+    } else if header.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
+        "webm"
     } else {
         "unknown"
     }
@@ -166,13 +165,34 @@ pub fn path_for_container(path: &std::path::Path, container: &str) -> std::path:
     }
 }
 
+/// The song in a file that was listed as encrypted: decrypted, or as it came when Suno sent it in the clear after
+/// all; None when it's no song either way. Two bytes are all that mark an MP3 without tags, and about one encrypted
+/// file in 2,000 starts with such a pair by chance, so they only count when decrypting gives nothing.
+pub fn unlock(mut data: Vec<u8>, key: &[u8], iv: &[u8; 16]) -> Result<Option<Vec<u8>>> {
+    let as_sent = detect_container(&data);
+    let maybe_chance = as_sent == "mp3" && !data.starts_with(b"ID3");
+    if as_sent != "unknown" && !maybe_chance {
+        return Ok(Some(data));
+    }
+    let mut start = data[..data.len().min(16)].to_vec();
+    apply_aes_ctr(&mut start, key, iv)?;
+    if detect_container(&start) != "unknown" {
+        apply_aes_ctr(&mut data, key, iv)?;
+        return Ok(Some(data));
+    }
+    if !maybe_chance {
+        log::warn!("Decrypting gave something that isn't a song file (sent {}, decrypted {})", first_bytes(&data), first_bytes(&start));
+    }
+    Ok(maybe_chance.then_some(data))
+}
+
 /// A file's first 8 bytes in hexadecimal, for the log when it isn't a song file.
-pub fn first_bytes(data: &[u8]) -> String {
+fn first_bytes(data: &[u8]) -> String {
     data.iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
 /// Decrypts (or encrypts: it's the same) a buffer in place with AES-CTR, a 128-bit big-endian counter.
-pub fn apply_aes_ctr(data: &mut [u8], key: &[u8], iv: &[u8; 16]) -> Result<()> {
+fn apply_aes_ctr(data: &mut [u8], key: &[u8], iv: &[u8; 16]) -> Result<()> {
     type Ctr<C> = ctr::Ctr128BE<C>;
     let bad = |_| Error::api("Bad content key");
     match key.len() {
@@ -191,7 +211,11 @@ mod tests {
     use rand::RngCore;
 
     fn media(url: &str, encoding: Option<&str>) -> MediaUrl {
-        MediaUrl { url: Some(url.into()), encoding: encoding.map(|e| serde_json::Value::String(e.into())) }
+        MediaUrl { url: Some(url.into()), encoding: encoding.map(|e| serde_json::Value::String(e.into())), ..MediaUrl::default() }
+    }
+
+    fn stream(url: &str, encoding: Option<&str>) -> MediaUrl {
+        MediaUrl { delivery: Some("streaming".into()), ..media(url, encoding) }
     }
 
     fn clip(id: &str, media_urls: Vec<MediaUrl>) -> SunoClip {
@@ -206,11 +230,46 @@ mod tests {
     #[test]
     fn picks_the_unencrypted_file_then_the_encrypted_one_then_the_cdn() {
         let both = clip("c1", vec![media("https://cdn.example.com/enc.m4a", Some("m4a-opus")), media("https://cdn.example.com/plain.m4a", None)]);
-        assert_eq!(pick_media_url(&both, true), ("https://cdn.example.com/plain.m4a".into(), false));
+        assert_eq!(pick_media_url(&both), ("https://cdn.example.com/plain.m4a".into(), false));
         let encrypted = clip("c2", vec![media("https://cdn.example.com/enc.m4a", Some("m4a-opus"))]);
-        assert_eq!(pick_media_url(&encrypted, true), ("https://cdn.example.com/enc.m4a".into(), true));
+        assert_eq!(pick_media_url(&encrypted), ("https://cdn.example.com/enc.m4a".into(), true));
         let none = clip("test-clip-3", vec![]);
-        assert_eq!(pick_media_url(&none, true), ("https://d2lwuy8qc234o3.cloudfront.net/1/clip/test-clip-3.m4a".into(), true));
+        assert_eq!(pick_media_url(&none), ("https://d2lwuy8qc234o3.cloudfront.net/1/clip/test-clip-3.m4a".into(), true));
+    }
+
+    #[test]
+    fn a_whole_file_goes_before_a_stream_which_is_used_while_it_is_all_there_is() {
+        let finished = clip("c4", vec![stream("https://cdn.example.com/live.webm", None), media("https://cdn.example.com/enc.m4a", Some("1.0.0"))]);
+        assert_eq!(pick_media_url(&finished), ("https://cdn.example.com/enc.m4a".into(), true));
+        let being_made = clip("c5", vec![stream("https://cdn.example.com/live.webm", Some("1.0.0"))]);
+        assert_eq!(pick_media_url(&being_made), ("https://cdn.example.com/live.webm".into(), true));
+    }
+
+    /// An encrypted song: what `plain` becomes with this key and counter.
+    fn locked(plain: &[u8], key: &[u8], iv: &[u8; 16]) -> Vec<u8> {
+        let mut data = plain.to_vec();
+        apply_aes_ctr(&mut data, key, iv).unwrap();
+        data
+    }
+
+    #[test]
+    fn an_encrypted_song_is_never_taken_for_an_mp3() {
+        let song = b"\0\0\0\x20ftypM4A and then the audio".to_vec();
+        let key = [7u8; 16];
+        // The counter that makes the encrypted file start as an MP3 frame does, found by trying.
+        let iv = (0u128..).map(u128::to_be_bytes).find(|iv| detect_container(&locked(&song, &key, iv)) == "mp3").unwrap();
+        assert_eq!(unlock(locked(&song, &key, &iv), &key, &iv).unwrap(), Some(song));
+    }
+
+    #[test]
+    fn a_song_sent_in_the_clear_is_used_as_it_is_and_anything_else_refused() {
+        let (key, iv) = ([7u8; 16], [9u8; 16]);
+        for plain in [&b"\0\0\0\x20ftypM4A audio"[..], b"ID3\x04 audio", b"\xFF\xFB\x90\x64 audio", b"\x1A\x45\xDF\xA3 audio"] {
+            assert_eq!(unlock(plain.to_vec(), &key, &iv).unwrap().as_deref(), Some(plain));
+            assert_eq!(unlock(locked(plain, &key, &iv), &key, &iv).unwrap().as_deref(), Some(plain));
+        }
+        assert_eq!(unlock(b"<html>not a song</html>".to_vec(), &key, &iv).unwrap(), None);
+        assert_eq!(unlock(Vec::new(), &key, &iv).unwrap(), None);
     }
 
     #[test]
@@ -281,6 +340,8 @@ mod tests {
         assert_eq!(detect_container(b"RIFF\x24\0\0\0WAVEfmt "), "wav");
         assert_eq!(detect_container(b"RIFF\x24\0\0\0AVI "), "unknown");
         assert_eq!(detect_container(b"fLaC\0\0\0\x22"), "flac");
+        // The first bytes of the songs that didn't play, as the log gave them.
+        assert_eq!(detect_container(&[0x1A, 0x45, 0xDF, 0xA3, 0x9F, 0x42, 0x86, 0x81]), "webm");
         assert_eq!(first_bytes(b"RIFF\x24\0\0\0WAVE"), "5249464624000000");
         let song = std::path::Path::new("Suno").join("Song (1a2b3c4d).m4a");
         assert_eq!(path_for_container(&song, "m4a"), song);

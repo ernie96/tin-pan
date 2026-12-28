@@ -32,8 +32,8 @@ and the rest) are on Suno's page, as on the desktop.
 - A song's actions (Like, Download, Lyrics, Make from it and the rest) are in VoiceOver's actions rotor: swipe up
   or down on the song. They also come up when you touch and hold it. Mark or unmark is among them.
 - Below the list are the player buttons: previous, play or pause, next, back 10 seconds, stop and forward 10
-  seconds. Songs go on playing with the phone locked, and the lock screen, Control Center and a headset's buttons
-  work too.
+  seconds. Songs go on playing with the phone locked. The lock screen and Control Center have previous, play or
+  pause, next and the place in the song, which you can move; a headset's buttons work too.
 - Close, at the top left, closes the list or tab you're on. VoiceOver's two-finger scrub does the same.
 
 ## The menus

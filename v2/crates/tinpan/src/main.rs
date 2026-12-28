@@ -54,7 +54,8 @@ use tinpan_net as net;
 use tinpan_net::song_source;
 
 use std::cell::RefCell;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::mem::ManuallyDrop;
 
 use tinpan_core::clip::SunoClip;
 use tinpan_core::config::ConfigStore;
@@ -104,6 +105,8 @@ struct App {
     kept: VecDeque<(String, Vec<u8>)>,
     fetching_ahead: HashSet<String>,
     signed_in: bool,
+    /// Your Suno user name; empty when signed out, or when Suno didn't give one.
+    user_name: String,
     sign_in_window: Option<SignInWindow>,
     /// The plan as last loaded (at sign-in, and with F2 or Shift+F2), and Suno's style personalization.
     billing: Option<tinpan_core::billing::BillingInfo>,
@@ -121,13 +124,14 @@ struct App {
     personas: Vec<tinpan_core::create::Persona>,
     /// Your workspaces as last loaded, for the making forms' Workspace choice.
     workspaces: Vec<tinpan_core::api::Workspace>,
-    /// The Create window's workspace when it last made songs; None for My Workspace.
-    chosen_workspace: Option<String>,
+    create_choices: create_window::CreateChoices,
     watching: watching::Watching,
     checking_watched: bool,
     watch_failures: u8,
-    /// The open Extend or Cover form's box that a Style boost, Style ideas or rewrite asked for goes into.
-    form_text: Option<TextCtrl>,
+    /// The boxes of open forms (Extend, Cover, Lyrics mashup...) that a Style boost, Style ideas, a rewrite or a
+    /// mashup on its way goes into, by the number sent with the request, and the last number given.
+    form_boxes: HashMap<net::FormId, TextCtrl>,
+    last_form_box: net::FormId,
     /// The Create window's Lyrics box before Write lyrics or Rewrite replaced it, for Back to my words.
     create_words_before: Option<String>,
     account: account_page::AccountPage,
@@ -139,6 +143,8 @@ struct App {
     output_names: (Vec<Option<String>>, Vec<Option<String>>),
     /// An update check or download is under way; and the timer for the quiet one after startup.
     updating: bool,
+    /// Check for updates was chosen while the quiet check was running, so its answer is said.
+    update_asked: bool,
     update_timer: Timer<Frame>,
     /// The update check repeated every 6 hours while Tin Pan stays open, and a version it found that waits
     /// until nothing would be interrupted.
@@ -156,10 +162,10 @@ struct App {
 }
 
 thread_local! {
-    static APP: RefCell<Option<App>> = const { RefCell::new(None) };
-}
-
-thread_local! {
+    /// Never dropped. At the end of the main thread it would wait for its network threads, which Windows has
+    /// stopped by then: std then panics ("threads should not terminate unexpectedly"), and the windows it would
+    /// destroy are already gone. Windows shutting down ends Tin Pan without coming back to `main`.
+    static APP: RefCell<Option<ManuallyDrop<App>>> = const { RefCell::new(None) };
     /// A command chosen in a pop-up menu, waiting for the menu to close.
     static MENU_PICKED: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
 }
@@ -192,8 +198,11 @@ fn with_app_value<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
 
 /// Puts `text` on the clipboard and says `copied`, or that the clipboard couldn't be used.
 fn copy_and_say(text: &str, copied: String) {
-    let done = Clipboard::get().set_text(text);
-    speech::say(&if done { copied } else { t("Couldn't use the clipboard. Try again.") });
+    if Clipboard::get().set_text(text) {
+        speech::say(&copied);
+    } else {
+        speech::say_error(&t("Couldn't use the clipboard. Try again."));
+    }
 }
 
 fn main() {
@@ -224,7 +233,7 @@ fn main() {
         let frame = Frame::builder().with_title("Tin Pan").with_size(Size::new(1000, 720)).build();
         wxdragon::app::set_top_window(&frame);
         frame.set_menu_bar(commands::menu_bar());
-        windows::track_active(&frame, None);
+        windows::set_main(&frame);
 
         let pages::Layout { notebook, sections, search_box, volume, account, settings } = pages::build(&frame, config.current.audio.default_volume, &config.current);
         speech::init(&notebook);
@@ -271,6 +280,12 @@ fn main() {
                 with_app(|app| app.menu(id));
             }
         });
+        // The Song menu fits the selected song (Like or Remove like, say). Arrowing keeps it up to date; opening
+        // the menu does too, for a selection that a loaded list, a new tab or a moved song changed.
+        frame.on_menu_opened(|event| {
+            with_app(|app| app.relabel_song_menu());
+            event.skip(true);
+        });
 
         // Notices when a song has played to its end, to start the next one.
         let timer = Timer::new(&frame);
@@ -316,6 +331,7 @@ fn main() {
             kept: VecDeque::new(),
             fetching_ahead: HashSet::new(),
             signed_in: false,
+            user_name: String::new(),
             sign_in_window: None,
             billing: None,
             personalization: None,
@@ -327,11 +343,12 @@ fn main() {
             create: None,
             personas: Vec::new(),
             workspaces: Vec::new(),
-            chosen_workspace: None,
+            create_choices: Default::default(),
             watching: Default::default(),
             checking_watched: false,
             watch_failures: 0,
-            form_text: None,
+            form_boxes: HashMap::new(),
+            last_form_box: 0,
             create_words_before: None,
             account,
             settings,
@@ -339,6 +356,7 @@ fn main() {
             on_second_output: false,
             output_names: Default::default(),
             updating: false,
+            update_asked: false,
             update_timer,
             update_schedule: tinpan_core::periodic::PeriodicCheck::new(std::time::Instant::now(), tinpan_core::periodic::CHECK_EVERY),
             pending_message: None,
@@ -355,15 +373,7 @@ fn main() {
         app.start();
         app.after_startup_updates();
         updates::start_repeat_timer(&app.frame);
-        APP.with(|cell| *cell.borrow_mut() = Some(app));
-    });
-    // The app is left as it is when Tin Pan ends. Dropped later, at the end of the main thread, it would wait
-    // for its network threads, which Windows has stopped by then: std then panics ("threads should not
-    // terminate unexpectedly") and the windows it would destroy are already gone.
-    APP.with(|cell| {
-        if let Ok(mut app) = cell.try_borrow_mut() {
-            std::mem::forget(app.take());
-        }
+        APP.set(Some(ManuallyDrop::new(app)));
     });
 }
 
@@ -613,7 +623,7 @@ impl App {
             Action::History => {
                 let history = speech::history();
                 if history.is_empty() {
-                    speech::say(&t("No messages yet."));
+                    speech::say_error(&t("No messages yet."));
                 } else {
                     dialogs::show_lines(&self.frame, &t("Message history, newest first"), &history);
                 }
@@ -651,7 +661,7 @@ impl App {
         }
         let tab = self.tab();
         if matches!(self.shown().key, ViewKey::Playlist(_)) {
-            self.net.send(Command::Playlists);
+            self.net.send(Command::Playlists { asked: false });
         }
         self.load_view(tab, true);
     }
@@ -679,9 +689,10 @@ impl App {
                 let title = if user_name.is_empty() { t("Tin Pan - signed in") } else { format!("Tin Pan - {user_name}") };
                 self.frame.set_title(&title);
                 self.show_sign_in_status(Some(&user_name));
+                self.user_name = user_name;
                 self.load_notifications(false);
                 self.load_library();
-                self.net.send(Command::Playlists);
+                self.net.send(Command::Playlists { asked: false });
                 self.net.send(Command::Account { say: None });
                 self.net.send(Command::Personas);
                 self.net.send(Command::Workspaces { for_filters: false });
@@ -700,16 +711,10 @@ impl App {
             }
             Response::SignInFailed { error: e, .. } | Response::Failed(e) => {
                 log::warn!("{e}");
-                self.loading_more = false;
-                // A song on its way to play has its own answer (SongFailed); a failure elsewhere doesn't stop it.
-                // A song that ended was waiting for this page: it's over, rather than asking again every moment.
-                if self.waiting_for_next.take() == Some(true) {
-                    self.playing = None;
-                    self.show_playing_cue();
-                }
-                self.pages_for_next = 0;
                 speech::say_error(&e.to_string());
             }
+            Response::LibraryFailed { more } if more => self.next_page_failed(),
+            Response::LibraryFailed { .. } => {}
             Response::Notifications { list, say } => self.notifications_loaded(list, say),
             Response::NotificationsRead => self.notifications_read(),
             Response::VideoReady { clip_id, url } => self.video_ready(&clip_id, url),
@@ -721,10 +726,12 @@ impl App {
             Response::PendingModels(pending) => self.custom_models_loaded(pending),
             Response::ModelBases(bases) => self.train_model_form(bases),
             Response::TooFewSongs(count) => self.too_few_songs(count),
-            Response::Mashup(text) => self.mashup_done(&text),
-            Response::Uploaded { clip, title } => self.song_uploaded(*clip, &title),
+            Response::Mashup { text, form } => self.mashup_done(&text, form),
+            Response::Uploaded { clip, title, details_saved } => self.song_uploaded(*clip, &title, details_saved),
             Response::SayError(text) => speech::say_error(&text),
-            Response::ResumeSong(clip) => self.play(*clip),
+            // Another song started meanwhile isn't cut short.
+            Response::ResumeSong(clip) if self.resume_at.as_ref().is_some_and(|(id, _)| *id == clip.id) => self.play(*clip),
+            Response::ResumeSong(_) => {}
             Response::UpdateDownloaded(result) => self.update_downloaded(result),
             // A page asked for before signing out is dropped.
             Response::Library { page, more } if self.signed_in => self.show_page(page, more),
@@ -733,13 +740,11 @@ impl App {
             Response::ListPage { .. } => {}
             Response::Song { clip, data, ahead } => self.song_arrived(*clip, data, ahead),
             Response::SongFailed { clip, error } => self.song_failed(*clip, error),
-            Response::AheadFailed { clip_id } => {
-                self.fetching_ahead.remove(&clip_id);
+            Response::AheadFailed { clip } => {
+                self.fetching_ahead.remove(&clip.id);
                 // If it was asked for meanwhile, ask again as an ordinary fetch, so a failure is said.
-                if self.wanted.as_deref() == Some(clip_id.as_str())
-                    && let Some(clip) = self.find_song(&clip_id)
-                {
-                    self.net.send(Command::FetchSong { clip: Box::new(clip), ahead: false });
+                if self.wanted.as_ref() == Some(&clip.id) {
+                    self.net.send(Command::FetchSong { clip, ahead: false });
                 }
             }
             Response::Reacted { clip_id, state, asked } => self.reacted(&clip_id, state.as_deref(), asked),
@@ -754,14 +759,14 @@ impl App {
             Response::Cleaned { title, result, .. } => self.cleaned(&title, result),
             Response::BpmDetected { title, bpm } => self.bpm_detected(&title, bpm),
             Response::WatermarkChecked { verdict } => self.watermark_checked(verdict),
-            Response::WatermarkStripped { title, removed } => self.watermark_stripped(&title, removed),
+            Response::WatermarkStripped { title, copy, .. } => self.watermark_stripped(&title, copy),
             Response::CommunityStyles { term, styles } => self.community_styles_loaded(&term, &styles),
             Response::BatchMetadataEdited { updated } => self.batch_metadata_edited(updated),
             Response::Progress(text) => speech::say_quietly(&text),
             Response::Workspaces { list, for_filters } => self.workspaces_loaded(list, for_filters),
-            Response::Playlists(playlists) => self.playlists_loaded(playlists),
+            Response::Playlists { list, .. } => self.playlists_loaded(list),
             Response::PlaylistSongs { playlist_id, songs, announce } => self.playlist_songs_loaded(&playlist_id, songs, announce),
-            Response::Trending { songs, announce } => self.trending_loaded(songs, announce),
+            Response::Trending { songs, announce } => self.list_loaded(&ViewKey::Trending, songs, announce),
             Response::PlaylistMade(playlist) => self.playlist_made(&playlist),
             Response::PlaylistRenamed => self.playlist_renamed(),
             Response::PlaylistTrashed { playlist_id, name } => self.playlist_trashed(playlist_id, &name),
@@ -769,13 +774,13 @@ impl App {
             Response::PlaylistRestored { name } => self.playlist_restored(&name),
             Response::ListenStats(stats) => self.listen_stats_loaded(&stats),
             Response::AddedToPlaylist { playlist, clip_ids } => self.added_to_playlist(playlist, &clip_ids),
-            Response::LibraryList { recent, songs, announce } => self.library_list_loaded(if recent { &ViewKey::Recent } else { &ViewKey::Liked }, songs, announce),
-            Response::Following { songs, announce } => self.following_loaded(songs, announce),
+            Response::LibraryList { recent, songs, announce } => self.list_loaded(if recent { &ViewKey::Recent } else { &ViewKey::Liked }, songs, announce),
+            Response::Following { songs, announce } => self.list_loaded(&ViewKey::Following, songs, announce),
             Response::Explore { shelves, announce } => self.explore_loaded(shelves, announce),
             Response::Contests { contests, songs, announce } => self.contests_loaded(contests, songs, announce),
             Response::Autoplay(result) => self.autoplay_loaded(result),
             Response::ListenProfile(known) => self.listen_profile(known.map(|p| *p)),
-            Response::ListenTask { task, songs, check_due } => self.listen_task(*task, songs, check_due),
+            Response::ListenTask { task, songs, check_due, said } => self.listen_task(*task, songs, check_due, &said),
             Response::ListenCheck { task_id, answers, listened } => self.listen_check(task_id, answers, listened),
             Response::VoicePhrase { singing, phrase, details, attempt } => self.voice_phrase(*singing, *phrase, *details, attempt),
             Response::ResultList { title, songs, with_creator, creator } => self.open_result(title, songs, with_creator, creator.map(|c| *c)),
@@ -789,15 +794,16 @@ impl App {
             Response::CaptchaNeeded { request, provider, model_takes_voice, job } => self.captcha_needed(*request, provider, model_takes_voice, job),
             Response::SongsStarted { clips, job } => self.songs_started(clips, job),
             Response::CoverLyrics { clip, lyrics } => self.cover_form(*clip, lyrics),
-            Response::LyricsWritten { title, text } => self.lyrics_written(title, text),
+            // Only the Create window writes lyrics and has drafts, so these say no more about who asked.
+            Response::LyricsWritten { title, text, .. } => self.lyrics_written(title, text),
             Response::Family { clip, family } => self.family_loaded(&clip, &family),
             Response::MyTaste(summary) => self.my_taste_loaded(summary),
             Response::SongsChecked(result) => self.watched_checked(result),
-            Response::StyleBoosted { style, to_form } => self.style_boosted(style, to_form),
-            Response::StyleIdeas { ideas, to_form } => self.style_ideas_loaded(ideas, to_form),
-            Response::Cowritten { text, to_form } => self.cowritten(text, to_form),
-            Response::LyricsDrafts(drafts) => self.lyrics_drafts_loaded(drafts),
-            Response::DraftText { draft, text } => self.draft_text_loaded(draft, text),
+            Response::StyleBoosted { style, form } => self.style_boosted(style, form),
+            Response::StyleIdeas { ideas, form } => self.style_ideas_loaded(ideas, form),
+            Response::Cowritten { text, form } => self.cowritten(text, form),
+            Response::LyricsDrafts { drafts, .. } => self.lyrics_drafts_loaded(drafts),
+            Response::DraftText { draft, text, .. } => self.draft_text_loaded(draft, text),
             Response::RemovedFromPlaylist { playlist_id, clip_ids } => self.removed_from_playlist(&playlist_id, &clip_ids),
             // Moved here already, when the key was pressed.
             Response::MovedInPlaylist => {}

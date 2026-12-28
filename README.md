@@ -22,7 +22,7 @@ Press F1 anywhere for help where you are, and Ctrl+F1 (Cmd+F1 on a Mac) for ever
 
 ## Build
 
-Tin Pan 2 is written in Rust. Building on Windows is in [v2/README.md](v2/README.md); building on macOS, Linux and Android is in [v2/README-macOS.md](v2/README-macOS.md), [v2/README-Linux.md](v2/README-Linux.md) and [v2/README-Android.md](v2/README-Android.md).
+Tin Pan 2 is written in Rust. Building on Windows is in [v2/README.md](v2/README.md); building on macOS and Linux, and building the Android and iPhone apps, is in [v2/README-macOS.md](v2/README-macOS.md), [v2/README-Linux.md](v2/README-Linux.md), [v2/README-Android.md](v2/README-Android.md) and [v2/README-iOS.md](v2/README-iOS.md).
 
 ## Tin Pan 1
 

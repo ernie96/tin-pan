@@ -30,6 +30,27 @@ impl Error {
             _ => None,
         }
     }
+
+    /// Whether asking Suno the same thing again may work: it was busy, had a problem on its side, or the
+    /// connection dropped.
+    pub fn may_pass(&self) -> bool {
+        matches!(self, Error::Api { status, .. } if status.is_none_or(|s| s == 429 || s >= 500))
+    }
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_busy_suno_or_a_lost_connection_may_pass() {
+        assert!(Error::api("no connection").may_pass());
+        for (status, passes) in [(429, true), (500, true), (503, true), (400, false), (403, false), (404, false)] {
+            assert_eq!(Error::api_status("x", status).may_pass(), passes, "{status}");
+        }
+        assert!(!Error::SignInRequired("x".into()).may_pass());
+        assert!(!Error::Io("x".into()).may_pass());
+    }
+}

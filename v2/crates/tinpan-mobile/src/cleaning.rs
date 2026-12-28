@@ -171,29 +171,24 @@ pub fn picked(request: &Value, state: &mut State) -> Result<Option<Command>, Err
     if !chosen.is_file() {
         return Ok(None);
     }
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
-    let dir = state.download_dir.join("cleanup").join(format!("{stamp}-{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-    std::fs::create_dir_all(&dir).map_err(|e| Error::Io(e.to_string()))?;
-    let path = dir.join(crate::saving::own_name(request, &chosen));
-    std::fs::rename(&chosen, &path).or_else(|_| std::fs::copy(&chosen, &path).map(drop)).map_err(|e| Error::Io(e.to_string()))?;
-    let title = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let (path, title) = crate::saving::take_in(request, &chosen, "cleanup", state)?;
     let options = CleanupConfig { keep_original: false, ..state.cleanup.clone() };
-    state.clean_jobs.push_back(Job::Picked { dir });
+    state.clean_jobs.push_back(Job::Picked { dir: path.parent().map(std::path::Path::to_path_buf).unwrap_or_default() });
     Ok(Some(Command::Clean { title, path, options }))
 }
 
 /// A clean-up finished, `path` the file it cleaned: the download that waited for it is saved, cleaned-up WAV and
 /// all (and the download, when Settings keeps it), or the chosen file's cleaned-up WAV is; or why it didn't work.
-pub fn cleaned(title: &str, path: &std::path::Path, result: Result<PathBuf, Error>, state: &mut State) -> Value {
+/// Nothing for a download that ended after a sign-out: it isn't saved, so it isn't said to be cleaned up.
+pub fn cleaned(title: &str, path: &std::path::Path, result: Result<PathBuf, Error>, state: &mut State) -> Option<Value> {
     // The job whose folder the cleaned file is in.
     let folder = path.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
     let at = state.clean_jobs.iter().position(|job| match job {
         Job::Download { clip, .. } => crate::saving::folder(state, clip) == folder,
         Job::Picked { dir } => *dir == folder,
     });
-    match at.and_then(|at| state.clean_jobs.remove(at)) {
-        Some(Job::Download { clip, through_suno }) => {
+    Some(match state.clean_jobs.remove(at?)? {
+        Job::Download { clip, through_suno } => {
             let saved_line = tf("Saved {0}.", &[&clip.display_title()]);
             let mut saved = crate::saving::saved(&clip, through_suno, state);
             // A song of Download all keeps what that says (halfway, or the summary at the end).
@@ -209,23 +204,17 @@ pub fn cleaned(title: &str, path: &std::path::Path, result: Result<PathBuf, Erro
             }
             saved
         }
-        Some(Job::Picked { dir }) => {
-            match result {
-                Ok(path) => {
-                    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                    json!({ "event": "saved", "dir": dir, "files": [{ "path": path, "name": name }], "said": tf("Cleaned up {0}.", &[&title]), "level": "quiet" })
-                }
-                Err(error) => {
-                    let _ = std::fs::remove_dir_all(&dir);
-                    failure("failed", &error, json!({}))
-                }
+        Job::Picked { dir } => match result {
+            Ok(path) => {
+                let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                json!({ "event": "saved", "dir": dir, "files": [{ "path": path, "name": name }], "said": tf("Cleaned up {0}.", &[&title]), "level": "quiet" })
             }
-        }
-        None => match result {
-            Ok(_) => crate::quiet(tf("Cleaned up {0}.", &[&title])),
-            Err(error) => failure("failed", &error, json!({})),
+            Err(error) => {
+                let _ = std::fs::remove_dir_all(&dir);
+                failure("failed", &error, json!({}))
+            }
         },
-    }
+    })
 }
 
 /// Jobs waiting, for the State.
@@ -270,14 +259,15 @@ mod tests {
         assert_eq!((title.as_str(), options.keep_original), ("Rain", false));
         assert_eq!(path.file_name().unwrap(), "Rain.m4a", "a name without an extension takes the file's");
         let song_file = crate::saving::folder(&state, &clip).join("Rain.m4a");
-        let saved = cleaned("Rain", &song_file, Ok(PathBuf::from("x")), &mut state);
+        let saved = cleaned("Rain", &song_file, Ok(PathBuf::from("x")), &mut state).unwrap();
         assert_eq!((&saved["event"], &saved["said"]), (&json!("saved"), &json!(tf("Cleaned up {0}.", &[&"Rain"]))));
         assert!(saved["files"].as_array().unwrap().is_empty(), "the download's own folder, not the chosen file's");
         let out = path.with_file_name("Rain (clean).wav");
         std::fs::write(&out, [1]).unwrap();
-        let saved = cleaned("Rain", &path, Ok(out), &mut state);
+        let saved = cleaned("Rain", &path, Ok(out), &mut state).unwrap();
         assert_eq!(saved["files"].as_array().unwrap().len(), 1);
         assert!(state.clean_jobs.is_empty());
+        assert!(cleaned("Rain", &song_file, Ok(PathBuf::from("x")), &mut state).is_none(), "signed out meanwhile: nothing was saved");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

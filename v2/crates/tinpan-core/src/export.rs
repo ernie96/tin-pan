@@ -1,11 +1,11 @@
 //! Exports library songs and playlists to standard spreadsheet CSV or JSON format.
 
-use std::fs::File;
 use std::io::Write;
 use std::path::Path;
 
 use crate::clip::SunoClip;
 use crate::error::{Error, Result};
+use crate::files::write_whole;
 
 /// A file that couldn't be written, or songs that couldn't be turned into JSON: the system's own words for it.
 fn failed(e: impl std::fmt::Display) -> Error {
@@ -24,17 +24,11 @@ fn escape_csv(val: &str) -> String {
 
 /// Exports songs to CSV format with a UTF-8 BOM so Excel and spreadsheet apps display international text cleanly.
 pub fn export_csv(songs: &[SunoClip], output_path: &Path) -> Result<()> {
-    let mut file = File::create(output_path).map_err(failed)?;
+    write_whole(output_path, |file| file.write_all(csv(songs).as_bytes())).map_err(failed)
+}
 
-    // UTF-8 BOM for Microsoft Excel / spreadsheet compatibility
-    file.write_all(b"\xEF\xBB\xBF").map_err(failed)?;
-
-    // Headers
-    writeln!(
-        file,
-        "ID,Title,Status,Model,Duration (sec),Style,Lyrics,Plays,Likes,Public,Trashed,Created,Audio URL"
-    )
-    .map_err(failed)?;
+fn csv(songs: &[SunoClip]) -> String {
+    let mut text = String::from("\u{feff}ID,Title,Status,Model,Duration (sec),Style,Lyrics,Plays,Likes,Public,Trashed,Created,Audio URL\n");
 
     for song in songs {
         let id = escape_csv(&song.id);
@@ -42,7 +36,7 @@ pub fn export_csv(songs: &[SunoClip], output_path: &Path) -> Result<()> {
         let status = escape_csv(song.status.as_deref().unwrap_or(""));
         let model = escape_csv(song.model_name.as_deref().unwrap_or(""));
         let dur = song.duration().map(|d| format!("{d:.1}")).unwrap_or_default();
-        let style = escape_csv(song.metadata.as_ref().and_then(|m| m.tags.as_deref()).unwrap_or(""));
+        let style = escape_csv(song.style());
         let lyrics = escape_csv(song.lyrics().unwrap_or(""));
         let plays = song.play_count.to_string();
         let likes = song.upvote_count.to_string();
@@ -56,22 +50,16 @@ pub fn export_csv(songs: &[SunoClip], output_path: &Path) -> Result<()> {
         );
         let audio_url = escape_csv(song.audio_url.as_deref().unwrap_or(""));
 
-        writeln!(
-            file,
-            "{id},{title},{status},{model},{dur},{style},{lyrics},{plays},{likes},{public},{trashed},{created},{audio_url}"
-        )
-        .map_err(failed)?;
+        text.push_str(&format!("{id},{title},{status},{model},{dur},{style},{lyrics},{plays},{likes},{public},{trashed},{created},{audio_url}\n"));
     }
 
-    Ok(())
+    text
 }
 
 /// Exports songs as a formatted, human-readable JSON array.
 pub fn export_json(songs: &[SunoClip], output_path: &Path) -> Result<()> {
     let text = serde_json::to_string_pretty(songs).map_err(failed)?;
-    let mut file = File::create(output_path).map_err(failed)?;
-    file.write_all(text.as_bytes()).map_err(failed)?;
-    Ok(())
+    write_whole(output_path, |file| file.write_all(text.as_bytes())).map_err(failed)
 }
 
 #[cfg(test)]
@@ -83,5 +71,16 @@ mod tests {
         assert_eq!(escape_csv("Hello, World"), "\"Hello, World\"");
         assert_eq!(escape_csv("He said \"Hello\""), "\"He said \"\"Hello\"\"\"");
         assert_eq!(escape_csv("Normal"), "Normal");
+    }
+
+    #[test]
+    fn a_song_is_one_row_under_the_headings() {
+        let song = SunoClip { id: "s1".into(), title: Some("Rain, again".into()), status: Some("complete".into()), is_public: true, ..SunoClip::default() };
+        let text = csv(&[song]);
+        let rows: Vec<&str> = text.lines().collect();
+        assert_eq!(rows.len(), 2);
+        assert!(rows[0].starts_with("\u{feff}ID,Title,Status"));
+        assert_eq!(rows[1], r#"s1,"Rain, again",complete,,,,,0,0,true,false,,"#);
+        assert_eq!(rows[1].replace("Rain, again", "").matches(',').count(), rows[0].matches(',').count());
     }
 }

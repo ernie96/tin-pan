@@ -43,11 +43,10 @@ impl Playlist {
     }
 }
 
-/// The playlists in a GET /api/playlist/me reply made with show_trashed=true. Those Suno marks as not in the
-/// trash are left out; unmarked ones are kept.
-fn read_trashed(root: &Value) -> Vec<Playlist> {
-    let Some(list) = root.get("playlists").and_then(Value::as_array) else { return Vec::new() };
-    list.iter().filter(|p| p.is_object() && p.get("is_trashed").and_then(Value::as_bool) != Some(false)).map(Playlist::read).collect()
+/// The playlists in what GET /api/playlist/me gave with show_trashed=true. Those Suno marks as not in the trash
+/// are left out; unmarked ones are kept.
+fn read_trashed(list: &[Value]) -> Vec<Playlist> {
+    list.iter().filter(|p| p.get("is_trashed").and_then(Value::as_bool) != Some(false)).map(Playlist::read).collect()
 }
 
 /// Whether a playlist change failed: Suno lists one or more failed items.
@@ -94,14 +93,18 @@ impl SunoApi {
         self.send(Method::POST, &format!("/api/playlist/v2/{}/album/publish", escape(album_id)), Some(&json!({ "use_album_cover": true }))).map(drop)
     }
 
-    /// Your playlists (GET /api/playlist/me), every page.
     pub fn playlists(&self) -> Result<Vec<Playlist>> {
+        Ok(self.playlist_entries(false)?.iter().map(Playlist::read).collect())
+    }
+
+    /// Your playlists, or those in the trash, as Suno sends them (GET /api/playlist/me), every page.
+    fn playlist_entries(&self, trashed: bool) -> Result<Vec<Value>> {
         let mut result = Vec::new();
         for page in 1..=20 {
-            let root = sj::parse(&self.send(Method::GET, &format!("/api/playlist/me?page={page}&show_trashed=false&show_sharelist=false"), None)?)?;
+            let root = sj::parse(&self.send(Method::GET, &format!("/api/playlist/me?page={page}&show_trashed={trashed}&show_sharelist=false"), None)?)?;
             let Some(list) = root.get("playlists").and_then(Value::as_array) else { break };
             let before = result.len();
-            result.extend(list.iter().filter(|p| p.is_object()).map(Playlist::read));
+            result.extend(list.iter().filter(|p| p.is_object()).cloned());
             let total = root.get("num_total_results").and_then(sj::as_int).map_or(result.len(), |n| n as usize);
             if result.len() == before || result.len() >= total {
                 break;
@@ -156,11 +159,10 @@ impl SunoApi {
         self.send(Method::POST, "/api/playlist/trash/", Some(&json!({ "playlist_id": playlist_id }))).map(drop)
     }
 
-    /// Your playlists in the trash: GET /api/playlist/me with show_trashed=true, as Suno's trash page asks. Where
-    /// Suno marks each playlist, only those in the trash are kept.
+    /// Your playlists in the trash, as Suno's trash page asks for them. Where Suno marks each playlist, only those
+    /// in the trash are kept.
     pub fn trashed_playlists(&self) -> Result<Vec<Playlist>> {
-        let root = sj::parse(&self.send(Method::GET, "/api/playlist/me?page=1&show_trashed=true&show_sharelist=false", None)?)?;
-        Ok(read_trashed(&root))
+        Ok(read_trashed(&self.playlist_entries(true)?))
     }
 
     /// POST /api/playlist/v2/{id}/trash with undo: the playlist comes back out of the trash.
@@ -227,10 +229,9 @@ mod tests {
 
     #[test]
     fn trashed_playlists_leave_out_those_marked_not_trashed() {
-        let root = serde_json::json!({ "playlists": [ { "id": "a", "is_trashed": true }, { "id": "b", "is_trashed": false }, { "id": "c" }, 5 ] });
-        let ids: Vec<String> = read_trashed(&root).into_iter().map(|p| p.id).collect();
+        let list = [serde_json::json!({ "id": "a", "is_trashed": true }), serde_json::json!({ "id": "b", "is_trashed": false }), serde_json::json!({ "id": "c" })];
+        let ids: Vec<String> = read_trashed(&list).into_iter().map(|p| p.id).collect();
         assert_eq!(ids, ["a", "c"]);
-        assert!(read_trashed(&serde_json::json!({})).is_empty());
     }
 
     #[test]

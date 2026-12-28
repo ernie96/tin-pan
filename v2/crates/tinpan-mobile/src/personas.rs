@@ -7,9 +7,9 @@ use tinpan_core::Error;
 use tinpan_core::create::SunoModel;
 use tinpan_core::i18n::{plural, t, tf};
 use tinpan_core::personas::{ModelBase, PendingModel, PersonaDetails, PersonaList};
-use tinpan_net::Command;
+use tinpan_net::{Command, FormId};
 
-use crate::{PlaylistsFor, State, plain, say};
+use crate::{State, plain, say, writing};
 
 /// The requests handled here.
 pub const OPS: [&str; 14] = [
@@ -85,11 +85,8 @@ pub fn asked(op: &str, request: &Value, state: &mut State) -> Result<Value, Erro
             state.then.push(Command::TrashPersona { id, undo, said });
         }
         "custom_models" => state.then.push(Command::PendingModels),
-        // The playlists are read too, for the form to offer them; nothing else is waiting for them.
-        "model_bases" => {
-            state.playlists_for = PlaylistsFor::Nothing;
-            state.then.extend([Command::Playlists, Command::ModelBases]);
-        }
+        // The playlists are read too, for the form to offer them.
+        "model_bases" => state.then.extend([Command::Playlists { asked: false }, Command::ModelBases]),
         "train_model" => return train(request, state),
         "model_change" => {
             if request["change"] == "archive" {
@@ -111,7 +108,7 @@ pub fn asked(op: &str, request: &Value, state: &mut State) -> Result<Value, Erro
             if first.is_empty() || second.is_empty() {
                 return Err(Error::api(t("Put lyrics in both boxes first.")));
             }
-            state.then.push(Command::Mashup { first, second });
+            state.then.push(Command::Mashup { first, second, form: writing::form_of(request) });
             return Ok(say(t("Mashing up the lyrics.")));
         }
     }
@@ -245,8 +242,8 @@ pub fn mashup_form() -> Value {
     json!({ "event": "form", "title": t("Lyrics mashup"), "intro": intro, "fields": fields })
 }
 
-pub fn mashed(text: &str) -> Value {
-    json!({ "event": "fill", "fields": { "mashup": text }, "if_empty": {}, "said": t("The mashup is in the Mashup box.") })
+pub fn mashed(text: &str, form: FormId) -> Value {
+    writing::fill(form, json!({ "mashup": text }), json!({}), t("The mashup is in the Mashup box."))
 }
 
 #[cfg(test)]
@@ -289,8 +286,9 @@ mod tests {
     fn a_mashup_needs_both_lyrics_and_fills_its_box() {
         let mut state = State::new(PathBuf::new(), PathBuf::new());
         assert!(asked("mashup", &json!({ "values": { "first": "La", "second": "" } }), &mut state).is_err());
-        asked("mashup", &json!({ "values": { "first": "La", "second": "Da" } }), &mut state).unwrap();
-        assert!(matches!(state.then.pop(), Some(Command::Mashup { .. })));
-        assert_eq!(mashed("La da")["fields"]["mashup"], "La da");
+        asked("mashup", &json!({ "form": 4, "values": { "first": "La", "second": "Da" } }), &mut state).unwrap();
+        assert!(matches!(state.then.pop(), Some(Command::Mashup { form: 4, .. })));
+        let mashed = mashed("La da", 4);
+        assert_eq!((&mashed["fields"]["mashup"], &mashed["form"]), (&json!("La da"), &json!(4)));
     }
 }

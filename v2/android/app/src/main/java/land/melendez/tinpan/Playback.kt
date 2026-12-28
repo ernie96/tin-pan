@@ -9,13 +9,15 @@ import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
-import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.ForwardingSimpleBasePlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
@@ -40,6 +42,13 @@ object Playback {
     private const val START_OVER_WITHIN_S = 15.0
     /** Speech takes a moment to start, so lines are said this much early. */
     private const val LYRICS_LEAD_S = 0.15
+    /** This many songs in a row that won't play, and playing stops. */
+    private const val FAILURES_IN_A_ROW = 3
+    /**
+     * Pages of a list read to find its next song, as on the desktop. A song that has left the list would otherwise
+     * have all of it read.
+     */
+    private const val PAGES_FOR_NEXT = 3
 
     private lateinit var app: Application
     private var exo: ExoPlayer? = null
@@ -64,6 +73,8 @@ object Playback {
     private var from: MainActivity.Screen? = null
     /** The last song played from that list: after Up next's songs, the list goes on from it. */
     private var fromAt: String? = null
+    /** Pages of the list that came while looking for its next song. */
+    private var pagesForNext = 0
 
     /** Up next, in order. */
     private val queue = ArrayList<MainActivity.Row>()
@@ -93,13 +104,20 @@ object Playback {
     private fun heard(event: JSONObject) {
         when (event.optString("event")) {
             "song" -> startPlaying(event)
-            // A song moved to the trash or deleted stops if it's the one playing, and leaves Up next.
-            "removed" -> {
+            // A song moved to the trash or deleted (`gone`) stops if it's the one playing, isn't waited for, and leaves
+            // Up next. One restored from the trash only leaves the trash's list.
+            "removed" -> if (event.optBoolean("gone")) {
                 val ids = event.getJSONArray("ids").let { all -> (0 until all.length()).map(all::getString) }
                 queue.removeAll { it.id in ids }
-                if (playing?.let { it in ids } == true) stop()
+                if (wanted?.id in ids) wanted = null
+                if (playing in ids) stop()
             }
+            // The rows kept here, which may be in no list on screen any more, change with their song.
+            "row" -> (queue + listOfNotNull(playingRow, wanted)).filter { it.id == event.optString("id") }.forEach { it.redraw(event.getJSONObject("change")) }
             "autoplay" -> picked(event.optJSONArray("rows") ?: JSONArray())
+            // The main page says why, and gives the song up. With that page gone (swiped away while a song plays on), it's
+            // given up here, or the end of this song would go on waiting for it.
+            "song_failed" -> if (playingChanged == null) gaveUpOn(event.optString("id"))
             "signed_out" -> {
                 queue.clear()
                 stop()
@@ -115,8 +133,9 @@ object Playback {
         }
     }
 
+    /** A player as Tin Pan's songs need it: other sound and calls take turns with it, and it plays on the output chosen. */
     @OptIn(UnstableApi::class)
-    private fun player(): ExoPlayer = exo ?: ExoPlayer.Builder(app)
+    fun newPlayer(): ExoPlayer = ExoPlayer.Builder(app)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
         // Unplugging the headphones pauses.
         .setHandleAudioBecomingNoisy(true)
@@ -124,42 +143,65 @@ object Playback {
         .setWakeMode(C.WAKE_MODE_LOCAL)
         .setSeekBackIncrementMs(SEEK_MS)
         .setSeekForwardIncrementMs(SEEK_MS)
-        .build().also { made ->
-            made.setPreferredAudioDevice(output)
-            made.addListener(object : Player.Listener {
-                override fun onPlaybackStateChanged(state: Int) {
-                    if (state == Player.STATE_ENDED) next(atEnd = true)
-                }
+        .build().also { it.setPreferredAudioDevice(output) }
 
-                // However it went on (here, the lock screen, a headset), the lyrics and Resume follow it again.
-                override fun onIsPlayingChanged(isPlaying: Boolean) {
-                    if (isPlaying) {
-                        main.removeCallbacks(tick)
-                        main.post(tick)
-                    }
-                }
+    private fun player(): ExoPlayer = exo ?: newPlayer().also { made ->
+        made.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                // Unless a song chosen meanwhile is on its way: that one is next.
+                if (state == Player.STATE_ENDED && wanted == null) next(atEnd = true)
+            }
 
-                override fun onPlayerError(error: PlaybackException) {
-                    android.util.Log.w("TinPan", "Playing didn't work: ${error.errorCodeName}")
-                    // A file that won't play isn't kept to fail again; the next song plays, as at a song's end.
-                    playingFile?.delete()
-                    playingFile = null
-                    next(atEnd = true)
+            // However it went on (here, the lock screen, a headset), the lyrics and Resume follow it again.
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) {
+                    failures = 0
+                    main.removeCallbacks(tick)
+                    main.post(tick)
                 }
-            })
-            exo = made
+            }
+
+            override fun onPlayerError(error: PlaybackException) = didntPlay(error)
+        })
+        exo = made
+    }
+
+    /** Songs in a row whose files didn't play. */
+    private var failures = 0
+
+    /**
+     * The song's file won't play: it isn't kept to fail again, that's said, and the next song plays, as at a song's
+     * end. After a few in a row nothing more is tried, rather than fetching a whole list that won't play.
+     */
+    private fun didntPlay(error: PlaybackException) {
+        android.util.Log.w("TinPan", "Playing didn't work: ${error.errorCodeName}")
+        playingFile?.delete()
+        failures += 1
+        Core.say(Core.text("didnt_play"), "error")
+        when {
+            failures >= FAILURES_IN_A_ROW -> stop()
+            wanted == null -> next(atEnd = true)
         }
+    }
 
     /** Asks for a song's file; it plays when the file is in. */
     fun play(row: MainActivity.Row, from: MainActivity.Screen?, queued: Boolean = false) {
+        // Resume's place goes with the song Resume asked for, and with no other.
+        if (resumeAt?.first != row.id) resumeAt = null
         if (!row.canPlay) {
+            resumeAt = null
             Core.say(Core.text("not_ready"))
             return
         }
         wanted = row
         wantedFrom = from
         wantedQueued = queued
-        Core.send(JSONObject().put("op", "play").put("clip", row.json.getJSONObject("clip")))
+        pagesForNext = 0
+        Core.ask(JSONObject().put("op", "play").put("clip", row.json.getJSONObject("clip")))?.let { refused ->
+            wanted = null
+            resumeAt = null
+            Core.say(refused, "error")
+        }
     }
 
     /** Whether this song is the one waited for, which then no longer is: fetching it failed. */
@@ -253,22 +295,28 @@ object Playback {
             return
         }
         val from = from
-        if (from == null) return ended(atEnd, Core.text("stopped"))
+        if (from == null) return ended(atEnd, Core.text("end_of_list"))
         val next = afterInList()
         val was = playing
         when {
             next != null -> play(next, from)
             // Once the page is in, unless another song was chosen meanwhile.
-            from.more?.invoke { if (playing == was && wanted == null) next(atEnd) } == true -> {}
-            else -> ended(atEnd, from.end ?: Core.text("stopped"))
+            pagesForNext < PAGES_FOR_NEXT && from.more?.invoke {
+                if (playing == was && wanted == null) {
+                    pagesForNext++
+                    next(atEnd)
+                }
+            } == true -> {}
+            else -> ended(atEnd, from.end ?: Core.text("end_of_list"))
         }
     }
 
     /**
      * The list has no song after this one. When the song ended by itself and Settings allows it, songs Suno
-     * picks keep playing, as on the desktop; otherwise the end is said.
+     * picks keep playing, as on the desktop; otherwise the end is said, quietly when it came by itself.
      */
     private fun ended(atEnd: Boolean, said: String) {
+        pagesForNext = 0
         val seed = playing
         if (atEnd && seed != null && !waitingForPicks && settings().getBoolean(AUTOPLAY, false)) {
             endSaid = said
@@ -278,8 +326,8 @@ object Playback {
         }
         // Next pressed while Suno's picks were on their way: they aren't wanted any more.
         waitingForPicks = false
-        if (atEnd) playing = null
-        Core.say(said)
+        if (atEnd) nothingPlays()
+        Core.say(said, if (atEnd) "quiet" else "")
     }
 
     /** Suno's picks came: queued and started, or the end said when there are none. */
@@ -289,8 +337,8 @@ object Playback {
         // Something else started meanwhile: the picks aren't wanted any more.
         if (wanted != null || exo?.isPlaying == true) return
         if (rows.length() == 0) {
-            playing = null
-            return Core.say(endSaid)
+            nothingPlays()
+            return Core.say(endSaid, "quiet")
         }
         for (i in 0 until rows.length()) queue.add(MainActivity.Row(rows.getJSONObject(i)))
         next(atEnd = true)
@@ -383,9 +431,24 @@ object Playback {
         }
     }
 
-    /** Pauses what's playing, without a word: Listen for Credits' songs are about to play. */
-    fun pauseIfPlaying() {
-        exo?.takeIf { it.isPlaying }?.pause()
+    /** The Listen for Credits page that's open. Until it closes nothing starts here, from a headset's button either. */
+    private var rating: Any? = null
+
+    /**
+     * Listen for Credits is open: its songs play on a player of their own. What was playing, or about to, is paused
+     * without a word, and a song on its way is called off.
+     */
+    fun ratingOpened(page: Any) {
+        rating = page
+        wanted = null
+        resumeAt = null
+        waitingForPicks = false
+        exo?.pause()
+    }
+
+    /** It closed. The next task's page may be open before the phone clears the last one away: then that one counts. */
+    fun ratingClosed(page: Any) {
+        if (rating === page) rating = null
     }
 
     /** Pauses or goes on, saying which. False when nothing is playing. */
@@ -397,6 +460,15 @@ object Playback {
             Core.say(Core.text("paused"))
         } else {
             startService()
+            if (wanted == null) {
+                // At its end with nothing after it on the way (the list's next page didn't load): from the start again.
+                if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+                // Its file didn't play, and was deleted: it's fetched again, and said when it starts.
+                if (player.playerError != null) {
+                    playingRow?.let { play(it, from, queued = it.id != fromAt) }
+                    return true
+                }
+            }
             player.play()
             Core.say(Core.text("playing"))
         }
@@ -407,16 +479,22 @@ object Playback {
         wanted = null
         waitingForPicks = false
         resumeAt = null
-        playingFile = null
-        playing = null
-        playingRow = null
         from = null
         fromAt = null
+        nothingPlays()
+        if (said) Core.say(Core.text("stopped"))
+    }
+
+    /** Nothing plays any more. The phone's own controls are emptied too, so they can't start again a song that's over here. */
+    private fun nothingPlays() {
+        playing = null
+        playingRow = null
+        playingFile = null
         lines = null
+        failures = 0
         main.removeCallbacks(tick)
         exo?.stop()
         exo?.clearMediaItems()
-        if (said) Core.say(Core.text("stopped"))
     }
 
     /** What's playing: the song and where it is, as the desktop's F3 says it. */
@@ -553,10 +631,10 @@ object Playback {
         }
     }
 
-    /** Song files are kept for playing again; only the newest few stay. */
+    /** Song files are kept for playing again; only the newest few stay. The folder for Listen for Credits isn't one. */
     private fun keepNewestFiles(current: File) {
         current.setLastModified(System.currentTimeMillis())
-        Core.songDir(app).listFiles().orEmpty().sortedByDescending { it.lastModified() }.drop(SONG_FILES_KEPT).forEach { it.delete() }
+        Core.songDir(app).listFiles().orEmpty().filter { it.isFile }.sortedByDescending { it.lastModified() }.drop(SONG_FILES_KEPT).forEach { it.delete() }
     }
 
     private const val RESUME_ROW = "resume_row"
@@ -567,24 +645,35 @@ object Playback {
 
     /**
      * The player with next and previous always there: it holds one song at a time, and which song comes
-     * next is Tin Pan's to say, so those two go to Tin Pan's own code.
+     * next is Tin Pan's to say, so those two go to Tin Pan's own code. The notification is told of them too, which
+     * it isn't by a player that only passes on what the song player says it can do.
      */
     @OptIn(UnstableApi::class)
-    private class PhonePlayer(player: Player) : ForwardingPlayer(player) {
-        override fun getAvailableCommands(): Player.Commands = super.getAvailableCommands().buildUpon()
-            .addAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
-            .build()
+    private class PhonePlayer(player: Player) : ForwardingSimpleBasePlayer(player) {
+        override fun getState(): State {
+            val state = super.getState()
+            val commands = state.availableCommands.buildUpon()
+                .addAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                .build()
+            return state.buildUpon().setAvailableCommands(commands).build()
+        }
 
-        override fun isCommandAvailable(command: Int): Boolean = availableCommands.contains(command)
+        override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> =
+            if (playWhenReady && rating != null) Futures.immediateVoidFuture() else super.handleSetPlayWhenReady(playWhenReady)
 
-        override fun seekToNext() = next(atEnd = false)
+        override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
+            if (rating != null) return Futures.immediateVoidFuture()
+            when (seekCommand) {
+                Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> next(atEnd = false)
+                Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> previous()
+                else -> return super.handleSeek(mediaItemIndex, positionMs, seekCommand)
+            }
+            return Futures.immediateVoidFuture()
+        }
 
-        override fun seekToNextMediaItem() = next(atEnd = false)
-
-        override fun seekToPrevious() = previous()
-
-        override fun seekToPreviousMediaItem() = previous()
-
-        override fun stop() = Playback.stop(said = true)
+        override fun handleStop(): ListenableFuture<*> {
+            Playback.stop(said = true)
+            return Futures.immediateVoidFuture()
+        }
     }
 }

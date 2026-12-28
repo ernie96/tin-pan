@@ -9,7 +9,7 @@ on:
   push:
     branches: [main]
     tags: ['v2.*']
-    paths: ['v2/**', '.github/workflows/build-ios.yml']
+    paths: ['v2/**', 'TinPan/Localization/translations.json', 'deps/sunscreen/**', '.github/workflows/build-ios.yml']
   workflow_dispatch:
 
 permissions:
@@ -94,25 +94,21 @@ jobs:
           path: TinPan-unsigned.ipa
           retention-days: 30
 
-      # The release is made by release-v2.yml on Windows; this waits for it (up to 40 minutes), as
-      # attach-to-release.sh does for the other builds.
-      - name: Add it to the release
+      # A tag's build goes into its release with Tin Pan's own signature beside it, like the other builds: the
+      # phone's update check doesn't offer a file that has none.
+      - uses: actions/setup-dotnet@v5
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Sign it and add it to the release
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' v2/Cargo.toml | head -n 1)
-          [ "v$version" = "$TAG" ] || { echo "Tag $TAG does not match version $version in v2/Cargo.toml."; exit 1; }
           cp TinPan-unsigned.ipa TinPan.ipa
-          tries=0
-          until gh release view "$TAG" >/dev/null 2>&1; do
-            tries=$((tries + 1))
-            [ "$tries" -le 80 ] || { echo "No release for $TAG after 40 minutes; did Release 2.x fail?"; exit 1; }
-            echo "Waiting for the $TAG release..."
-            sleep 30
-          done
-          gh release upload "$TAG" TinPan.ipa --clobber
+          sh v2/packaging/attach-to-release.sh TinPan.ipa
 
       - uses: actions/upload-artifact@v4
         if: always()

@@ -36,9 +36,9 @@ impl App {
     pub(crate) fn family(&mut self) {
         self.with_song(|app, song| {
             // Suno lists only public covers and remixes, so your own come from the lists loaded here.
-            let known = app.sections.iter().flat_map(|s| &s.views).flat_map(|v| &v.songs).filter(|s| s.was_made_from(&song.id)).cloned().collect();
+            let children = app.sections.iter().flat_map(|s| &s.views).flat_map(|v| &v.songs).filter(|s| s.was_made_from(&song.id)).cloned().collect();
             speech::say(&tf("Looking up the family tree of {0}.", &[&song.display_title()]));
-            app.net.send(Command::Family { clip: Box::new(song), known });
+            app.net.send(Command::Family { clip: Box::new(song), children });
         });
     }
 
@@ -123,7 +123,9 @@ impl App {
                 Field::choice("_New cover", COVER_SOURCES.iter().chain(QUALITIES.iter().map(|(_, words)| words)).map(|s| t(s)).collect(), 0),
                 Field { label: "_Description, for a picture Suno draws", value: Value::Text { value: String::new(), multiline: false, max_len: 0 } },
             ];
-            if !form::show(&app.frame, &tf("Cover picture of {0}", &[&song.display_title()]), &t("Changes the picture Suno shows for this song."), &t("Change"), &mut fields) {
+            // A picture from this computer, or Suno's own again, needs no description.
+            let described = |fields: &[Field]| if !matches!(fields[0].selected(), 0 | 2) && fields[1].text().is_empty() { Err(t("Describe the picture first.")) } else { Ok(()) };
+            if !form::show_checked(&app.frame, &tf("Cover picture of {0}", &[&song.display_title()]), &t("Changes the picture Suno shows for this song."), &t("Change"), &mut fields, described) {
                 return;
             }
             let source = match fields[0].selected() {
@@ -135,10 +137,6 @@ impl App {
                     None => return,
                 },
                 2 => CoverSource::SunosOwn,
-                _ if fields[1].text().is_empty() => {
-                    speech::say(&t("Describe the picture first."));
-                    return;
-                }
                 1 => {
                     speech::say(&t("Suno is drawing the picture."));
                     CoverSource::Drawn(fields[1].text())
@@ -156,7 +154,7 @@ impl App {
 
     pub(crate) fn song_covered(&mut self, clip_id: &str, url: Option<String>, said: &str) {
         if let Some(url) = url {
-            self.each_copy(clip_id, |s| s.image_url = Some(url.clone()));
+            self.each_copy(clip_id, |s| s.set_cover(&url));
         }
         speech::say(said);
     }

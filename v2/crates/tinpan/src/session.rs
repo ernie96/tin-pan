@@ -21,7 +21,7 @@ impl App {
         if yes {
             self.sign_in();
         } else {
-            speech::say(&t("Not signed in. You can sign in any time from Settings, Ctrl+5. Press F1 for help."));
+            speech::say_error(&t("Not signed in. You can sign in any time from Settings, Ctrl+5. Press F1 for help."));
         }
     }
 
@@ -38,13 +38,13 @@ impl App {
         let device_id = self.config.current.user.device_id.clone();
         let commands = self.net.sender();
         let try_cookies = move |cookies| {
-            let _ = commands.send(Command::SignIn { cookies, device_id: device_id.clone(), fresh: true });
+            commands.send(Command::SignIn { cookies, device_id: device_id.clone(), fresh: true });
         };
         let closed = || {
             with_app(|app| {
                 app.sign_in_window = None;
                 if !app.signed_in {
-                    speech::say(&t("Not signed in. You can sign in any time from Settings, Ctrl+5. Press F1 for help."));
+                    speech::say_error(&t("Not signed in. You can sign in any time from Settings, Ctrl+5. Press F1 for help."));
                 }
             });
         };
@@ -90,6 +90,7 @@ impl App {
         self.kept.clear();
         self.fetching_ahead.clear();
         self.signed_in = false;
+        self.user_name.clear();
         for section in &mut self.sections {
             // Your playlists, Explore's shelves and the lists opened from songs go; the rest stay, empty until the next sign-in.
             section.views.retain(|v| !matches!(v.key, ViewKey::Playlist(_) | ViewKey::Shelf(_) | ViewKey::Result(_)));
@@ -102,10 +103,14 @@ impl App {
         }
         self.billing = None;
         self.personalization = None;
-        // The account's personas, the songs being followed and the rest of what was its own go too.
+        commands::set_plan(commands::PlanLimits::default());
+        // The account's personas, workspaces, the songs being followed and the rest of what was its own go too.
         self.personas.clear();
+        self.workspaces.clear();
+        self.drop_songs_waiting_for_captcha();
         self.watching.clear();
         self.checking_watched = false;
+        self.watch_failures = 0;
         self.not_interested.clear();
         self.live_for = None;
         self.live_cursor = None;
@@ -151,7 +156,7 @@ impl App {
                 log::warn!("Account refresh failed: {e}");
                 if self.billing.is_none() {
                     if say.is_some() {
-                        speech::say(&e.to_string());
+                        speech::say_error(&e.to_string());
                     }
                     return;
                 }

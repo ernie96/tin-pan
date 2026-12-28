@@ -17,9 +17,14 @@ impl App {
     pub(crate) fn play_selected(&mut self) {
         if let Some(clip) = self.selected() {
             if self.shown().key == ViewKey::Queue {
-                // From Up next: the song leaves the queue, and the playing list carries on after it.
-                if self.playing.is_some() && self.resume.is_none() {
-                    self.resume = self.step_from();
+                // From Up next: the song leaves the queue, and the playing list carries on after it. With nothing
+                // playing there's no such list.
+                if self.resume.is_none() {
+                    if self.playing.is_some() || self.wanted.is_some() {
+                        self.resume = self.step_from();
+                    } else {
+                        self.playing_from = ViewKey::Queue;
+                    }
                 }
                 self.unqueue(&clip.id);
             } else {
@@ -40,9 +45,18 @@ impl App {
             speech::say(&if clip.has_failed() { t("That song failed to generate.") } else { t("That song isn't finished yet.") });
             return;
         }
+        // Enter again on a song that's on its way: one fetch is enough.
+        if self.wanted.as_deref() == Some(clip.id.as_str()) && self.web_song.is_none() {
+            log::info!("{} is on its way already", clip.id);
+            return;
+        }
         self.player.stop();
         self.playing = None;
         self.web_song = None;
+        // What was to come next is replaced by this song.
+        self.waiting_for_next = None;
+        self.pages_for_next = 0;
+        self.autoplay_pending = false;
         self.wanted = Some(clip.id.clone());
         // Settings can have every song play through Suno's own player.
         if !self.config.current.audio.play_directly {
@@ -68,21 +82,26 @@ impl App {
         if self.wanted.as_deref() == Some(clip.id.as_str()) {
             self.start_song(clip, data);
         } else {
-            self.keep(clip.id, data);
+            self.keep(&clip, data);
         }
     }
 
-    pub(crate) fn keep(&mut self, id: String, data: Vec<u8>) {
-        self.kept.retain(|(k, _)| *k != id);
-        self.kept.push_front((id, data));
+    /// Keeps a song's file for going back to it. A song Suno is still making is fetched again each time: what
+    /// it sends of one is only what there is so far.
+    fn keep(&mut self, clip: &SunoClip, data: Vec<u8>) {
+        if !clip.is_complete() {
+            return;
+        }
+        self.kept.retain(|(id, _)| *id != clip.id);
+        self.kept.push_front((clip.id.clone(), data));
         self.kept.truncate(KEPT_SONGS);
     }
 
-    pub(crate) fn start_song(&mut self, clip: SunoClip, data: Vec<u8>) {
+    fn start_song(&mut self, clip: SunoClip, data: Vec<u8>) {
         self.wanted = None;
         log::info!("Starting {} ({} KB)", clip.id, data.len() / 1024);
         // A copy stays, so going back to it starts at once.
-        self.keep(clip.id.clone(), data.clone());
+        self.keep(&clip, data.clone());
         match self.player.play(data) {
             Ok(()) => {
                 self.song_started(clip);
@@ -110,9 +129,10 @@ impl App {
         self.load_live_lyrics(false);
     }
 
-    /// Fetches the next playable song in the playing view while this one plays, so it starts at once.
-    pub(crate) fn fetch_next_ahead(&mut self) {
-        let Some(next) = self.next_song() else { return };
+    /// Fetches the next playable song in the playing view while this one plays, so it starts at once. One Suno is
+    /// still making waits for its turn: it may be finished by then.
+    fn fetch_next_ahead(&mut self) {
+        let Some(next) = self.next_song().filter(SunoClip::is_complete) else { return };
         if self.kept.iter().any(|(id, _)| *id == next.id) || !self.fetching_ahead.insert(next.id.clone()) {
             return;
         }
@@ -128,8 +148,10 @@ impl App {
     }
 
     pub(crate) fn stop(&mut self) {
-        // A song still on its way, here or in Suno's player, is called off too, so it can't start later.
-        let pending = self.wanted.take().is_some() | self.web_song.take().is_some();
+        // A song still on its way, here or in Suno's player, or the next one being looked for, is called off too, so
+        // it can't start later.
+        let pending = self.wanted.take().is_some() | self.web_song.take().is_some() | self.waiting_for_next.take().is_some() | std::mem::take(&mut self.autoplay_pending);
+        self.pages_for_next = 0;
         if self.playing.take().is_some() || pending {
             self.player.stop();
             self.show_playing_cue();
@@ -137,11 +159,12 @@ impl App {
         }
     }
 
-    /// Where F7 and F9 start from: the playing song in its view, or the selected song in the view on screen.
-    pub(crate) fn step_from(&self) -> Option<(ViewKey, String)> {
-        match &self.playing {
+    /// Where F7 and F9 start from: the playing song (or the one on its way) in its view, or the selected song in
+    /// the view on screen.
+    fn step_from(&self) -> Option<(ViewKey, String)> {
+        match self.playing.as_ref().map(|p| &p.id).or(self.wanted.as_ref()) {
             Some(_) if self.resume.is_some() => self.resume.clone(),
-            Some(p) => Some((self.playing_from.clone(), p.id.clone())),
+            Some(id) => Some((self.playing_from.clone(), id.clone())),
             None => Some((self.shown().key.clone(), self.list().selected()?)),
         }
     }
@@ -182,16 +205,9 @@ impl App {
             return;
         }
         let songs = self.find_view(&key).map(|v| v.songs.clone()).unwrap_or_default();
-        let Some(index) = songs.iter().position(|s| s.id == from) else {
-            // The list was reloaded or closed without the song that ended: nothing to go on to.
-            if ended {
-                self.playing = None;
-                self.resume = None;
-                self.show_playing_cue();
-            }
-            return;
-        };
-        let next = if direction > 0 { songs[index + 1..].iter().find(|s| s.can_play()) } else { songs[..index].iter().rev().find(|s| s.can_play()) };
+        // The list may have been reloaded or closed without the song: then there's nothing to go on to.
+        let index = songs.iter().position(|s| s.id == from);
+        let next = index.and_then(|index| if direction > 0 { songs[index + 1..].iter().find(|s| s.can_play()) } else { songs[..index].iter().rev().find(|s| s.can_play()) });
         match next.cloned() {
             Some(clip) => {
                 // The view keeps up when it's on screen.
@@ -204,8 +220,8 @@ impl App {
             }
             None => speech::say(&match (direction > 0, &key) {
                 (true, ViewKey::Playlist(_)) => t("End of playlist."),
-                (true, _) => t("End of list."),
-                (false, _) => t("First song."),
+                (false, _) if index.is_some() => t("First song."),
+                _ => t("End of list."),
             }),
         }
     }
@@ -295,7 +311,7 @@ impl App {
             return Some(queued.clone());
         }
         let (key, from) = self.step_from()?;
-        let songs = if key == self.playing_from && self.playing.is_some() { self.queue() } else { self.find_view(&key)?.songs.as_slice() };
+        let songs = self.find_view(&key)?.songs.as_slice();
         let index = songs.iter().position(|s| s.id == from)?;
         songs[index + 1..].iter().find(|s| s.can_play()).cloned()
     }

@@ -120,7 +120,7 @@ impl WebPlayer {
         crate::out_of_reach::set(&frame, true);
         crate::out_of_reach::give_focus_back(&frame, main);
         frame.show(true);
-        parent.raise();
+        crate::windows::back_from_player(parent);
         Self { frame, view, parent: *parent, clip_id: None, started: false, retried: false, since: Instant::now(), position: 0.0, duration: 0.0, paused: false, output: String::new(), output_failed_for: None }
     }
 
@@ -161,7 +161,7 @@ impl WebPlayer {
         crate::signin::browser::clear_legacy_microphone_grant(&self.view);
         self.view.load_url(&format!("https://suno.com/song/{id}#cv={volume:.2}{output}"));
         // Loading a page can take the focus; give it back.
-        self.parent.raise();
+        crate::windows::back_from_player(&self.parent);
     }
 
     pub fn stop(&mut self) {
@@ -218,23 +218,23 @@ impl WebPlayer {
                 Some(Event::Started)
             }
             "ended" if self.started => {
-                self.clip_id = None;
-                self.view.load_url("about:blank");
+                self.stop();
                 Some(Event::Ended)
             }
+            // The page goes with the song: left open, it could still start it, minutes after Tin Pan said it didn't.
             "nobutton" if !self.started => {
-                self.clip_id = None;
+                self.stop();
                 Some(Event::Failed { no_button: true })
             }
             "error" => {
-                self.clip_id = None;
+                self.stop();
                 Some(Event::Failed { no_button: false })
             }
             _ if !self.started && self.since.elapsed() > START_LIMIT => {
                 // A cold first load can miss; one fresh load nearly always works.
                 if self.retried {
                     log::warn!("Suno's player didn't start the song: {state}");
-                    self.clip_id = None;
+                    self.stop();
                     return Some(Event::Failed { no_button: false });
                 }
                 log::warn!("Suno's player didn't start the song on the first load ({state}); trying once more");

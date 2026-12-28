@@ -54,10 +54,6 @@ impl<T> PeriodicCheck<T> {
     pub fn hold(&mut self, found: T) {
         self.waiting = Some(found);
     }
-
-    pub fn is_waiting(&self) -> bool {
-        self.waiting.is_some()
-    }
 }
 
 #[cfg(test)]
@@ -84,7 +80,6 @@ mod tests {
         assert_eq!(periodic.tick(start + 6 * HOUR, true, false), Tick::Check);
         periodic.hold(7);
         assert_eq!(periodic.tick(start + 6 * HOUR + TICK_EVERY, true, false), Tick::Nothing);
-        assert!(periodic.is_waiting());
         assert_eq!(periodic.tick(start + 6 * HOUR + 2 * TICK_EVERY, true, true), Tick::Offer(7));
         assert_eq!(periodic.tick(start + 6 * HOUR + 3 * TICK_EVERY, true, true), Tick::Nothing);
     }
@@ -104,8 +99,7 @@ mod tests {
         let mut periodic = PeriodicCheck::new(start, CHECK_EVERY);
         periodic.hold(3);
         assert_eq!(periodic.tick(start + 7 * HOUR, false, true), Tick::Nothing);
-        assert!(!periodic.is_waiting());
-        // Turned back on: the overdue check runs at the next tick.
+        // Turned back on: the overdue check runs at the next tick, and the version found before isn't offered.
         assert_eq!(periodic.tick(start + 7 * HOUR, true, true), Tick::Check);
     }
 }

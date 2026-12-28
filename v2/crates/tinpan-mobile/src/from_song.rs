@@ -8,6 +8,7 @@ use tinpan_core::clip::{SunoClip, format_time};
 use tinpan_core::create::{self, GenerateRequest, Mode, RemasterRequest, SunoModel};
 use tinpan_core::i18n::{t, tf};
 use tinpan_core::obfuscate::{self, ObfuscationMode};
+use tinpan_core::times::{parse_time, trim_number};
 use tinpan_net::{Change, Command, EditJob};
 
 use crate::{State, parts, plain, say, writing};
@@ -38,7 +39,7 @@ const NEEDS_PLAN: [&str; 11] = [
 
 /// One request about a song that isn't among the plain ones in lib.rs. Requests to Suno go in
 /// `state.then`, which is sent as soon as this returns.
-pub fn asked(op: &str, request: &Value, clip: SunoClip, mine: bool, state: &mut State) -> Result<Value, Error> {
+pub fn asked(op: &str, request: &Value, clip: SunoClip, state: &mut State) -> Result<Value, Error> {
     if NEEDS_PLAN.contains(&op) && state.billing.is_none() {
         // Asked for again when the plan is in.
         state.wanted_form = Some(request.clone());
@@ -47,9 +48,9 @@ pub fn asked(op: &str, request: &Value, clip: SunoClip, mine: bool, state: &mut 
     }
     let sent = Sent { request, values: &request["values"] };
     match op {
-        "make_from" => Ok(menu(&clip, mine, &request["clips"], state)),
-        "edit_form" => Ok(edit_form(&clip, mine)),
-        "edit" => edit(&sent, clip, mine, state),
+        "make_from" => Ok(menu(&clip, &request["clips"], state)),
+        "edit_form" => Ok(edit_form(&clip)),
+        "edit" => edit(&sent, clip, state),
         "extend_form" => finished(&clip).and_then(|()| extend_form(&clip, state)),
         "extend" => extend(&sent, &clip, state),
         // The song's words come first (stored, or its timed lyrics), then the form.
@@ -89,7 +90,7 @@ pub fn asked(op: &str, request: &Value, clip: SunoClip, mine: bool, state: &mut 
             finished(&clip)?;
             let said = tf("Making the video for {0}. You'll hear when it's ready.", &[&clip.display_title()]);
             state.then.push(Command::MakeVideo { clip: Box::new(clip.clone()) });
-            state.changing.entry(clip.id.clone()).or_insert((clip, mine));
+            state.changing.insert(clip.id.clone(), clip);
             Ok(say(said))
         }
         "persona_form" => finished(&clip).map(|()| persona_form(&clip)),
@@ -106,7 +107,7 @@ pub fn asked(op: &str, request: &Value, clip: SunoClip, mine: bool, state: &mut 
     }
 }
 
-/// Suno only extends, covers or remasters a song once it's finished.
+/// Suno only extends, covers or remasters a song once it's finished; downloaded before, it would be half a song.
 pub(crate) fn finished(clip: &SunoClip) -> Result<(), Error> {
     if clip.is_complete() {
         return Ok(());
@@ -116,10 +117,10 @@ pub(crate) fn finished(clip: &SunoClip) -> Result<(), Error> {
 
 /// Make from it, as a list to pick from; picking one closes it. `marked`: the marked songs of the list the song
 /// is in, which Mashup is made with.
-fn menu(clip: &SunoClip, mine: bool, marked: &Value, state: &State) -> Value {
+fn menu(clip: &SunoClip, marked: &Value, state: &State) -> Value {
     // The desktop's dots can come before what the plan allows ("Remaster... (2 free left)"); the phone shows none.
     let row = |(label, op): &(&str, &str)| {
-        let mut open = json!({ "op": op, "clip": clip, "mine": mine });
+        let mut open = json!({ "op": op, "clip": clip });
         if *op == "song_mashup_form" {
             open["clips"] = marked.clone();
         }
@@ -231,7 +232,7 @@ impl Sent<'_> {
         if typed.is_empty() {
             return Ok(otherwise);
         }
-        typed.replace(',', ".").parse::<f64>().ok().filter(|n| (min..=max).contains(n)).ok_or_else(|| Error::api(tf("{0} must be from {1} to {2}.", &[&plain(t(label)), &trim(min), &trim(max)])))
+        typed.replace(',', ".").parse::<f64>().ok().filter(|n| (min..=max).contains(n)).ok_or_else(|| Error::api(tf("{0} must be from {1} to {2}.", &[&plain(t(label)), &trim_number(min), &trim_number(max)])))
     }
 
     fn percent(&self, id: &str) -> Option<f64> {
@@ -240,12 +241,12 @@ impl Sent<'_> {
 
     /// A time box's seconds within the song, or what to say about it.
     fn time(&self, id: &str, name: &str, max: f64) -> Result<f64, Error> {
-        seconds(&self.text(id)).filter(|s| (0.0..=max).contains(s)).ok_or_else(|| Error::api(tf("{0} must be between {1} and {2}.", &[&t(name), &format_time(0.0), &format_time(max)])))
+        parse_time(&self.text(id)).filter(|s| (0.0..=max).contains(s)).ok_or_else(|| Error::api(tf("{0} must be between {1} and {2}.", &[&t(name), &format_time(0.0), &format_time(max)])))
     }
 
     /// The typed title, or "Rain (Reversed)" when none was.
     fn title_or(&self, clip: &SunoClip, suffix: &str) -> String {
-        Some(self.text("title")).filter(|typed| !typed.is_empty()).unwrap_or_else(|| titled(clip, suffix))
+        Some(self.text("title")).filter(|typed| !typed.is_empty()).unwrap_or_else(|| clip.titled(suffix))
     }
 
     /// The id behind the chosen line of a list whose ids the form carried.
@@ -271,34 +272,8 @@ impl Sent<'_> {
     }
 
     pub(crate) fn lyrics(&self) -> String {
-        obfuscate::obfuscate_lyrics(&self.text("lyrics"), ObfuscationMode::from_index(self.chosen("obfuscate")), true)
+        obfuscate::obfuscate_lyrics(&self.text("lyrics"), ObfuscationMode::from_index(self.chosen("obfuscate")))
     }
-}
-
-/// Seconds, or minutes:seconds; "." or "," before the fraction.
-pub(crate) fn seconds(text: &str) -> Option<f64> {
-    let number = |text: &str| text.trim().replace(',', ".").parse::<f64>().ok().filter(|n| n.is_finite() && *n >= 0.0);
-    match text.split_once(':') {
-        Some((minutes, rest)) => Some(f64::from(minutes.trim().parse::<u32>().ok()?) * 60.0 + number(rest).filter(|s| *s < 60.0)?),
-        None => number(text),
-    }
-}
-
-/// "Rain (Reversed)", or the suffix alone for a song with no title.
-fn titled(clip: &SunoClip, suffix: &str) -> String {
-    match clip.title.as_deref().map(str::trim).filter(|title| !title.is_empty()) {
-        Some(title) => format!("{title} ({suffix})"),
-        None => suffix.to_string(),
-    }
-}
-
-/// 1.5 as "1.5" and 2.0 as "2".
-fn trim(value: f64) -> String {
-    format!("{value:.2}").trim_end_matches('0').trim_end_matches('.').to_string()
-}
-
-pub(crate) fn style_of(clip: &SunoClip) -> &str {
-    clip.metadata.as_ref().and_then(|m| m.tags.as_deref()).unwrap_or("")
 }
 
 pub(crate) fn voices() -> Vec<String> {
@@ -348,10 +323,7 @@ pub(crate) fn workspace_choice(state: &State) -> (Value, Vec<&str>) {
 
 /// Sends a song made from another (extend, cover, inspiration), saying what started.
 pub(crate) fn start(starting: String, request: GenerateRequest, model: &SunoModel, state: &mut State) -> Result<Value, Error> {
-    if request.has_sliders() && model.takes_sliders() == Some(false) {
-        return Err(Error::api(tf("{0} doesn't take weirdness or influence numbers. Tick Let Suno choose for each, or choose another model.", &[&model.display_name()])));
-    }
-    if let Some(problem) = request.check_lengths(model.limits()) {
+    if let Some(problem) = request.sliders_problem(model).or_else(|| request.check_lengths(model.limits())) {
         return Err(Error::api(problem));
     }
     state.then.push(Command::Generate { request: Box::new(request), model_takes_voice: model.takes_voice_personas(), job: true });
@@ -365,21 +337,20 @@ fn start_edit(clip: &SunoClip, starting: String, job: EditJob, state: &mut State
 
 // ── Title and lyrics ────────────────────────────────────────────────
 
-fn edit_form(clip: &SunoClip, mine: bool) -> Value {
-    let fields = vec![text("title", "_Title", clip.title.as_deref().unwrap_or("")), lines("lyrics", "_Lyrics", clip.lyrics().unwrap_or(""))];
+fn edit_form(clip: &SunoClip) -> Value {
+    let fields = vec![text("title", "_Title", clip.own_title()), lines("lyrics", "_Lyrics", clip.lyrics().unwrap_or(""))];
     let intro = t("Changes what Suno shows for this song. The audio stays the same.");
-    form(tf("Edit {0}", &[&clip.display_title()]), intro, fields, "Save", "edit", clip, json!({ "mine": mine }))
+    form(tf("Edit {0}", &[&clip.display_title()]), intro, fields, "Save", "edit", clip, json!({}))
 }
 
 /// Only what was changed goes to Suno.
-fn edit(sent: &Sent, clip: SunoClip, mine: bool, state: &mut State) -> Result<Value, Error> {
+fn edit(sent: &Sent, clip: SunoClip, state: &mut State) -> Result<Value, Error> {
     let typed: String = sent.text("title").chars().take(LONGEST_TITLE).collect();
-    let title = Some(typed).filter(|new| new != clip.title.as_deref().unwrap_or("").trim());
+    let title = Some(typed).filter(|new| new != clip.own_title());
     let lyrics = Some(sent.text("lyrics")).filter(|new| new != clip.lyrics().unwrap_or(""));
     if title.is_some() || lyrics.is_some() {
         state.then.push(Command::Change { clip_id: clip.id.clone(), change: Change::Details { title, lyrics } });
-        // One with another change on its way keeps that change.
-        state.changing.entry(clip.id.clone()).or_insert((clip, mine));
+        state.changing.insert(clip.id.clone(), clip);
     }
     Ok(json!({}))
 }
@@ -398,10 +369,10 @@ fn extend_form(clip: &SunoClip, state: &State) -> Result<Value, Error> {
     let (workspace, workspaces) = workspace_choice(state);
     let mut fields = vec![
         text("from", "Extend f_rom (seconds, or minutes:seconds)", &if length > 0.0 { format_time(length.floor()) } else { String::new() }),
-        text("title", "_Title", clip.title.as_deref().unwrap_or("")),
+        text("title", "_Title", clip.own_title()),
         lines("lyrics", "_Lyrics for the new part", ""),
         choice("obfuscate", "Lyrics obfuscation", obfuscate::choices(), 0),
-        text("style", "_Style", style_of(clip)),
+        text("style", "_Style", clip.style()),
         writing::boost_button(),
         writing::ideas_button(),
         text("exclude", "_Exclude styles", ""),
@@ -439,19 +410,19 @@ fn extend(sent: &Sent, clip: &SunoClip, state: &mut State) -> Result<Value, Erro
 
 // ── Cover ───────────────────────────────────────────────────────────
 
-/// The form, once the song's words are in.
-pub fn cover_form(clip: &SunoClip, original: &str, state: &State) -> Result<Value, Error> {
+/// The form, once the song's words are in; None when they didn't load, which doesn't make it an instrumental.
+pub fn cover_form(clip: &SunoClip, original: Option<&str>, state: &State) -> Result<Value, Error> {
     let (models, at) = models_for(state, "cover", "covers", &["cover"])?;
-    let was_instrumental = clip.metadata.as_ref().and_then(|m| m.make_instrumental) == Some(true) || original.is_empty();
-    let start_title = clip.title.as_deref().map(str::trim).filter(|title| !title.is_empty()).map(|title| tf("{0} (Cover)", &[&title])).unwrap_or_default();
+    let was_instrumental = clip.metadata.as_ref().and_then(|m| m.make_instrumental) == Some(true) || original == Some("");
+    let start_title = Some(clip.own_title()).filter(|title| !title.is_empty()).map(|title| tf("{0} (Cover)", &[&title])).unwrap_or_default();
     let (persona, personas) = persona_choice(state);
     let (workspace, workspaces) = workspace_choice(state);
     let mut fields = vec![
         text("title", "_Title", &start_title),
-        lines("lyrics", "_Lyrics (change them, or keep the original words)", original),
+        lines("lyrics", "_Lyrics (change them, or keep the original words)", original.unwrap_or("")),
         choice("obfuscate", "Lyrics obfuscation", obfuscate::choices(), 0),
         text("change", "_How to change the lyrics (for example: make the chorus rhyme)", ""),
-        text("style", "New _style", style_of(clip)),
+        text("style", "New _style", clip.style()),
         writing::button("_Rewrite the lyrics now", json!({ "op": "cowrite", "into": "lyrics" })),
         writing::button("Back to the ori_ginal words", json!({ "op": "original_words", "words": original })),
         check("instrumental", "_Instrumental (no singing)", was_instrumental),
@@ -516,7 +487,7 @@ fn inspire_form(clip: &SunoClip, state: &State) -> Result<Value, Error> {
         lines("lyrics", "_Lyrics", ""),
         choice("obfuscate", "Lyrics obfuscation", obfuscate::choices(), 0),
         check("instrumental", "_Instrumental (no singing)", false),
-        text("style", "_Style", style_of(clip)),
+        text("style", "_Style", clip.style()),
         writing::boost_button(),
         writing::ideas_button(),
         text("exclude", "_Exclude styles", ""),
@@ -623,12 +594,12 @@ fn speed(sent: &Sent, clip: &SunoClip, state: &mut State) -> Result<Value, Error
     if (multiplier - 1.0).abs() < f64::EPSILON {
         return Err(Error::api(t("Choose a speed other than 100.")));
     }
-    let title = sent.title_or(clip, &format!("{}x", trim(multiplier)));
+    let title = sent.title_or(clip, &format!("{}x", trim_number(multiplier)));
     Ok(start_edit(clip, tf("Changing the speed of {0}.", &[&clip.display_title()]), EditJob::Speed { multiplier, keep_pitch: sent.ticked("keep_pitch"), title }, state))
 }
 
 fn reverse_form(clip: &SunoClip) -> Value {
-    let fields = vec![text("title", "_Title", &titled(clip, &t("Reversed")))];
+    let fields = vec![text("title", "_Title", &clip.titled(&t("Reversed")))];
     form(tf("Reverse {0}", &[&clip.display_title()]), tf("Makes a new song from {0} played backwards.", &[&clip.display_title()]), fields, "Reverse", "reverse", clip, json!({}))
 }
 
@@ -683,8 +654,8 @@ fn fade(sent: &Sent, clip: &SunoClip, state: &mut State) -> Result<Value, Error>
 
 fn persona_form(clip: &SunoClip) -> Value {
     let fields = vec![
-        text("name", "_Name", clip.title.as_deref().unwrap_or("")),
-        text("description", "_Description (the voice and style, for example)", style_of(clip)),
+        text("name", "_Name", clip.own_title()),
+        text("description", "_Description (the voice and style, for example)", clip.style()),
         check("public", "_Public: others can use it too", false),
     ];
     let intro = t("A persona keeps this song's voice and style, so new songs, covers and extends can sound like it. Choose it in the Persona box when you make one.");
@@ -721,20 +692,12 @@ mod tests {
     }
 
     fn ask(request: &Value, state: &mut State) -> Result<Value, Error> {
-        asked(request["op"].as_str().unwrap(), request, SunoClip::from_value(&request["clip"]).unwrap(), true, state)
-    }
-
-    #[test]
-    fn times_are_seconds_or_minutes_and_seconds() {
-        assert_eq!(seconds("90"), Some(90.0));
-        assert_eq!(seconds(" 2:05 "), Some(125.0));
-        assert_eq!(seconds("1:02,5"), Some(62.5));
-        assert_eq!((seconds("1:75"), seconds("x"), seconds(""), seconds("-3")), (None, None, None, None));
+        asked(request["op"].as_str().unwrap(), request, SunoClip::from_value(&request["clip"]).unwrap(), state)
     }
 
     #[test]
     fn the_menu_offers_every_way_to_make_something_and_carries_the_song() {
-        let list = asked("make_from", &json!({}), rain(), true, &mut state()).unwrap();
+        let list = asked("make_from", &json!({}), rain(),&mut state()).unwrap();
         let rows = list["rows"].as_array().unwrap();
         assert_eq!((list["event"].as_str(), rows.len()), (Some("list"), 21), "the desktop's Make from it, Reuse prompt among them");
         assert!(rows.iter().all(|row| row["open"]["clip"]["id"] == "abc" && row["once"] == true && !row["text"].as_str().unwrap().contains(['_', '.'])));
@@ -744,12 +707,12 @@ mod tests {
     fn cover_and_remaster_say_what_the_free_plan_allows_as_the_desktop_does() {
         let mut state = state();
         let label = |state: &mut State, op: &str| {
-            let list = asked("make_from", &json!({}), rain(), true, state).unwrap();
+            let list = asked("make_from", &json!({}), rain(),state).unwrap();
             list["rows"].as_array().unwrap().iter().find(|r| r["open"]["op"] == op).unwrap()["text"].as_str().unwrap().to_string()
         };
         state.billing = Some(serde_json::from_value(json!({ "plan": { "plan_key": "free" }, "free_cover_clips_remaining": 3, "free_remasters_remaining": 2 })).unwrap());
         assert!(label(&mut state, "remaster_form").contains('2') && label(&mut state, "cover_form").contains('3'), "the free ones left");
-        assert!(asked("remaster_form", &json!({}), rain(), true, &mut state).map_or_else(|e| !e.to_string().contains("Pro"), |_| true), "a free remaster left: it isn't refused for the plan");
+        assert!(asked("remaster_form", &json!({}), rain(),&mut state).map_or_else(|e| !e.to_string().contains("Pro"), |_| true), "a free remaster left: it isn't refused for the plan");
         state.billing = Some(serde_json::from_value(json!({ "plan": { "plan_key": "free" }, "free_remasters_remaining": 0 })).unwrap());
         assert!(label(&mut state, "remaster_form").contains("Pro"), "none left");
         state.billing = Some(serde_json::from_value(json!({ "plan": { "plan_key": "pro" } })).unwrap());
@@ -759,7 +722,7 @@ mod tests {
     #[test]
     fn an_extension_continues_the_song_from_the_time_typed() {
         let mut state = state();
-        let form = asked("extend_form", &json!({}), rain(), true, &mut state).unwrap();
+        let form = asked("extend_form", &json!({}), rain(),&mut state).unwrap();
         let fields = form["fields"].as_array().unwrap();
         assert_eq!(fields[0]["value"], "2:05", "it starts at the song's end");
         assert!(fields.iter().all(|f| !f["label"].as_str().unwrap().contains('_')));
@@ -775,16 +738,24 @@ mod tests {
     #[test]
     fn a_cover_needs_words_unless_it_is_instrumental() {
         let mut state = state();
-        assert_eq!(asked("cover_form", &json!({}), rain(), true, &mut state).unwrap(), json!({}));
+        assert_eq!(asked("cover_form", &json!({}), rain(),&mut state).unwrap(), json!({}));
         assert!(matches!(state.then.pop(), Some(Command::CoverLyrics { .. })), "the words are fetched first");
-        let form = cover_form(&rain(), "La la", &state).unwrap();
+        let form = cover_form(&rain(), Some("La la"), &state).unwrap();
         assert_eq!(form["fields"][1]["value"], "La la");
         assert!(ask(&pressed(&form, json!({ "lyrics": " " })), &mut state).is_err());
         ask(&pressed(&form, json!({ "lyrics": "La la", "audio": "70", "suno_weirdness": true, "suno_influence": true })), &mut state).unwrap();
         let Some(Command::Generate { request, .. }) = state.then.pop() else { panic!("nothing was sent") };
         assert_eq!((request.cover_clip_id.as_deref(), request.audio_influence, request.is_remix), (Some("abc"), Some(70.0), true));
-        let silent = cover_form(&rain(), "", &state).unwrap();
-        assert!(silent["fields"].as_array().unwrap().iter().any(|f| f["id"] == "instrumental" && f["value"] == true), "no words: instrumental is ticked");
+        let instrumental = |words| cover_form(&rain(), words, &state).unwrap()["fields"].as_array().unwrap().iter().any(|f| f["id"] == "instrumental" && f["value"] == true);
+        assert!(instrumental(Some("")), "no words: instrumental is ticked");
+        assert!(!instrumental(None), "words that didn't load don't make it one");
+        let back = |words| {
+            let form = cover_form(&rain(), words, &state).unwrap();
+            let button = form["fields"].as_array().unwrap().iter().find(|f| f["request"]["op"] == "original_words").unwrap();
+            crate::writing::asked("original_words", &button["request"], &mut State::new(PathBuf::new(), PathBuf::new()))
+        };
+        assert_eq!(back(Some("La la")).unwrap()["fields"]["lyrics"], "La la");
+        assert!(back(None).is_err(), "nothing to go back to: the Lyrics box is left alone");
     }
 
     #[test]
@@ -800,14 +771,14 @@ mod tests {
     fn a_song_that_is_not_finished_cannot_be_made_from() {
         let unfinished = SunoClip::from_value(&json!({ "id": "abc", "status": "streaming" })).unwrap();
         for op in ["extend_form", "cover_form", "remaster_form", "stems", "crop_form", "make_video"] {
-            assert!(asked(op, &json!({}), unfinished.clone(), true, &mut state()).is_err(), "{op}");
+            assert!(asked(op, &json!({}), unfinished.clone(), &mut state()).is_err(), "{op}");
         }
     }
 
     #[test]
     fn only_a_changed_title_or_lyrics_goes_to_suno() {
         let mut state = state();
-        let form = asked("edit_form", &json!({}), rain(), true, &mut state).unwrap();
+        let form = asked("edit_form", &json!({}), rain(),&mut state).unwrap();
         assert_eq!((&form["fields"][0]["value"], &form["fields"][1]["value"]), (&json!("Rain"), &json!("La la")));
         ask(&pressed(&form, json!({ "title": "Rain", "lyrics": "La la" })), &mut state).unwrap();
         assert!(state.then.is_empty(), "nothing changed");
@@ -820,13 +791,13 @@ mod tests {
     #[test]
     fn crop_and_fade_and_speed_are_checked_before_they_are_sent() {
         let mut state = state();
-        let crop = asked("crop_form", &json!({}), rain(), true, &mut state).unwrap();
+        let crop = asked("crop_form", &json!({}), rain(),&mut state).unwrap();
         assert!(ask(&pressed(&crop, json!({ "from": "1:00", "to": "0:30" })), &mut state).is_err());
         ask(&pressed(&crop, json!({ "from": "0:30", "to": "1:00", "kind": 1 })), &mut state).unwrap();
         assert!(matches!(state.then.pop(), Some(Command::Edit { job: EditJob::Crop { start, end, remove: true, title }, .. }) if start == 30.0 && end == 60.0 && title.starts_with("Rain (")));
-        let fade = asked("fade_form", &json!({}), rain(), true, &mut state).unwrap();
+        let fade = asked("fade_form", &json!({}), rain(),&mut state).unwrap();
         assert!(ask(&pressed(&fade, json!({ "fade_in": "0", "fade_out": "0" })), &mut state).is_err());
-        let speed = asked("speed_form", &json!({}), rain(), true, &mut state).unwrap();
+        let speed = asked("speed_form", &json!({}), rain(),&mut state).unwrap();
         assert!(ask(&pressed(&speed, json!({ "percent": "100" })), &mut state).is_err());
         assert!(ask(&pressed(&speed, json!({ "percent": "10" })), &mut state).is_err(), "slower than Suno goes");
         assert!(ask(&pressed(&fade, json!({ "fade_out": "90" })), &mut state).is_err());
@@ -838,9 +809,9 @@ mod tests {
     #[test]
     fn a_remaster_is_sent_with_what_was_chosen() {
         let mut state = state();
-        assert!(asked("remaster_form", &json!({}), rain(), true, &mut state).is_err(), "the free plan, with no free remasters left");
+        assert!(asked("remaster_form", &json!({}), rain(),&mut state).is_err(), "the free plan, with no free remasters left");
         state.billing = Some(serde_json::from_value(json!({ "plan": { "plan_key": "pro" }, "remaster_model_types": [{ "external_key": "chirp-up", "name": "v5 remaster", "is_default_model": true, "can_use": true }] })).unwrap());
-        let form = asked("remaster_form", &json!({}), rain(), true, &mut state).unwrap();
+        let form = asked("remaster_form", &json!({}), rain(),&mut state).unwrap();
         ask(&pressed(&form, json!({ "strength": 2, "tone": "80" })), &mut state).unwrap();
         let Some(Command::Remaster { request, workspace_id: None }) = state.then.pop() else { panic!("nothing was sent") };
         assert_eq!((request.model.as_str(), request.strength.as_str(), request.tone, request.freedom), ("chirp-up", "high", Some(80.0), Some(0.0)));

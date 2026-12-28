@@ -220,7 +220,7 @@ pub(crate) mod browser {
         // SAFETY: COM calls on the window's thread; the origin string outlives the call.
         let done = unsafe {
             let Ok(profile) = core.cast::<ICoreWebView2_13>().and_then(|c| c.Profile()).and_then(|p| p.cast::<ICoreWebView2Profile4>()) else {
-                log::warn!("Couldn't let the player see the audio outputs: no WebView2 profile");
+                log::warn!("Couldn't take back the old microphone permission: no WebView2 profile");
                 return;
             };
             let origin = HSTRING::from("https://suno.com");
@@ -229,7 +229,7 @@ pub(crate) mod browser {
             profile.SetPermissionState(COREWEBVIEW2_PERMISSION_KIND_MICROPHONE, PCWSTR(origin.as_ptr()), state, &handler)
         };
         if let Err(e) = done {
-            log::warn!("Couldn't let the player see the audio outputs: {e}");
+            log::warn!("Couldn't take back the old microphone permission: {e}");
         }
     }
 

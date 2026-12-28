@@ -1,7 +1,7 @@
 //! Downloads. A song is written in a folder of its own under the app's download folder; the app then
 //! puts what's there with the phone's music, where other apps find it, and empties the folder.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use tinpan_core::Error;
@@ -23,12 +23,25 @@ pub fn extras(kept: &Value) -> Extras {
 
 /// A chosen file's own name (as the phone showed it), made safe for a file name, with the copy's extension
 /// when the name has none or lost it: what the file is goes by its extension.
-pub(crate) fn own_name(request: &Value, copy: &std::path::Path) -> String {
+fn own_name(request: &Value, copy: &Path) -> String {
     let given = request["name"].as_str().unwrap_or("").trim();
     let extension = copy.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     let name = if given.is_empty() { copy.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default() } else { files::clean(given) };
-    let has_it = std::path::Path::new(&name).extension().is_some_and(|e| e.to_string_lossy().eq_ignore_ascii_case(&extension));
+    let has_it = Path::new(&name).extension().is_some_and(|e| e.to_string_lossy().eq_ignore_ascii_case(&extension));
     if extension.is_empty() || has_it { name } else { format!("{name}.{extension}") }
+}
+
+/// A song file chosen on the phone, taken under its own name into a new folder for this one job (`kind`), since two
+/// can run at once. With it, the name without its ending, for saying it.
+pub(crate) fn take_in(request: &Value, chosen: &Path, kind: &str, state: &State) -> Result<(PathBuf, String), Error> {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    let dir = state.download_dir.join(kind).join(format!("{stamp}-{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    std::fs::create_dir_all(&dir).map_err(|e| Error::Io(e.to_string()))?;
+    let path = dir.join(own_name(request, chosen));
+    std::fs::rename(chosen, &path).or_else(|_| std::fs::copy(chosen, &path).map(drop)).map_err(|e| Error::Io(e.to_string()))?;
+    let title = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    Ok((path, title))
 }
 
 pub(crate) fn folder(state: &State, clip: &SunoClip) -> PathBuf {
@@ -74,7 +87,7 @@ fn prepare(clip: SunoClip, format: &str, state: &mut State) -> Result<(Command, 
         "wav" if state.billing.as_ref().and_then(BillingInfo::is_paid) == Some(false) => return Err(Error::api(t("WAV downloads need Pro or Premier."))),
         "wav" => ("wav", "wav".to_string(), tf("Asking Suno for a WAV of {0}.", &[&title])),
         "mp4" => ("mp4", "mp4".to_string(), tf("Downloading {0}.", &[&title])),
-        _ => ("mp3", files::extension_of(Some(&drm::pick_media_url(&clip, true).0), "m4a"), tf("Downloading {0}.", &[&title])),
+        _ => ("mp3", files::extension_of(Some(&drm::pick_media_url(&clip).0), "m4a"), tf("Downloading {0}.", &[&title])),
     };
     let path = fresh_folder(state, &clip)?.join(files::for_song(clip.title.as_deref(), &clip.id, &extension));
     state.downloading.insert(clip.id.clone());
@@ -296,45 +309,29 @@ pub fn watermark(request: &Value, strip: bool, state: &State) -> Result<Option<C
     if !strip {
         return Ok(Some(Command::CheckWatermark { path: picked }));
     }
-    // The copy takes the file's own name, so the stripped one is "Rain (no watermark).m4a".
-    let dir = watermark_dir(state);
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).map_err(|e| Error::Io(e.to_string()))?;
-    let name = own_name(request, &picked);
-    let path = dir.join(&name);
-    std::fs::rename(&picked, &path).or_else(|_| std::fs::copy(&picked, &path).map(drop)).map_err(|e| Error::Io(e.to_string()))?;
-    let title = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    // Under the file's own name, so the stripped copy is "Rain (no watermark).m4a".
+    let (path, title) = take_in(request, &picked, "watermark", state)?;
     Ok(Some(Command::StripWatermark { title, path }))
 }
 
-fn watermark_dir(state: &State) -> PathBuf {
-    state.download_dir.join("watermark")
-}
-
-/// Strip Suno watermark finished: the copy without it goes with the downloads, or why there's none is said.
-pub fn stripped(title: &str, removed: bool, state: &State) -> Value {
-    let dir = watermark_dir(state);
-    if !removed {
-        let _ = std::fs::remove_dir_all(&dir);
-        return say(t("No Suno watermark found."));
-    }
-    // The copy is "{title} (no watermark).ext"; a picked file already named so is the original, not the copy.
-    let copy = format!("{title} (no watermark).");
-    let is_copy = |entry: &std::fs::DirEntry| entry.file_name().to_string_lossy().starts_with(&copy);
-    let files: Vec<Value> = std::fs::read_dir(&dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(is_copy)
-        .map(|entry| json!({ "path": entry.path(), "name": entry.file_name().to_string_lossy() }))
-        .collect();
-    // The original stays where it was on the phone; only the copy without the watermark is kept.
-    for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-        if !is_copy(&entry) {
-            let _ = std::fs::remove_file(entry.path());
+/// Strip Suno watermark finished, `path` the chosen file in its own folder: the copy without the watermark goes
+/// with the downloads, or why there's none is said.
+pub fn stripped(title: &str, path: &Path, copy: Result<Option<PathBuf>, Error>) -> Value {
+    let dir = path.parent().unwrap_or(path);
+    let nothing_saved = |event: Value| {
+        let _ = std::fs::remove_dir_all(dir);
+        event
+    };
+    match copy {
+        Ok(Some(copy)) => {
+            // The original stays where it was on the phone; only the copy without the watermark is kept.
+            let _ = std::fs::remove_file(path);
+            let name = copy.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default();
+            json!({ "event": "saved", "dir": dir, "files": [{ "path": copy, "name": name }], "said": tf("Removed Suno watermark from {0}.", &[&title]) })
         }
+        Ok(None) => nothing_saved(say(t("No Suno watermark found."))),
+        Err(e) => nothing_saved(failure("failed", &e, json!({}))),
     }
-    json!({ "event": "saved", "dir": dir, "files": files, "said": tf("Removed Suno watermark from {0}.", &[&title]) })
 }
 
 /// What Suno's checker said, in the desktop's words.
@@ -361,19 +358,21 @@ mod tests {
         let request = json!({ "path": picked, "name": "Rain (abc).m4a" });
         let Ok(Some(Command::StripWatermark { title, path })) = watermark(&request, true, &state) else { panic!("not sent") };
         assert_eq!(title, "Rain (abc)");
-        std::fs::write(path.with_file_name("Rain (abc) (no watermark).m4a"), [1]).unwrap();
-        let saved = stripped(&title, true, &state);
+        // A second one started before the first is done has a folder of its own, and leaves the first alone.
+        std::fs::write(&picked, [2]).unwrap();
+        let Ok(Some(Command::StripWatermark { title: again, path: second })) = watermark(&request, true, &state) else { panic!("not sent") };
+        assert!(path.is_file() && second.is_file() && path.parent() != second.parent());
+
+        let copy = path.with_file_name("Rain (abc) (no watermark).m4a");
+        std::fs::write(&copy, [1]).unwrap();
+        let saved = stripped(&title, &path, Ok(Some(copy.clone())));
         assert_eq!((&saved["event"], &saved["files"][0]["name"]), (&json!("saved"), &json!("Rain (abc) (no watermark).m4a")));
         assert_eq!(saved["files"].as_array().unwrap().len(), 1, "the original isn't saved twice");
-        assert_eq!(stripped(&title, false, &state)["event"], "say");
-        // A file that was stripped once before is the original this time.
-        let request = json!({ "path": picked, "name": "Rain (no watermark).m4a" });
-        std::fs::write(&picked, [1]).unwrap();
-        let Ok(Some(Command::StripWatermark { title, path })) = watermark(&request, true, &state) else { panic!("not sent") };
-        std::fs::write(path.with_file_name("Rain (no watermark) (no watermark).m4a"), [1]).unwrap();
-        let saved = stripped(&title, true, &state);
-        assert_eq!(saved["files"].as_array().unwrap().len(), 1, "only the new copy");
-        assert_eq!(saved["files"][0]["name"], "Rain (no watermark) (no watermark).m4a");
+        assert!(copy.is_file() && !path.exists() && second.is_file());
+
+        assert_eq!(stripped(&again, &second, Ok(None))["event"], "say");
+        assert!(!second.parent().unwrap().exists() && copy.is_file(), "nothing to save: its folder goes, and only its own");
+        assert_eq!(stripped(&again, &second, Err(Error::Io("full".into())))["event"], "failed");
         let _ = std::fs::remove_dir_all(state.download_dir.parent().unwrap());
     }
 

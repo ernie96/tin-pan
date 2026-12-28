@@ -7,9 +7,10 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use tinpan_core::i18n::{t, tf};
+use tinpan_core::times::parse_time;
 use wxdragon::prelude::*;
 
-use crate::form::{parse_number, wx_label};
+use crate::form::wx_label;
 
 /// Puts focus on a control once the form is shown.
 type Focus = Box<dyn Fn()>;
@@ -191,10 +192,10 @@ pub fn percent(slider: &Slider, suno_chooses: &CheckBox) -> Option<f64> {
 /// The lyrics as the form's Lyrics obfuscation choice says to send them.
 pub fn obfuscated(lyrics: &str, choice: &Choice) -> String {
     let mode = tinpan_core::obfuscate::ObfuscationMode::from_index(choice.get_selection().unwrap_or(0) as usize);
-    tinpan_core::obfuscate::obfuscate_lyrics(lyrics, mode, true)
+    tinpan_core::obfuscate::obfuscate_lyrics(lyrics, mode)
 }
 
-/// A time box's seconds, or None when it isn't one.
-pub fn seconds(text: &TextCtrl) -> Option<f64> {
-    parse_number(text.get_value().trim(), true)
+/// A time box's seconds, when it's a time from the start of the song to `max`.
+pub fn seconds_within(text: &TextCtrl, max: f64) -> Option<f64> {
+    parse_time(&text.get_value()).filter(|s| (0.0..=max).contains(s))
 }

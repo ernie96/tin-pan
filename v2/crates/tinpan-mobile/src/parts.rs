@@ -6,12 +6,12 @@
 use serde_json::{Value, json};
 use tinpan_core::Error;
 use tinpan_core::clip::{SunoClip, format_time};
-use tinpan_core::create::{self, GenerateRequest, Infill, Mode, Sample, StemCondition, SunoModel};
+use tinpan_core::create::{self, GenerateRequest, Mode, Sample, StemCondition, SunoModel};
 use tinpan_core::i18n::{t, tf};
-use tinpan_core::obfuscate;
+use tinpan_core::{obfuscate, times};
 use tinpan_net::Command;
 
-use crate::from_song::{Sent, choice, finished, form, keys, lines, model_choice, models_for, seconds, start, style_of, text, voices, workspace_choice};
+use crate::from_song::{Sent, choice, finished, form, keys, lines, model_choice, models_for, start, text, voices, workspace_choice};
 use crate::{State, plain, say};
 
 /// The requests about one song handled here.
@@ -36,16 +36,13 @@ pub const OPS: [&str; 15] = [
 /// The requests about no one song: Join the marked songs in Studio, and My taste.
 pub const LIST_OPS: [&str; 3] = ["join_studio_form", "join_studio", "my_taste"];
 
-/// Suno makes a section of up to two minutes, as its Studio checks it.
-const LONGEST_SECTION: f64 = 120.0;
-
 pub fn asked(op: &str, request: &Value, clip: &SunoClip, state: &mut State) -> Result<Value, Error> {
     let sent = Sent { request, values: &request["values"] };
     match op {
         "twelve_stems" => {
             finished(clip)?;
-            let request = GenerateRequest::stem_split(&clip.id, &plain_title(clip), true);
-            start(tf("Splitting {0} into up to 12 stems. Its stems, under Related songs, lists them once they're ready.", &[&clip.display_title()]), request, &stem_model(), state)
+            let request = GenerateRequest::stem_split(&clip.id, clip.own_title(), true);
+            start(tf("Splitting {0} into up to 12 stems. Its stems, under Related songs, lists them once they're ready.", &[&clip.display_title()]), request, &SunoModel::for_stems(), state)
         }
         "pull_out_form" => finished(clip).map(|()| pull_out_form(clip)),
         "pull_out" => pull_out(&sent, clip, state),
@@ -64,33 +61,9 @@ pub fn asked(op: &str, request: &Value, clip: &SunoClip, state: &mut State) -> R
     }
 }
 
-fn plain_title(clip: &SunoClip) -> String {
-    clip.title.as_deref().map(str::trim).unwrap_or("").to_string()
-}
-
-/// Suno's stem model, which every stem split goes to.
-fn stem_model() -> SunoModel {
-    SunoModel { external_key: create::STEM_MODEL.into(), can_use: true, ..SunoModel::default() }
-}
-
-/// A time box that may be left empty (None), or what to say when it isn't a time.
-fn optional_time(sent: &Sent, id: &str) -> Result<Option<f64>, Error> {
-    let typed = sent.text(id);
-    if typed.is_empty() {
-        return Ok(None);
-    }
-    seconds(&typed).map(Some).ok_or_else(|| Error::api(t("Type the start and end as seconds, or minutes:seconds.")))
-}
-
 /// A start and an end that may be left empty; the end has to come after the start.
 fn optional_part(sent: &Sent) -> Result<(Option<f64>, Option<f64>), Error> {
-    let (start_at, end) = (optional_time(sent, "from")?, optional_time(sent, "to")?);
-    if let (Some(s), Some(e)) = (start_at, end)
-        && e <= s
-    {
-        return Err(Error::api(t("The end has to come after the start, inside the song.")));
-    }
-    Ok((start_at, end))
+    times::read_part(&sent.text("from"), &sent.text("to")).map_err(Error::api)
 }
 
 /// What the forms here send besides the song: the models offered and the workspaces.
@@ -129,8 +102,8 @@ fn pull_out(sent: &Sent, clip: &SunoClip, state: &mut State) -> Result<Value, Er
             (instrument, instrument.to_string())
         }
     };
-    let request = GenerateRequest::stem_extract(&clip.id, &plain_title(clip), key);
-    start(tf("Pulling {0} out of {1}. Its stems, under Related songs, lists it once it's ready.", &[&name, &clip.display_title()]), request, &stem_model(), state)
+    let request = GenerateRequest::stem_extract(&clip.id, clip.own_title(), key);
+    start(tf("Pulling {0} out of {1}. Its stems, under Related songs, lists it once it's ready.", &[&name, &clip.display_title()]), request, &SunoModel::for_stems(), state)
 }
 
 /// Add vocals: Suno sings your lyrics over this song's music.
@@ -138,10 +111,10 @@ fn add_vocals_form(clip: &SunoClip, state: &State) -> Result<Value, Error> {
     let (models, at) = models_for(state, "overpainting", "songs with vocals added", &["overpaint"])?;
     let (workspace, workspaces) = workspace_choice(state);
     let fields = vec![
-        text("title", "_Title", &plain_title(clip)),
+        text("title", "_Title", clip.own_title()),
         lines("lyrics", "_Lyrics", ""),
         choice("obfuscate", "Lyrics obfuscation", obfuscate::choices(), 0),
-        text("style", "_Style", style_of(clip)),
+        text("style", "_Style", clip.style()),
         text("exclude", "_Exclude styles", ""),
         choice("voice", "_Voice", voices(), 0),
         model_choice(&models, at),
@@ -170,8 +143,8 @@ fn add_instrumental_form(clip: &SunoClip, state: &State) -> Result<Value, Error>
     let (models, at) = models_for(state, "underpainting", "songs with music added", &["underpaint"])?;
     let (workspace, workspaces) = workspace_choice(state);
     let fields = vec![
-        text("title", "_Title", &plain_title(clip)),
-        text("style", "_Style", style_of(clip)),
+        text("title", "_Title", clip.own_title()),
+        text("style", "_Style", clip.style()),
         text("exclude", "_Exclude styles", ""),
         lines("lyrics", "Lyrics of the sin_ging", clip.lyrics().unwrap_or("")),
         model_choice(&models, at),
@@ -206,7 +179,7 @@ fn section_form(clip: &SunoClip, state: &State) -> Result<Value, Error> {
         text("from", "St_art (seconds, or minutes:seconds)", &format_time((middle - 15.0).max(0.0).floor())),
         text("to", "_End (seconds, or minutes:seconds)", &format_time((middle + 15.0).min(length).floor())),
         lines("words", "_Words for the section", ""),
-        text("style", "_Style", style_of(clip)),
+        text("style", "_Style", clip.style()),
         model_choice(&models, at),
         workspace,
     ];
@@ -216,26 +189,11 @@ fn section_form(clip: &SunoClip, state: &State) -> Result<Value, Error> {
 
 fn replace_section(sent: &Sent, clip: &SunoClip, state: &mut State) -> Result<Value, Error> {
     let length = clip.duration().unwrap_or(0.0);
-    let (Some(start_at), Some(end)) = (seconds(&sent.text("from")), seconds(&sent.text("to"))) else {
-        return Err(Error::api(t("Type the start and end as seconds, or minutes:seconds.")));
-    };
-    if end <= start_at || (length > 0.0 && end > length + 0.5) {
-        return Err(Error::api(t("The end has to come after the start, inside the song.")));
-    }
-    if end - start_at > LONGEST_SECTION {
-        return Err(Error::api(t("Suno replaces up to two minutes at a time.")));
-    }
+    let (start_at, end) = times::read_section(&sent.text("from"), &sent.text("to"), length).map_err(Error::api)?;
     let model = sent.model(state)?;
-    // v4.5 replaces sections with its own infill model, as Suno's form does.
-    let key = if model.external_key == "chirp-auk" { "chirp-auk-infill".to_string() } else { model.external_key.clone() };
-    let mut request = GenerateRequest::new(&key, Mode::Custom);
-    let title = plain_title(clip);
-    request.title = if title.is_empty() { t("Section") } else { tf("{0} (Section)", &[&title]) };
+    let mut request = GenerateRequest::replace_section(clip, &model, start_at, end);
     request.tags = sent.text("style");
     request.prompt = sent.text("words");
-    request.task = Some("infill".into());
-    request.is_remix = true;
-    request.infill = Some(Infill::new(&clip.id, start_at, end, length));
     request.workspace_id = sent.workspace();
     start(tf("Replacing a section of {0}.", &[&clip.display_title()]), request, &model, state)
 }
@@ -256,9 +214,9 @@ fn mashup_form(request: &Value, clip: &SunoClip, state: &State) -> Result<Value,
     let (models, at) = models_for(state, "mashup_condition", "mashups", &["mashup"])?;
     let (workspace, workspaces) = workspace_choice(state);
     let fields = vec![
-        text("title", "_Title", &tf("{0} x {1}", &[&plain_title(clip), &plain_title(&other)])),
+        text("title", "_Title", &tf("{0} x {1}", &[&clip.own_title(), &other.own_title()])),
         lines("lyrics", "_Lyrics", ""),
-        text("style", "_Style", style_of(clip)),
+        text("style", "_Style", clip.style()),
         text("exclude", "_Exclude styles", ""),
         model_choice(&models, at),
         workspace,
@@ -344,8 +302,7 @@ fn around(sent: &Sent, clip: &SunoClip, state: &mut State) -> Result<Value, Erro
     request.prompt = sent.text("lyrics");
     request.instrumental = request.prompt.is_empty();
     request.task = Some("stem_condition".into());
-    let add = if what.to_lowercase().starts_with("add ") { what } else { format!("add {what}") };
-    request.stem_condition = Some(StemCondition { clip_id: clip.id.clone(), add, start: start_at, end });
+    request.stem_condition = Some(StemCondition::new(&clip.id, &what, start_at, end));
     start(tf("Building a song around {0}.", &[&clip.display_title()]), request, &model, state)
 }
 
@@ -388,7 +345,7 @@ fn join_form(request: &Value) -> Result<Value, Error> {
         return Err(Error::api(t("Suno hasn't said how long one of the marked songs is. Refresh the list, then try again.")));
     }
     let parts: Vec<Value> = songs.iter().map(|s| json!({ "id": s.id, "length": s.duration().unwrap_or(0.0) })).collect();
-    let title = tf("{0} (Joined)", &[&plain_title(&songs[0])]);
+    let title = tf("{0} (Joined)", &[&songs[0].own_title()]);
     Ok(json!({
         "event": "form",
         "title": t("Join the marked songs in Studio"),

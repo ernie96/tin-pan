@@ -9,8 +9,11 @@ use tinpan_core::i18n::{plural, t, tf};
 use wxdragon::prelude::*;
 
 use crate::form::wx_label;
-use crate::net::Command;
+use crate::net::{Command, FormId};
 use crate::{App, dialogs, form, speech, with_app};
+
+/// The Create window's own number among the forms; the others count from 1 (App::box_for_answer).
+const CREATE: FormId = 0;
 
 #[derive(Clone, Copy)]
 pub struct CreateWindow {
@@ -115,8 +118,7 @@ pub fn voice_choices() -> Vec<String> {
 
 impl CreateWindow {
     /// One form, top to bottom like Cover's: what the song says, how it sounds, the model and the rest, then
-    /// Create. A description with the Lyrics box empty lets Suno write the words; words in the Lyrics box (or
-    /// Instrumental or Mumble ticked) make the song from them.
+    /// Create. Whether the song is made from your words or from the description, `create::create_mode` says.
     fn build(parent: &Frame) -> Self {
         let dialog = Dialog::builder(parent, &t("Create a song")).with_style(DialogStyle::DefaultDialogStyle | DialogStyle::ResizeBorder).with_size(720, 760).build();
         let panel = ScrolledWindow::builder(&dialog).build();
@@ -185,7 +187,7 @@ impl CreateWindow {
             let WindowEventData::Keyboard(ref key) = event else { return };
             let Some(code) = key.get_key_code() else { return event.skip(true) };
             match (code, key.control_down() || key.alt_down()) {
-                (WXK_F1, false) => speech::say(&t("Create a song. Describe it and Suno writes the words, or put your own words in the Lyrics box, then set the style and model and press Create. Tab moves between fields. F5 reloads the models. F8 plays or pauses from here. The window stays open until you press Escape.")),
+                (WXK_F1, false) => speech::say_error(&t("Create a song. Describe it and Suno writes the words, or put your own words in the Lyrics box, then set the style and model and press Create. Tab moves between fields. F5 reloads the models. F8 plays or pauses from here. The window stays open until you press Escape.")),
                 (WXK_F5, false) => with_app(App::refresh_create_choices),
                 (WXK_F6, false) => with_app(|app| app.next_window_from(Some(window_handle), key.shift_down())),
                 _ => match crate::commands::playback_key(code, key.control_down(), key.shift_down(), key.alt_down())
@@ -240,8 +242,20 @@ impl CreateWindow {
         for item in items {
             choice.append(item);
         }
-        choice.set_selection(selected.min(items.len().saturating_sub(1)) as u32);
+        if !items.is_empty() {
+            choice.set_selection(selected.min(items.len() - 1) as u32);
+        }
     }
+}
+
+/// What each line of the Create window's Model, Persona and Workspace lists stands for, as they were last filled:
+/// the plan, your personas and your workspaces can load again while it's open. Persona starts with No persona,
+/// which has no id here.
+#[derive(Default)]
+pub struct CreateChoices {
+    models: Vec<SunoModel>,
+    personas: Vec<String>,
+    workspaces: Vec<String>,
 }
 
 impl App {
@@ -269,29 +283,28 @@ impl App {
         speech::say_quietly(&t("Refreshing."));
     }
 
-    /// The model and persona lists, from the plan and your personas as last loaded; the choices stay where they were.
+    /// The model, persona and workspace lists, from the plan and your personas and workspaces as last loaded. What
+    /// you chose stays chosen, wherever it is in the new list; one that's gone goes back to the first line.
     pub(crate) fn fill_create_choices(&mut self) {
         let Some(window) = self.create else { return };
+        let old = std::mem::take(&mut self.create_choices);
         let models = self.plan_models();
-        if !models.is_empty() {
-            let keep = window.model.get_selection().and_then(|i| models.get(i as usize)).map(|m| m.external_key.clone());
-            let names: Vec<String> = models.iter().map(SunoModel::display_name).collect();
-            let at = create::starting_model(&models, keep.as_deref().unwrap_or(&self.config.current.last_model));
-            CreateWindow::set_items(&window.model, &names, at);
+        let chosen_model = window.model.get_selection().and_then(|i| old.models.get(i as usize));
+        let model_at = create::starting_model(&models, chosen_model.map_or(&self.config.current.last_model, |m| &m.external_key));
+        let mut model_names: Vec<String> = models.iter().map(SunoModel::display_name).collect();
+        if model_names.is_empty() {
+            model_names.push(t("Models haven't loaded yet."));
         }
-        let keep = window.persona.get_selection().unwrap_or(0) as usize;
-        CreateWindow::set_items(&window.persona, &self.persona_items().0, keep);
-        // The workspace stays the one you chose, by id, when the list loads again.
-        let (names, ids) = self.workspace_items();
-        let chosen = self.chosen_workspace.as_deref().and_then(|id| ids.iter().position(|i| i == id)).unwrap_or(0);
-        CreateWindow::set_items(&window.workspace, &names, chosen);
-    }
+        CreateWindow::set_items(&window.model, &model_names, model_at);
 
-    /// Notes the Create window's workspace before the list loads again, so the refill keeps it.
-    pub(crate) fn remember_create_workspace(&mut self) {
-        let Some(window) = self.create else { return };
-        let (_, ids) = self.workspace_items();
-        self.chosen_workspace = crate::making::workspace_at(&ids, &window.workspace);
+        let (persona_names, personas) = self.persona_items();
+        let persona_at = Self::persona_at(&old.personas, &window.persona).and_then(|id| personas.iter().position(|p| *p == id)).map_or(0, |i| i + 1);
+        CreateWindow::set_items(&window.persona, &persona_names, persona_at);
+
+        let (workspace_names, workspaces) = self.workspace_items();
+        let workspace_at = crate::making::workspace_at(&old.workspaces, &window.workspace).and_then(|id| workspaces.iter().position(|w| *w == id)).unwrap_or(0);
+        CreateWindow::set_items(&window.workspace, &workspace_names, workspace_at);
+        self.create_choices = CreateChoices { models, personas, workspaces };
     }
 
     pub(crate) fn personas_loaded(&mut self, personas: Vec<Persona>) {
@@ -300,9 +313,8 @@ impl App {
     }
 
     /// Builds the request from the window; None (having said why) when something's off.
-    fn build_request(&mut self, window: &CreateWindow, mode: Mode) -> Option<(GenerateRequest, Option<bool>)> {
-        let models = self.plan_models();
-        let Some(model) = window.model.get_selection().and_then(|i| models.get(i as usize)).cloned() else {
+    fn build_request(&mut self, window: &CreateWindow, mode: Mode) -> Option<(GenerateRequest, SunoModel)> {
+        let Some(model) = window.model.get_selection().and_then(|i| self.create_choices.models.get(i as usize)).cloned() else {
             speech::say(&t("Models haven't loaded yet. Press F5 to refresh, then try again."));
             return None;
         };
@@ -312,8 +324,6 @@ impl App {
         let instrumental = window.instrumental.get_value();
         // With your own lyrics the voice goes as Suno's own setting; a described song takes it as style words.
         let voice_choice = window.voice.get_selection().unwrap_or(0) as usize;
-        let voice = if simple { create::voice_tag(voice_choice) } else { "" };
-        let tags = [window.style.get_value().trim().to_string(), voice.to_string()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
         let mut request = GenerateRequest::new(&model.external_key, mode);
         // Suno sings whatever `prompt` holds, so a description goes in gpt_description_prompt instead, as Suno's
         // own Create form sends it; a description left in prompt comes back as lyrics.
@@ -324,7 +334,7 @@ impl App {
         };
         request.description = simple.then(|| window.description.get_value().trim().to_string());
         request.title = window.title.get_value().trim().to_string();
-        request.tags = tags;
+        request.tags = create::created_style(&window.style.get_value(), voice_choice, mode, instrumental);
         request.negative_tags = window.exclude.get_value().trim().to_string();
         request.instrumental = instrumental;
         request.vocal_gender = if simple || instrumental { None } else { create::vocal_gender(voice_choice) };
@@ -343,11 +353,8 @@ impl App {
             return None;
         }
         let typed = window.persona_id.get_value().trim().to_string();
-        let chosen = window.persona.get_selection().and_then(|i| (i as usize).checked_sub(1)).and_then(|i| self.personas.get(i)).map(|p| p.id.clone());
-        request.persona_id = if typed.is_empty() { chosen } else { Some(typed) };
-        let (_, workspace_ids) = self.workspace_items();
-        request.workspace_id = crate::making::workspace_at(&workspace_ids, &window.workspace);
-        self.chosen_workspace = request.workspace_id.clone();
+        request.persona_id = if typed.is_empty() { Self::persona_at(&self.create_choices.personas, &window.persona) } else { Some(typed) };
+        request.workspace_id = crate::making::workspace_at(&self.create_choices.workspaces, &window.workspace);
         if let Some(problem) = request.check_lengths(model.limits()) {
             speech::say(&problem);
             return None;
@@ -356,20 +363,14 @@ impl App {
             self.config.current.last_model = model.external_key.clone();
             self.save_settings();
         }
-        Some((request, model.takes_voice_personas()))
+        Some((request, model))
     }
 
-    /// The Create button: your own lyrics when the Lyrics box has words (or Instrumental or Mumble is ticked
-    /// with no description), otherwise the description, which Suno writes the words from.
+    /// The Create button: from your own lyrics or from the description, as `create::create_mode` tells them apart.
     pub(crate) fn start_create(&mut self) {
         let Some(window) = self.create else { return };
         let has = |b: &TextCtrl| !b.get_value().trim().is_empty();
-        let (words, described) = (has(&window.lyrics), has(&window.description));
-        let mode = if words || window.mumble.get_value() || (!described && window.instrumental.get_value()) {
-            Mode::Custom
-        } else if described {
-            Mode::Simple
-        } else {
+        let Some(mode) = create::create_mode(has(&window.lyrics), has(&window.description), window.instrumental.get_value(), window.mumble.get_value()) else {
             speech::say(&t("Describe the song, or put your own words in the Lyrics box."));
             window.description.set_focus();
             return;
@@ -393,34 +394,27 @@ impl App {
             window.midi.set_focus();
             return;
         }
-        let Some((request, takes_voice)) = self.build_request(&window, mode) else { return };
-        let takes_count = match window.takes.get_selection().unwrap_or(0) {
-            1 => 2,
-            2 => 3,
-            3 => 5,
-            _ => 1,
-        };
-        let vary = window.vary_takes.get_selection().unwrap_or(0);
-        let send = |app: &mut App, req: GenerateRequest| match &midi {
-            Some(path) => app.net.send(Command::GenerateWithMidi { request: Box::new(req), midi: path.clone(), model_takes_voice: takes_voice }),
-            None => app.net.send(Command::Generate { request: Box::new(req), model_takes_voice: takes_voice, job: false }),
-        };
-        if takes_count > 1 {
-            speech::say(&tf("Starting {0} ({1}).", &[&plural(takes_count as i64, "{0} take", "{0} takes"), &plural(takes_count as i64 * 2, "{0} song", "{0} songs")]));
-            for i in 0..takes_count {
-                let mut req = request.clone();
-                let step = i as f64 / (takes_count - 1) as f64;
-                let val = (15.0 + step * 70.0).round();
-                if vary == 1 {
-                    req.weirdness = Some(val);
-                } else if vary == 2 {
-                    req.style_influence = Some(val);
-                }
-                send(self, req);
+        let Some((request, model)) = self.build_request(&window, mode) else { return };
+        let chosen = |choice: &Choice| choice.get_selection().unwrap_or(0) as usize;
+        let takes = match request.takes(chosen(&window.takes), chosen(&window.vary_takes), &model) {
+            Ok(takes) => takes,
+            Err(problem) => {
+                speech::say(&problem);
+                return;
             }
-        } else {
-            speech::say(&if midi.is_some() { t("Sending the MIDI file and the song to Suno.") } else { t("Sending to Suno.") });
-            send(self, request);
+        };
+        let count = takes.len() as i64;
+        speech::say(&match count {
+            1 if midi.is_some() => t("Sending the MIDI file and the song to Suno."),
+            1 => t("Sending to Suno."),
+            _ => tf("Starting {0} ({1}).", &[&plural(count, "{0} take", "{0} takes"), &plural(count * 2, "{0} song", "{0} songs")]),
+        });
+        let takes_voice = model.takes_voice_personas();
+        for take in takes {
+            self.net.send(match &midi {
+                Some(path) => Command::GenerateWithMidi { request: Box::new(take), midi: path.clone(), model_takes_voice: takes_voice },
+                None => Command::Generate { request: Box::new(take), model_takes_voice: takes_voice, job: false },
+            });
         }
     }
 
@@ -453,7 +447,7 @@ impl App {
             return;
         }
         speech::say(&t("Writing lyrics."));
-        self.net.send(Command::WriteLyrics { topic });
+        self.net.send(Command::WriteLyrics { topic, form: CREATE });
     }
 
     /// New words go straight into the Lyrics box; Back to my words puts back what was there.
@@ -501,27 +495,27 @@ impl App {
         let instrumental = window.instrumental.get_value();
         let lyrics = (!instrumental).then(|| window.lyrics.get_value()).filter(|l| !l.trim().is_empty());
         speech::say(&t("Boosting the style."));
-        self.net.send(Command::BoostStyle { style, lyrics, instrumental, to_form: false });
+        self.net.send(Command::BoostStyle { style, lyrics, instrumental, form: CREATE });
     }
 
-    /// The Style box a boost or an idea goes into: the open form's, or the Create window's.
-    fn style_box(&self, to_form: bool) -> Option<TextCtrl> {
-        if to_form { self.form_box() } else { self.create.map(|w| w.style) }
+    /// The Style box a boost or an idea goes into: the Create window's, or the form's that asked.
+    fn style_box(&mut self, form: FormId) -> Option<TextCtrl> {
+        if form == CREATE { self.create.map(|w| w.style) } else { self.form_box(form) }
     }
 
-    pub(crate) fn style_boosted(&mut self, style: String, to_form: bool) {
-        let Some(target) = self.style_box(to_form) else { return };
+    pub(crate) fn style_boosted(&mut self, style: String, form: FormId) {
+        let Some(target) = self.style_box(form) else { return };
         target.set_value(&style);
         speech::say(&tf("Style boosted: {0}", &[&style]));
     }
 
     pub(crate) fn style_ideas(&mut self) {
-        self.net.send(Command::StyleIdeas { to_form: false });
+        self.net.send(Command::StyleIdeas { form: CREATE });
     }
 
     /// Style ideas from Suno; Enter puts one in the Style box.
-    pub(crate) fn style_ideas_loaded(&mut self, ideas: Vec<String>, to_form: bool) {
-        let Some(target) = self.style_box(to_form) else { return };
+    pub(crate) fn style_ideas_loaded(&mut self, ideas: Vec<String>, form: FormId) {
+        let Some(target) = self.style_box(form) else { return };
         if ideas.is_empty() {
             speech::say(&t("Suno has no style ideas right now."));
             return;
@@ -533,7 +527,7 @@ impl App {
         target.set_focus();
     }
 
-    /// Change my lyrics: Suno changes the Lyrics the way you ask; the result lands in Generated lyrics.
+    /// Change my lyrics: Suno changes the Lyrics the way you ask; the result replaces them.
     pub(crate) fn cowrite(&mut self) {
         let Some(window) = self.shown_create() else { return };
         let lyrics = window.lyrics.get_value();
@@ -549,13 +543,13 @@ impl App {
             return;
         }
         speech::say(&t("Rewriting the lyrics."));
-        self.net.send(Command::Cowrite { lyrics, instruction, title: window.title.get_value(), style: window.style.get_value(), to_form: false });
+        self.net.send(Command::Cowrite { lyrics, instruction, title: window.title.get_value(), style: window.style.get_value(), form: CREATE });
     }
 
-    /// Changed lyrics: into the Cover form's Lyrics box when it asked, otherwise into Generated lyrics.
-    pub(crate) fn cowritten(&mut self, text: String, to_form: bool) {
-        if to_form {
-            if let Some(lyrics) = self.form_box() {
+    /// Changed lyrics: into the Lyrics box of the Cover form that asked, or of the Create window.
+    pub(crate) fn cowritten(&mut self, text: String, form: FormId) {
+        if form != CREATE {
+            if let Some(lyrics) = self.form_box(form) {
                 lyrics.set_value(&text.replace('\n', "\r\n"));
                 speech::say(&t("New lyrics are in the Lyrics box. Back to the original words undoes it."));
             }
@@ -567,7 +561,7 @@ impl App {
     }
 
     pub(crate) fn lyrics_drafts(&mut self) {
-        self.net.send(Command::LyricsDrafts);
+        self.net.send(Command::LyricsDrafts { form: CREATE });
     }
 
     /// Drafts from Suno's lyrics editor. The first line saves the Lyrics box as a new draft; Enter on a draft
@@ -588,7 +582,7 @@ impl App {
         };
         let actions = [t("Put it in the Lyrics box"), t("Save the Lyrics box into it"), t("Rename..."), t("Delete...")];
         match dialogs::pick(&window.dialog, &draft.spoken_text(), &actions) {
-            Some(0) => self.net.send(Command::DraftText { draft }),
+            Some(0) => self.net.send(Command::DraftText { draft, form: CREATE }),
             Some(1)
                 if self.lyrics_to_save(&window)
                     && dialogs::confirm(&window.dialog, &tf("Replace the words in the draft {0} with the Lyrics box?", &[&draft.name()]), &t("Lyrics drafts")) =>
@@ -649,7 +643,7 @@ impl App {
         let description = text(&meta.gpt_description_prompt);
         window.description.set_value(&description);
         window.lyrics.set_value(&text(&meta.prompt));
-        window.title.set_value(song.title.as_deref().map(str::trim).unwrap_or(""));
+        window.title.set_value(song.own_title());
         window.style.set_value(&text(&meta.tags));
         window.exclude.set_value(&text(&meta.negative_tags));
         window.instrumental.set_value(meta.make_instrumental == Some(true));
@@ -664,14 +658,15 @@ impl App {
             }
             let_suno.set_value(value.is_none());
         }
-        // The persona list starts with No persona, so a persona's place is one more than its index.
+        // The persona list starts with No persona, so a persona's place is one more than its index. A persona ID
+        // typed before would go first, so it's cleared.
         let persona = text(&meta.persona_id);
-        let persona_at = self.personas.iter().position(|p| !persona.is_empty() && p.id == persona).map_or(0, |i| i + 1);
+        let persona_at = self.create_choices.personas.iter().position(|id| *id == persona).map_or(0, |i| i + 1);
         window.persona.set_selection(persona_at as u32);
+        window.persona_id.set_value("");
         // The song's model, when it's one your plan offers; otherwise the window keeps its own.
         let model = song.model_name.as_deref().map(str::trim).unwrap_or("").to_lowercase();
-        let offered = self.plan_models();
-        if let Some(at) = offered.iter().position(|m| !model.is_empty() && (m.external_key.to_lowercase() == model || m.name.trim().to_lowercase() == model)) {
+        if let Some(at) = self.create_choices.models.iter().position(|m| !model.is_empty() && (m.external_key.to_lowercase() == model || m.name.trim().to_lowercase() == model)) {
             window.model.set_selection(at as u32);
         }
         if description.is_empty() {

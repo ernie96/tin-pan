@@ -19,7 +19,7 @@ pub const TRASH: &str = "trash";
 pub struct Found {
     /// What was searched for; nothing for the trash.
     term: String,
-    songs: Vec<SunoClip>,
+    pub songs: Vec<SunoClip>,
     /// Where the next page starts, when there is one.
     next: Option<String>,
     /// The request whose answer is waited for, and whether it's for the next page.
@@ -105,10 +105,12 @@ fn list(kind: &str, found: &Found) -> Value {
     json!({ "event": "list", "title": title, "rows": rows })
 }
 
-/// Songs that left where they were (into the trash, out of it, or for good) leave these lists too.
+/// Songs that left where they were (into the trash, out of it, or for good) leave these lists too, and the
+/// playlists as opened, so one drawn again doesn't bring them back.
 pub fn gone(state: &mut State, clip_ids: &[String]) {
-    for found in state.found.values_mut() {
-        found.songs.retain(|song| !clip_ids.contains(&song.id));
+    let found = state.found.values_mut().map(|found| &mut found.songs);
+    for songs in found.chain(state.playlist_songs.values_mut()) {
+        songs.retain(|song| !clip_ids.contains(&song.id));
     }
 }
 
@@ -122,7 +124,7 @@ mod tests {
 
     fn page(ids: &[&str], next: Option<&str>) -> Result<FeedPage, Error> {
         let clips = ids.iter().map(|id| SunoClip::from_value(&json!({ "id": id, "title": id, "status": "complete" })).unwrap()).collect();
-        Ok(FeedPage { clips, next_cursor: next.map(str::to_string), has_more: Some(next.is_some()), num_total: None })
+        Ok(FeedPage { clips, next_cursor: next.map(str::to_string), has_more: Some(next.is_some()) })
     }
 
     #[test]

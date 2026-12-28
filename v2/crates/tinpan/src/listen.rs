@@ -14,10 +14,7 @@ use wxdragon::prelude::*;
 use crate::form::{self, Field, Value};
 use crate::net::Command;
 use crate::player::Player;
-use crate::{App, captcha, speech, with_app};
-
-/// The Turnstile key Suno's Listen for Credits page uses (captcha.rs).
-pub const CHECK_PROVIDER: i32 = 3;
+use crate::{App, captcha, speech};
 
 /// What was done in a task's window, with the seconds listened to each song by its key.
 pub enum Rated {
@@ -354,13 +351,10 @@ impl App {
         fields.extend(LANGUAGES.iter().map(|(key, name)| Field::check(name, known.languages.iter().any(|l| l == key))));
         fields.push(Field { label: "Other lan_guages", value: Value::Text { value: known.other_languages.clone(), multiline: false, max_len: 500 } });
         let intro = t("Before the first rating, Suno asks about you as a listener, so it can give you songs you can judge. You can change this later.");
-        if !form::show(&self.frame, &t("About you as a listener"), &intro, &t("Save and continue"), &mut fields) {
-            return;
-        }
         let chosen = |field: &Field, items: &[(&str, &str)]| field.selected().checked_sub(1).and_then(|i| items.get(i)).map_or(String::new(), |(key, _)| key.to_string());
         let genre_start = 4;
         let language_start = genre_start + GENRES.len() + 2;
-        let profile = Profile {
+        let answered = |fields: &[Field]| Profile {
             creator_type: chosen(&fields[0], &CREATOR_TYPES),
             musical_background: chosen(&fields[1], &BACKGROUNDS),
             listening_setup: chosen(&fields[2], &SETUPS),
@@ -369,15 +363,17 @@ impl App {
             languages: LANGUAGES.iter().enumerate().filter(|(i, _)| fields[language_start + i].checked()).map(|(_, (key, _))| key.to_string()).collect(),
             other_languages: fields[language_start + LANGUAGES.len()].text(),
         };
-        if !profile.is_complete() {
-            speech::say_error(&t("Suno needs an answer to each question, and at least one genre and one language."));
-            return;
+        let complete = |fields: &[Field]| if answered(fields).is_complete() { Ok(()) } else { Err(t("Suno needs an answer to each question, and at least one genre and one language.")) };
+        if form::show_checked(&self.frame, &t("About you as a listener"), &intro, &t("Save and continue"), &mut fields, complete) {
+            self.net.send(Command::ListenSaveProfile { profile: Box::new(answered(&fields)) });
         }
-        self.net.send(Command::ListenSaveProfile { profile: Box::new(profile) });
     }
 
-    /// A task to rate, with its songs' files.
-    pub(crate) fn listen_task(&mut self, task: Task, songs: Vec<Vec<u8>>, check_due: bool) {
+    /// A task to rate, with its songs' files; `said`: how the rating before it went.
+    pub(crate) fn listen_task(&mut self, task: Task, songs: Vec<Vec<u8>>, check_due: bool, said: &str) {
+        if !said.is_empty() {
+            speech::say(said);
+        }
         if self.player.is_loaded() && !self.player.is_paused() {
             self.player.toggle_pause();
         }
@@ -397,9 +393,17 @@ impl App {
 
     /// Suno wants its Turnstile check with this rating: passed here, then the rating goes again with it.
     pub(crate) fn listen_check(&mut self, task_id: String, answers: BTreeMap<String, serde_json::Value>, listened: BTreeMap<String, u32>) {
-        captcha::solve(&self.frame, CHECK_PROVIDER, move |result| match result {
-            Ok((token, _)) => with_app(|app| app.net.send(Command::ListenSend { task_id, answers, listened, check: Some(token) })),
-            Err(why) => speech::say_error(&why),
+        // Sent directly, not through the app, which may be busy with a dialog when the check is passed.
+        let commands = self.net.sender();
+        captcha::solve(&self.frame, captcha::LISTEN_FOR_CREDITS, move |result| {
+            commands.send(match result {
+                Ok((token, _)) => Command::ListenSend { task_id, answers, listened, check: Some(token) },
+                Err(why) => {
+                    speech::say_error(&why);
+                    // The task goes back to Suno, to be given again.
+                    Command::ListenRelease
+                }
+            });
         });
     }
 }

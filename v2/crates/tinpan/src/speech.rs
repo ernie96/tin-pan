@@ -36,7 +36,8 @@ pub fn set_level(level: &str) {
     });
 }
 
-/// Says an error, whatever the speech level; errors always need hearing.
+/// Says something whatever the speech level: errors, and what you ask to hear (F1's help, F2's credits, the
+/// audio output), as "Only errors and what I ask to hear" in Settings promises.
 pub fn say_error(text: &str) {
     announce(text, Priority::High, true);
 }

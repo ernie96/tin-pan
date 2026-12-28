@@ -2,8 +2,8 @@
 //! Extend, Cover and inspiration forms: Style boost, Style ideas, Write lyrics, Rewrite my lyrics, Back to my
 //! words, Back to the original words and Suno's lyrics drafts.
 //!
-//! Their buttons are `stay` buttons: the form sends its values and stays open. What comes back goes into
-//! the form's boxes as a `fill` event (`fields` set, `if_empty` set only where the box is empty), or is
+//! Their buttons are `stay` buttons: the form sends its values and its number (`form`), and stays open. What
+//! comes back carries that number and goes into that form's boxes as a `fill` event (`fields` set, `if_empty` set only where the box is empty), or is
 //! offered as a `choose` event: a title and lines, each with a `fill` or a `request` (with `ask` or
 //! `confirm` as on a row's actions), sent with the form's values.
 
@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use tinpan_core::Error;
 use tinpan_core::create::LyricsDraft;
 use tinpan_core::i18n::{plural, t, tf};
-use tinpan_net::Command;
+use tinpan_net::{Command, FormId};
 
 use crate::{State, plain, say};
 
@@ -32,20 +32,26 @@ pub fn ideas_button() -> Value {
     button("Style i_deas...", json!({ "op": "style_ideas" }))
 }
 
-/// Boxes of the open form to set, and what to say about it.
-fn fill(fields: Value, if_empty: Value, said: String) -> Value {
-    json!({ "event": "fill", "fields": fields, "if_empty": if_empty, "said": said })
+/// The number the app gave the form a request came from. What comes back carries it, and goes to that form.
+pub fn form_of(request: &Value) -> FormId {
+    request["form"].as_u64().and_then(|n| n.try_into().ok()).unwrap_or_default()
 }
 
-/// Lines to pick one of, over the open form.
-fn choose(title: String, choices: Vec<Value>) -> Value {
-    json!({ "event": "choose", "title": title, "choices": choices })
+/// Boxes of an open form to set, and what to say about it.
+pub fn fill(form: FormId, fields: Value, if_empty: Value, said: String) -> Value {
+    json!({ "event": "fill", "form": form, "fields": fields, "if_empty": if_empty, "said": said })
+}
+
+/// Lines to pick one of, over an open form.
+fn choose(form: FormId, title: String, choices: Vec<Value>) -> Value {
+    json!({ "event": "choose", "form": form, "title": title, "choices": choices })
 }
 
 pub fn asked(op: &str, request: &Value, state: &mut State) -> Result<Value, Error> {
     let values = &request["values"];
     let raw = |id: &str| values[id].as_str().unwrap_or("").to_string();
     let text = |id: &str| raw(id).trim().to_string();
+    let form = form_of(request);
     match op {
         "boost_style" => {
             let style = text("style");
@@ -54,11 +60,11 @@ pub fn asked(op: &str, request: &Value, state: &mut State) -> Result<Value, Erro
             }
             let instrumental = values["instrumental"].as_bool().unwrap_or(false);
             let lyrics = Some(raw("lyrics")).filter(|words| !instrumental && !words.trim().is_empty());
-            state.then.push(Command::BoostStyle { style, lyrics, instrumental, to_form: true });
+            state.then.push(Command::BoostStyle { style, lyrics, instrumental, form });
             Ok(say(t("Boosting the style.")))
         }
         "style_ideas" => {
-            state.then.push(Command::StyleIdeas { to_form: true });
+            state.then.push(Command::StyleIdeas { form });
             Ok(json!({}))
         }
         "write_lyrics" => {
@@ -66,19 +72,22 @@ pub fn asked(op: &str, request: &Value, state: &mut State) -> Result<Value, Erro
             if topic.is_empty() {
                 return Err(Error::api(t("Type a topic first.")));
             }
-            keep_words(&raw("lyrics"), state);
-            state.then.push(Command::WriteLyrics { topic });
+            keep_words(form, &raw("lyrics"), state);
+            state.then.push(Command::WriteLyrics { topic, form });
             Ok(say(t("Writing lyrics.")))
         }
         // Back to my words: the Lyrics box as it was before the last Write lyrics or Rewrite.
-        "lyrics_back" => Ok(match state.words_before.take() {
-            Some(words) => fill(json!({ "lyrics": words }), json!({}), t("Your words are back in the Lyrics box.")),
+        "lyrics_back" => Ok(match state.words_before.remove(&form) {
+            Some(words) => fill(form, json!({ "lyrics": words }), json!({}), t("Your words are back in the Lyrics box.")),
             None => say(t("There are no earlier words to go back to.")),
         }),
         "cowrite" => cowrite(request, state),
-        "original_words" => Ok(fill(json!({ "lyrics": request["words"] }), json!({}), t("The original words are back in the Lyrics box."))),
+        "original_words" => match request["words"].as_str() {
+            Some(words) => Ok(fill(form, json!({ "lyrics": words }), json!({}), t("The original words are back in the Lyrics box."))),
+            None => Err(Error::api(t("The original words didn't load."))),
+        },
         "lyrics_drafts" => {
-            state.then.push(Command::LyricsDrafts);
+            state.then.push(Command::LyricsDrafts { form });
             Ok(json!({}))
         }
         _ => draft_asked(op, request, state),
@@ -87,9 +96,9 @@ pub fn asked(op: &str, request: &Value, state: &mut State) -> Result<Value, Erro
 
 /// What the Lyrics box held before new words replace it, for Back to my words; an empty box keeps what was
 /// kept before, as the desktop's does.
-fn keep_words(lyrics: &str, state: &mut State) {
+fn keep_words(form: FormId, lyrics: &str, state: &mut State) {
     if !lyrics.trim().is_empty() {
-        state.words_before = Some(lyrics.to_string());
+        state.words_before.insert(form, lyrics.to_string());
     }
 }
 
@@ -108,43 +117,46 @@ fn cowrite(request: &Value, state: &mut State) -> Result<Value, Error> {
     if instruction.is_empty() {
         return Err(Error::api(if into_lyrics { t("Say how to change them in the How to change box first.") } else { t("Say what to change, for example: make the chorus rhyme.") }));
     }
-    if !into_lyrics {
-        keep_words(&lyrics, state);
+    let form = form_of(request);
+    if into_lyrics {
+        state.cover_forms.insert(form);
+    } else {
+        keep_words(form, &lyrics, state);
     }
-    state.then.push(Command::Cowrite { lyrics, instruction, title: raw("title"), style: raw("style"), to_form: into_lyrics });
+    state.then.push(Command::Cowrite { lyrics, instruction, title: raw("title"), style: raw("style"), form });
     Ok(say(t("Rewriting the lyrics.")))
 }
 
-pub fn boosted(style: &str) -> Value {
-    fill(json!({ "style": style }), json!({}), tf("Style boosted: {0}", &[&style]))
+pub fn boosted(style: &str, form: FormId) -> Value {
+    fill(form, json!({ "style": style }), json!({}), tf("Style boosted: {0}", &[&style]))
 }
 
-pub fn ideas(ideas: &[String]) -> Value {
+pub fn ideas(ideas: &[String], form: FormId) -> Value {
     if ideas.is_empty() {
         return say(t("Suno has no style ideas right now."));
     }
-    let choices = ideas.iter().map(|idea| json!({ "label": idea, "fill": fill(json!({ "style": idea }), json!({}), tf("Style: {0}", &[idea])) })).collect();
-    choose(t("Style ideas. Pick one to put it in the Style box."), choices)
+    let choices = ideas.iter().map(|idea| json!({ "label": idea, "fill": fill(form, json!({ "style": idea }), json!({}), tf("Style: {0}", &[idea])) })).collect();
+    choose(form, t("Style ideas. Pick one to put it in the Style box."), choices)
 }
 
 /// Written lyrics go straight into the Lyrics box; their title goes in Title when that's empty.
-pub fn written(title: Option<String>, text: &str) -> Value {
+pub fn written(title: Option<String>, text: &str, form: FormId) -> Value {
     let title = title.map(|title| title.trim().to_string()).filter(|title| !title.is_empty());
-    fill(json!({ "lyrics": text }), title.map_or_else(|| json!({}), |title| json!({ "title": title })), t("New lyrics are in the Lyrics box. Back to my words undoes it."))
+    fill(form, json!({ "lyrics": text }), title.map_or_else(|| json!({}), |title| json!({ "title": title })), t("New lyrics are in the Lyrics box. Back to my words undoes it."))
 }
 
-/// The rewritten words replace the Lyrics box. `into_lyrics`: asked for by the Cover form, whose Back to the
-/// original words undoes it; otherwise Create's Back to my words does.
-pub fn cowritten(text: &str, into_lyrics: bool) -> Value {
-    let said = if into_lyrics { t("New lyrics are in the Lyrics box. Back to the original words undoes it.") } else { t("New lyrics are in the Lyrics box. Back to my words undoes it.") };
-    fill(json!({ "lyrics": text }), json!({}), said)
+/// The rewritten words replace the Lyrics box. In a Cover form, Back to the original words undoes it; in Create,
+/// Back to my words does.
+pub fn cowritten(text: &str, form: FormId, state: &State) -> Value {
+    let said = if state.cover_forms.contains(&form) { t("New lyrics are in the Lyrics box. Back to the original words undoes it.") } else { t("New lyrics are in the Lyrics box. Back to my words undoes it.") };
+    fill(form, json!({ "lyrics": text }), json!({}), said)
 }
 
 // ── Lyrics drafts ───────────────────────────────────────────────────
 
 /// Drafts from Suno's lyrics editor. The first line saves the Lyrics box as a new draft; a draft offers
 /// putting it in the Lyrics box, saving the Lyrics box into it, renaming and deleting.
-pub fn drafts(drafts: Vec<LyricsDraft>, state: &mut State) -> Value {
+pub fn drafts(drafts: Vec<LyricsDraft>, form: FormId, state: &mut State) -> Value {
     let title = if drafts.is_empty() {
         t("Lyrics drafts. You have none on Suno yet.")
     } else {
@@ -157,7 +169,7 @@ pub fn drafts(drafts: Vec<LyricsDraft>, state: &mut State) -> Value {
     })];
     choices.extend(drafts.iter().map(|draft| json!({ "label": draft.spoken_text(), "request": { "op": "draft", "id": draft.id } })));
     state.drafts = drafts;
-    choose(title, choices)
+    choose(form, title, choices)
 }
 
 fn draft_asked(op: &str, request: &Value, state: &mut State) -> Result<Value, Error> {
@@ -192,9 +204,9 @@ fn draft_asked(op: &str, request: &Value, state: &mut State) -> Result<Value, Er
                     "confirm": { "text": tf("Delete the draft {0} from Suno? This can't be undone.", &[&name]), "ok": t("Delete draft") },
                 }),
             ];
-            return Ok(choose(draft.spoken_text(), choices));
+            return Ok(choose(form_of(request), draft.spoken_text(), choices));
         }
-        "draft_text" => state.then.push(Command::DraftText { draft }),
+        "draft_text" => state.then.push(Command::DraftText { draft, form: form_of(request) }),
         "save_draft" => {
             if lyrics.trim().is_empty() {
                 return Err(Error::api(t("The Lyrics box is empty, so there's nothing to save.")));
@@ -223,11 +235,11 @@ fn new_draft(request: &Value, state: &mut State) -> Result<Value, Error> {
 }
 
 /// A draft's words, into the Lyrics box; its title into Title when that's empty.
-pub fn draft_text(draft: &LyricsDraft, text: Option<String>) -> Value {
+pub fn draft_text(draft: &LyricsDraft, text: Option<String>, form: FormId) -> Value {
     let Some(text) = text.filter(|text| !text.trim().is_empty()) else { return say(t("That draft has no lyrics yet.")) };
     let title = draft.title.trim();
     let if_empty = if title.is_empty() { json!({}) } else { json!({ "title": title }) };
-    fill(json!({ "lyrics": text }), if_empty, tf("Lyrics from {0} are in the Lyrics box.", &[&draft.spoken_text()]))
+    fill(form, json!({ "lyrics": text }), if_empty, tf("Lyrics from {0} are in the Lyrics box.", &[&draft.spoken_text()]))
 }
 
 #[cfg(test)]
@@ -250,48 +262,62 @@ mod tests {
         assert!(asked("boost_style", &json!({ "values": { "style": " " } }), &mut state).is_err());
         asked("boost_style", &json!({ "values": { "style": "folk", "lyrics": "La la", "instrumental": true } }), &mut state).unwrap();
         assert!(matches!(state.then.pop(), Some(Command::BoostStyle { lyrics: None, instrumental: true, .. })));
-        let boosted = boosted("folk, warm");
-        assert_eq!((&boosted["event"], &boosted["fields"]["style"]), (&json!("fill"), &json!("folk, warm")));
+        let boosted = boosted("folk, warm", 3);
+        assert_eq!((&boosted["event"], &boosted["form"], &boosted["fields"]["style"]), (&json!("fill"), &json!(3), &json!("folk, warm")));
+    }
+
+    #[test]
+    fn two_open_forms_each_get_their_own_answers_and_earlier_words() {
+        let mut state = state();
+        let ask = |form: u32, lyrics: &str| json!({ "op": "cowrite", "into": "create", "form": form, "values": { "lyrics": lyrics, "cowrite": "rhyme" } });
+        asked("cowrite", &ask(1, "One"), &mut state).unwrap();
+        asked("cowrite", &ask(2, "Two"), &mut state).unwrap();
+        assert!(matches!(&state.then[..], [Command::Cowrite { form: 1, .. }, Command::Cowrite { form: 2, .. }]));
+        assert_eq!(cowritten("Uno", 1, &state)["form"], 1);
+        let back = |form: u32, state: &mut State| asked("lyrics_back", &json!({ "form": form, "values": {} }), state).unwrap();
+        assert_eq!(back(1, &mut state)["fields"]["lyrics"], "One");
+        assert_eq!(back(2, &mut state)["fields"]["lyrics"], "Two");
+        assert_eq!(back(2, &mut state)["event"], "say", "once only");
+        assert_eq!(ideas(&["folk".into()], 2)["form"], 2);
+        assert_eq!(drafts(vec![draft()], 1, &mut state)["form"], 1);
+        assert_eq!(asked("draft", &json!({ "id": "d1", "form": 1, "values": {} }), &mut state).unwrap()["form"], 1);
     }
 
     #[test]
     fn rewritten_lyrics_go_where_the_form_asked() {
         let mut state = state();
-        let create = json!({ "op": "cowrite", "into": "create", "values": { "lyrics": "La la", "cowrite": "rhyme" } });
+        let create = json!({ "op": "cowrite", "into": "create", "form": 1, "values": { "lyrics": "La la", "cowrite": "rhyme" } });
         asked("cowrite", &create, &mut state).unwrap();
-        assert!(matches!(state.then.last(), Some(Command::Cowrite { to_form: false, .. })));
-        assert!(cowritten("Fa la", false)["fields"]["lyrics"] == "Fa la");
-        let back = asked("lyrics_back", &json!({ "values": {} }), &mut state).unwrap();
-        assert_eq!(back["fields"]["lyrics"], "La la", "Back to my words puts back what the box held");
-        assert_eq!(asked("lyrics_back", &json!({ "values": {} }), &mut state).unwrap()["event"], "say", "once only");
-        let cover = json!({ "op": "cowrite", "into": "lyrics", "values": { "lyrics": "La la", "cowrite": "rhyme" } });
+        let cover = json!({ "op": "cowrite", "into": "lyrics", "form": 2, "values": { "lyrics": "La la", "cowrite": "rhyme" } });
         assert!(asked("cowrite", &cover, &mut state).is_err(), "the Cover form's box is How to change");
-        let cover = json!({ "op": "cowrite", "into": "lyrics", "values": { "lyrics": "La la", "change": "rhyme" } });
+        let cover = json!({ "op": "cowrite", "into": "lyrics", "form": 2, "values": { "lyrics": "La la", "change": "rhyme" } });
         asked("cowrite", &cover, &mut state).unwrap();
-        assert!(matches!(state.then.last(), Some(Command::Cowrite { to_form: true, .. })));
-        assert!(cowritten("Fa la", true)["fields"]["lyrics"] == "Fa la");
-        assert_eq!(state.then.len(), 2);
+        assert!(matches!(&state.then[..], [Command::Cowrite { form: 1, .. }, Command::Cowrite { form: 2, .. }]));
+        let (in_create, in_cover) = (cowritten("Fa la", 1, &state), cowritten("Fa la", 2, &state));
+        assert_eq!((&in_create["fields"]["lyrics"], &in_cover["fields"]["lyrics"]), (&json!("Fa la"), &json!("Fa la")));
+        assert_ne!(in_create["said"], in_cover["said"], "each says how to undo it in that form");
+        assert_eq!(asked("lyrics_back", &json!({ "form": 1, "values": {} }), &mut state).unwrap()["fields"]["lyrics"], "La la", "what the box held");
     }
 
     #[test]
     fn written_lyrics_bring_a_title_only_for_an_empty_title_box() {
-        let written = written(Some(" Rain ".into()), "La la");
+        let written = written(Some(" Rain ".into()), "La la", 1);
         assert_eq!((&written["fields"]["lyrics"], &written["if_empty"]["title"]), (&json!("La la"), &json!("Rain")));
-        assert_eq!(super::written(None, "La la")["if_empty"], json!({}));
+        assert_eq!(super::written(None, "La la", 1)["if_empty"], json!({}));
     }
 
     #[test]
     fn style_ideas_are_offered_to_pick_one() {
-        let offered = ideas(&["folk".into(), "jazz".into()]);
+        let offered = ideas(&["folk".into(), "jazz".into()], 1);
         assert_eq!(offered["event"], "choose");
         assert_eq!(offered["choices"][1]["fill"]["fields"]["style"], "jazz");
-        assert_eq!(ideas(&[])["event"], "say");
+        assert_eq!(ideas(&[], 1)["event"], "say");
     }
 
     #[test]
     fn a_draft_offers_what_can_be_done_with_it() {
         let mut state = state();
-        let list = drafts(vec![draft()], &mut state);
+        let list = drafts(vec![draft()], 1, &mut state);
         assert_eq!(list["choices"].as_array().unwrap().len(), 2, "a new draft, then the one there is");
         let empty_box = asked("draft", &json!({ "id": "d1", "values": { "lyrics": "" } }), &mut state).unwrap();
         assert!(empty_box["choices"][0].get("confirm").is_none(), "nothing in the Lyrics box to replace");
@@ -308,8 +334,8 @@ mod tests {
 
     #[test]
     fn a_draft_with_words_fills_the_lyrics_box() {
-        let filled = draft_text(&draft(), Some("La la".into()));
+        let filled = draft_text(&draft(), Some("La la".into()), 1);
         assert_eq!((&filled["fields"]["lyrics"], &filled["if_empty"]["title"]), (&json!("La la"), &json!("Rain")));
-        assert_eq!(draft_text(&draft(), Some(" ".into()))["event"], "say");
+        assert_eq!(draft_text(&draft(), Some(" ".into()), 1)["event"], "say");
     }
 }

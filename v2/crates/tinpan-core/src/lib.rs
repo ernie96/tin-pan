@@ -33,6 +33,7 @@ pub mod playlist;
 pub mod report;
 pub mod secrets;
 pub mod studio;
+pub mod times;
 pub mod update;
 pub mod upload;
 pub mod voice;

@@ -11,11 +11,13 @@ final class ListenViewController: UIViewController {
     private let other: String
     private let minSeconds: Int
     private let status = UILabel()
+    private let scroller = FieldsView()
     private let page = UIStackView()
     private var player: AVPlayer?
     private var current = -1
     private var heard: [Int]
     private var done = false
+    private var opened = false
     private var inFront = false
     private var timer: Timer?
     private var listener = 0
@@ -51,7 +53,6 @@ final class ListenViewController: UIViewController {
         status.font = .preferredFont(forTextStyle: .footnote)
         page.axis = .vertical
         page.spacing = 8
-        let scroller = UIScrollView()
         page.translatesAutoresizingMaskIntoConstraints = false
         scroller.addSubview(page)
         NSLayoutConstraint.activate([
@@ -80,7 +81,7 @@ final class ListenViewController: UIViewController {
         navigationItem.leftBarButtonItem = UIBarButtonItem(title: Core.text("cancel"), style: .plain, target: self, action: #selector(leave))
         updateShown()
         // What was playing waits, so the songs to rate can be heard.
-        Playback.pauseIfPlaying()
+        Playback.rating = true
         listener = Core.listen { [weak self] event in
             guard let self, self.inFront else { return }
             switch event.str("event") {
@@ -99,8 +100,15 @@ final class ListenViewController: UIViewController {
         super.viewDidAppear(animated)
         inFront = true
         Core.formShowing = true
-        // "Rating sent.", for the one before: this screen is in front when it's said.
-        say(task.str("said"), level: "")
+        // "Rating sent.", for the one before: this screen is in front when it's said. Once, not again each time a
+        // page over this one closes.
+        guard !opened else { return }
+        opened = true
+        let said = task.str("said")
+        Core.remember(said)
+        guard Core.spoken("") else { return }
+        status.text = said
+        Core.announceAfterOpening(said)
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -144,7 +152,11 @@ final class ListenViewController: UIViewController {
         }
         player?.pause()
         let path = task.list("songs")[i].str("path")
-        guard FileManager.default.fileExists(atPath: path) else { return say(texts.str("didnt_play"), level: "") }
+        guard FileManager.default.fileExists(atPath: path) else {
+            player = nil
+            current = -1
+            return say(Core.text("didnt_play"), level: "error")
+        }
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
         try? AVAudioSession.sharedInstance().setActive(true)
         let made = AVPlayer(url: URL(fileURLWithPath: path))
@@ -155,14 +167,13 @@ final class ListenViewController: UIViewController {
 
     /// Each second a song plays counts; once it's been heard long enough, that's said once.
     private func tick() {
-        guard let player, current >= 0, player.rate > 0 else {
-            if player?.currentItem?.status == .failed {
-                self.player = nil
-                current = -1
-                say(texts.str("didnt_play"), level: "")
-            }
-            return
+        guard let player, current >= 0 else { return }
+        if player.currentItem?.status == .failed {
+            self.player = nil
+            current = -1
+            return say(Core.text("didnt_play"), level: "error")
         }
+        guard player.rate > 0 else { return }
         heard[current] += 1
         if heard[current] == minSeconds {
             say(texts.str("heard").replacingOccurrences(of: "{0}", with: task.list("songs")[current].str("letter")), level: "")
@@ -205,7 +216,7 @@ final class ListenViewController: UIViewController {
                 picker.accessibilityValue = items[at]
             }
             show()
-            picker.addAction(UIAction { [weak self] _ in
+            picker.addAction(UIAction { [weak self, weak picker] _ in
                 let sheet = UIAlertController(title: question.str("label"), message: nil, preferredStyle: .actionSheet)
                 for (i, item) in items.enumerated() {
                     sheet.addAction(UIAlertAction(title: item, style: .default) { _ in
@@ -239,6 +250,7 @@ final class ListenViewController: UIViewController {
         default:
             let words = UITextView()
             words.font = .preferredFont(forTextStyle: .body)
+            words.inputAccessoryView = scroller.keyboardBar
             words.accessibilityLabel = question.str("label")
             words.layer.borderWidth = 1
             words.layer.borderColor = UIColor.separator.cgColor
@@ -257,6 +269,7 @@ final class ListenViewController: UIViewController {
         if allowOther && question.str("kind") != "text" {
             let box = UITextField()
             box.borderStyle = .roundedRect
+            box.inputAccessoryView = scroller.keyboardBar
             box.accessibilityLabel = question.str("other_label")
             let named = label(question.str("other_label"))
             page.addArrangedSubview(named)
@@ -321,9 +334,9 @@ final class ListenViewController: UIViewController {
     }
 
     /// Left without sending or skipping: Suno gives the task to someone else, or again later.
-    /// VoiceOver's escape (a two-finger scrub) is Cancel.
+    /// VoiceOver's escape (a two-finger scrub) is Cancel; with the keyboard up it only puts that away.
     override func accessibilityPerformEscape() -> Bool {
-        leave()
+        if view.typing { view.endEditing(true) } else { leave() }
         return true
     }
 
@@ -337,8 +350,9 @@ final class ListenViewController: UIViewController {
         timer?.invalidate()
         player?.pause()
         player = nil
+        Playback.rating = false
         Core.unlisten(listener)
-        dismiss(animated: true)
+        closePage()
     }
 
     /// Says one line, at the speech level Settings allows for it.

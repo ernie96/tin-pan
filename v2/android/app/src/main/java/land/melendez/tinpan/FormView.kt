@@ -42,11 +42,8 @@ class FormView(private val activity: Activity, form: JSONObject, private val hos
         /** The form's own request was taken. */
         fun sent()
 
-        /**
-         * A file to choose, of `mime`, kept in the app's own `folder`: `done` gets its name there. Only a form on a
-         * page of its own (Settings) has one to offer.
-         */
-        fun pick(mime: String, folder: String, done: (String) -> Unit) {}
+        /** A file to choose, of `mime`, kept in the app's own `folder`: `done` gets its name there. */
+        fun pick(mime: String, folder: String, done: (String) -> Unit)
     }
 
     val title: String = form.optString("title")
@@ -69,8 +66,8 @@ class FormView(private val activity: Activity, form: JSONObject, private val hos
     /** When the form's own request last went: a second press straight after (a double tap) isn't sent again. */
     private var sentAt = 0L
 
-    /** This form's own answer, which Core hands it as the form that asked: boxes filled in, or lines to pick from. */
-    private val answered: (JSONObject) -> Unit = { event ->
+    /** This form's number, which its requests carry; what they asked for comes back here, to fill in or pick from. */
+    private val number = Core.openForm { event ->
         if (event.optString("event") == "fill") fill(event) else if (host.showing) choose(event) else chooseLater = event
     }
 
@@ -117,7 +114,7 @@ class FormView(private val activity: Activity, form: JSONObject, private val hos
     fun close() {
         Core.unlisten(heard)
         // Answers still on their way come to nothing here, and don't go to another form.
-        Core.stopWaiting(answered)
+        Core.closeForm(number)
         dialog?.dismiss()
         dialog = null
     }
@@ -189,7 +186,7 @@ class FormView(private val activity: Activity, form: JSONObject, private val hos
                         else -> setSingleLine()
                     }
                     setText(field.optString("value"))
-                    // Filled by Tin Pan, not typed (Generated lyrics): it can still be read and selected.
+                    // Filled by Tin Pan, not typed (a lyrics mashup): it can still be read and selected.
                     if (field.optBoolean("read_only")) {
                         keyListener = null
                         setTextIsSelectable(true)
@@ -222,7 +219,7 @@ class FormView(private val activity: Activity, form: JSONObject, private val hos
     private fun filled(request: JSONObject): JSONObject {
         val all = JSONObject()
         for ((id, value) in values) all.put(id, value())
-        return JSONObject(request.toString()).put("values", all)
+        return JSONObject(request.toString()).put("values", all).put("form", number)
     }
 
     /** The form's own request; the host decides what follows once it's taken. */
@@ -255,13 +252,7 @@ class FormView(private val activity: Activity, form: JSONObject, private val hos
         if (request == null) return
         val ask = wanted.optJSONObject("ask")
         val confirm = wanted.optJSONObject("confirm")
-        val go = { sent: JSONObject ->
-            // Counted before its answer can come: an answer that needed no waiting is posted to come after this.
-            when (val refused = Core.ask(filled(sent))) {
-                null -> Core.waitFor(answered)
-                else -> host.say(refused, "error")
-            }
-        }
+        val go = { sent: JSONObject -> Core.ask(filled(sent))?.let { refused -> host.say(refused, "error") } }
         when {
             ask != null -> {
                 val line = EditText(activity).apply {
@@ -308,7 +299,7 @@ class FormView(private val activity: Activity, form: JSONObject, private val hos
         event.optJSONObject("if_empty")?.let { fields ->
             for (id in fields.keys()) editors[id]?.takeIf { it.text.isBlank() }?.setText(fields.optString(id))
         }
-        // Said only when it went in: a form without that box (no Generated lyrics in Extend) has nothing to say.
+        // Said only when it went in: a form without that box has nothing to say.
         if (filled) host.say(event.optString("said"))
     }
 

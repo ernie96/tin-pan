@@ -1,7 +1,7 @@
 //! Updates and the message about Tin Pan, as the desktop has them where it can't install an update itself: a
 //! quiet check at start (when Settings allows it) that speaks only of a version you haven't declined, Check for
 //! updates, which always answers, and the release page opened for the new version. A release counts for the
-//! phone only when it has a TinPan.apk (tinpan-core's update.rs). The message is shown once, when its number is
+//! phone only when it has a TinPan.apk, or a TinPan.ipa on an iPhone (tinpan-core's update.rs). The message is shown once, when its number is
 //! higher than the last one shown.
 
 use serde_json::{Value, json};

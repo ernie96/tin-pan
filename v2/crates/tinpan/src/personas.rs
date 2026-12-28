@@ -8,7 +8,7 @@ use tinpan_core::personas::{ModelBase, PendingModel, PersonaDetails, PersonaList
 use tinpan_core::playlist::Playlist;
 
 use crate::form::{self, Field, Value};
-use crate::net::Command;
+use crate::net::{Command, FormId};
 use crate::tool_form::ToolForm;
 use crate::{App, dialogs, speech, with_app};
 
@@ -159,14 +159,11 @@ impl App {
             fields.push(Field::choice("_Base model", bases.iter().map(|b| b.name.clone()).collect(), bases.iter().position(|b| b.is_default).unwrap_or(0)));
         }
         let intro = t("Suno learns your sound from the finished songs you made in a playlist (6 to 100 of them), and the new model joins your model list when it's trained. Your plan has to include custom models.");
-        if !form::show(&self.frame, &t("Train a custom model"), &intro, &t("Train"), &mut fields) {
+        let named = |fields: &[Field]| if fields[1].text().is_empty() { Err(t("Give the model a name.")) } else { Ok(()) };
+        if !form::show_checked(&self.frame, &t("Train a custom model"), &intro, &t("Train"), &mut fields, named) {
             return;
         }
         let name = fields[1].text();
-        if name.is_empty() {
-            speech::say(&t("Give the model a name."));
-            return;
-        }
         let base = fields.get(2).and_then(|f| bases.get(f.selected())).map(|b| b.key.clone());
         let playlist = playlists[fields[0].selected()].id.clone();
         self.net.send(Command::TrainModel { playlist_id: playlist, name, base });
@@ -192,15 +189,15 @@ impl App {
                 return;
             }
             with_app(|app| {
-                app.form_text = Some(result);
+                let form = app.box_for_answer(result);
                 speech::say(&t("Mashing up the lyrics."));
-                app.net.send(Command::Mashup { first: a, second: b });
+                app.net.send(Command::Mashup { first: a, second: b, form });
             });
         });
     }
 
-    pub(crate) fn mashup_done(&mut self, text: &str) {
-        if let Some(target) = self.form_box() {
+    pub(crate) fn mashup_done(&mut self, text: &str, form: FormId) {
+        if let Some(target) = self.form_box(form) {
             target.set_value(&text.replace('\n', "\r\n"));
             speech::say(&t("The mashup is in the Mashup box."));
         }

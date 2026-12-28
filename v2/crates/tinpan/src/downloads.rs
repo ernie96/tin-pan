@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
+use tinpan_core::Error;
 use tinpan_core::cleanup;
 use tinpan_core::clip::SunoClip;
 use tinpan_core::config::CleanupConfig;
@@ -25,6 +26,9 @@ pub fn folder(chosen: &str) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+/// The types a downloaded song's file can have.
+const SONG_FILES: [&str; 6] = ["m4a", "mp3", "wav", "flac", "ogg", "webm"];
+
 /// Where a song is saved in this format: the free file's own type for "mp3" (an M4A, usually), keeping
 /// a file that's already there under the other type, as Tin Pan 1 does.
 fn target(clip: &SunoClip, format: &str, dir: &Path) -> PathBuf {
@@ -32,11 +36,11 @@ fn target(clip: &SunoClip, format: &str, dir: &Path) -> PathBuf {
     match format {
         "wav" | "mp4" => in_dir(format),
         _ => {
-            let (url, _) = drm::pick_media_url(clip, true);
+            let (url, _) = drm::pick_media_url(clip);
             let extension = files::extension_of(Some(&url), "m4a");
             let first = in_dir(&extension);
             if first.exists() { return first; }
-            ["mp3", "m4a", "flac", "ogg", "wav"].iter().map(|ext| in_dir(ext)).find(|p| p.is_file()).unwrap_or(first)
+            SONG_FILES.iter().map(|ext| in_dir(ext)).find(|p| p.is_file()).unwrap_or(first)
         }
     }
 }
@@ -68,7 +72,7 @@ impl App {
     /// Download MP3, WAV (only on a paid plan, or one not known yet) or video; Settings decides the clean-up.
     pub(crate) fn download_as(&mut self, format: &str) {
         if format == "wav" && self.is_paid() == Some(false) {
-            speech::say(&t("WAV downloads need Pro or Premier."));
+            speech::say_error(&t("WAV downloads need Pro or Premier."));
             return;
         }
         if format != "mp4" && self.shown().marked_count() > 0 {
@@ -96,7 +100,7 @@ impl App {
         match folder(&self.config.current.audio.download_dir) {
             Ok(dir) => Some(dir),
             Err(message) => {
-                speech::say(&message);
+                speech::say_error(&message);
                 None
             }
         }
@@ -105,9 +109,9 @@ impl App {
     /// The song's file in the download folder, or None after saying it isn't downloaded yet.
     fn downloaded_file(&self, clip: &SunoClip) -> Option<PathBuf> {
         let dir = self.download_folder()?;
-        let downloaded = ["m4a", "mp3", "wav", "flac", "ogg"].iter().map(|e| dir.join(files::for_song(clip.title.as_deref(), &clip.id, e))).find(|p| p.exists());
+        let downloaded = SONG_FILES.iter().map(|e| dir.join(files::for_song(clip.title.as_deref(), &clip.id, e))).find(|p| p.exists());
         if downloaded.is_none() {
-            speech::say(&tf("{0} isn't downloaded yet. Download it first, or use Download, which offers to clean it up.", &[&clip.display_title()]));
+            speech::say_error(&tf("{0} isn't downloaded yet. Download it first, or use Download, which offers to clean it up.", &[&clip.display_title()]));
         }
         downloaded
     }
@@ -129,7 +133,7 @@ impl App {
     pub(crate) fn cleaned(&mut self, title: &str, result: Result<PathBuf, tinpan_core::Error>) {
         match result {
             Ok(_) => speech::say_quietly(&tf("Cleaned up {0}.", &[&title])),
-            Err(e) => speech::say(&e.to_string()),
+            Err(e) => speech::say_error(&e.to_string()),
         }
     }
 
@@ -271,7 +275,7 @@ impl App {
     /// The free file was refused: offers Suno's own download, saying what it costs, as Tin Pan 1 does.
     pub(crate) fn download_failed(&mut self, clip: SunoClip, format: String, path: PathBuf, error: &str, offer: bool, clean: Option<CleanupConfig>) {
         if !offer {
-            speech::say(error);
+            speech::say_error(error);
             return;
         }
         let left = self.billing.as_ref().and_then(|b| b.download_usage.as_ref()).and_then(tinpan_core::billing::DownloadUsage::remaining);
@@ -328,11 +332,11 @@ impl App {
     }
 
     /// Whether a watermark was taken out of a downloaded file.
-    pub(crate) fn watermark_stripped(&mut self, title: &str, removed: bool) {
-        if removed {
-            speech::say(&tf("Removed Suno watermark from {0}.", &[&title]));
-        } else {
-            speech::say(&t("No Suno watermark found."));
+    pub(crate) fn watermark_stripped(&mut self, title: &str, copy: Result<Option<PathBuf>, Error>) {
+        match copy {
+            Ok(Some(_)) => speech::say(&tf("Removed Suno watermark from {0}.", &[&title])),
+            Ok(None) => speech::say(&t("No Suno watermark found.")),
+            Err(e) => speech::say_error(&e.to_string()),
         }
     }
 }

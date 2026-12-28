@@ -25,14 +25,10 @@ fn int(v: &Value, name: &str) -> i64 {
     v.get(name).and_then(sj::as_int).unwrap_or(0)
 }
 
-/// Where you stand: tasks waiting, today's limit, and whether Suno wants the rater profile or a check first.
+/// Where you stand: whether today's limit is reached, and whether Suno wants the rater profile or a check first.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Summary {
-    pub tasks_available: i64,
-    pub credits_waiting: i64,
-    pub credits_processed: i64,
     pub daily_limit_reached: bool,
-    pub next_available_in_seconds: i64,
     pub profile_needed: bool,
     /// Seconds until Suno wants a Turnstile check with a rating; 0 or less means now.
     pub check_due_in_seconds: Option<f64>,
@@ -41,11 +37,7 @@ pub struct Summary {
 impl Summary {
     pub fn read(v: &Value) -> Self {
         Self {
-            tasks_available: int(v, "tasks_available"),
-            credits_waiting: int(v, "credits_waiting"),
-            credits_processed: int(v, "credits_processed"),
             daily_limit_reached: v.get("daily_submit_limit_reached").and_then(Value::as_bool).unwrap_or(false),
-            next_available_in_seconds: int(v, "next_available_in_seconds"),
             profile_needed: v.get("rater_profile_required").and_then(Value::as_bool).unwrap_or(false)
                 && !v.get("rater_profile_completed").and_then(Value::as_bool).unwrap_or(false),
             check_due_in_seconds: v.get("turnstile_due_in_seconds").and_then(Value::as_f64),
@@ -624,7 +616,7 @@ mod tests {
 
     #[test]
     fn the_summary_says_when_the_profile_or_a_check_is_needed() {
-        let summary = Summary::read(&json!({ "tasks_available": 3, "rater_profile_required": true, "rater_profile_completed": false, "turnstile_due_in_seconds": 0 }));
+        let summary = Summary::read(&json!({ "rater_profile_required": true, "rater_profile_completed": false, "turnstile_due_in_seconds": 0 }));
         assert!(summary.profile_needed && summary.check_due());
         let done = Summary::read(&json!({ "rater_profile_required": true, "rater_profile_completed": true, "turnstile_due_in_seconds": 120 }));
         assert!(!done.profile_needed && !done.check_due());

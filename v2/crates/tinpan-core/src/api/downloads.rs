@@ -6,7 +6,7 @@ use std::time::Duration;
 use reqwest::Method;
 use serde_json::{Value, json};
 
-use super::{HOSTS, SunoApi, cant_reach_suno, escape};
+use super::{HOSTS, SunoApi, cant_reach_suno, describe_failure, escape};
 use crate::clip::SunoClip;
 use crate::drm;
 use crate::error::{Error, Result};
@@ -19,8 +19,8 @@ const PREPARING_EVERY: Duration = Duration::from_secs(2);
 const PREPARING_TRIES: u32 = 90;
 
 impl SunoApi {
-    /// Saves a file from Suno's file host to `path`: first as path.part, then renamed, so a broken
-    /// download never looks finished. Only https addresses are used.
+    /// Saves a file from Suno's file host to `path`: under another name until it's whole, so a broken download
+    /// never looks finished. Only https addresses are used.
     pub fn download_to(&self, url: &str, path: &std::path::Path) -> Result<()> {
         if !url.to_ascii_lowercase().starts_with("https://") {
             return Err(Error::api(t("Suno gave a download address this app won't use.")));
@@ -105,7 +105,7 @@ impl SunoApi {
     /// its media_urls, then the rights reply, then the CDN's usual one) decrypted with the content-rights
     /// key. Uses none of the account's downloads.
     pub fn song_audio(&self, clip: &SunoClip) -> Result<Vec<u8>> {
-        let (media_url, encrypted) = drm::pick_media_url(clip, true);
+        let (media_url, encrypted) = drm::pick_media_url(clip);
         if !encrypted && !drm::is_forbidden_decoy(Some(&media_url)) {
             match self.fetch_file(&media_url) {
                 Ok(data) => return Ok(data),
@@ -113,26 +113,13 @@ impl SunoApi {
                 Err(e) => return Err(e),
             }
         }
-        let (token, device_id) = self.token(false)?;
-        let rights = self.fetch_rights(&clip.id, &token, &device_id)?;
+        let (rights, token) = self.fetch_rights(&clip.id)?;
         let url = Some(media_url)
             .filter(|u| encrypted && !drm::is_forbidden_decoy(Some(u)))
             .or_else(|| rights.media_url.clone().filter(|u| !drm::is_forbidden_decoy(Some(u))))
             .unwrap_or_else(|| drm::default_media_url(&clip.id));
         let (key, iv) = drm::unwrap_rights(&rights, &clip.id, Some(&token))?;
-        let mut data = self.fetch_file(&url)?;
-        // A file sent unencrypted though it was listed as encrypted is used as it is.
-        if drm::detect_container(&data) != "unknown" {
-            log::info!("{} came unencrypted", clip.id);
-            return Ok(data);
-        }
-        let sent = drm::first_bytes(&data);
-        drm::apply_aes_ctr(&mut data, &key, &iv)?;
-        if drm::detect_container(&data) == "unknown" {
-            log::warn!("{} decrypted to something that isn't a song file (sent {sent}, decrypted {})", clip.id, drm::first_bytes(&data));
-            return Err(Error::api(t("Suno's song file didn't decode.")));
-        }
-        Ok(data)
+        drm::unlock(self.fetch_file(&url)?, &key, &iv)?.ok_or_else(|| Error::api(t("Suno's song file didn't decode.")))
     }
 
     /// A file from Suno's file host (no sign-in needed there).
@@ -150,21 +137,47 @@ impl SunoApi {
         Ok(response.bytes().map_err(|_| cant_reach_suno())?.to_vec())
     }
 
-    fn fetch_rights(&self, clip_id: &str, token: &str, device_id: &str) -> Result<drm::SunoRights> {
+    /// The song's content rights, and the token they were asked for with, which unlocks them. Turned down, it asks
+    /// once more with a fresh token, as every other request does.
+    fn fetch_rights(&self, clip_id: &str) -> Result<(drm::SunoRights, String)> {
+        let (token, device_id) = self.token(false)?;
+        match self.ask_rights(clip_id, &token, &device_id) {
+            Err(e) if matches!(e.status(), Some(401 | 403)) => {
+                let (token, device_id) = self.token(true)?;
+                Ok((self.ask_rights(clip_id, &token, &device_id)?, token))
+            }
+            other => Ok((other?, token)),
+        }
+    }
+
+    fn ask_rights(&self, clip_id: &str, token: &str, device_id: &str) -> Result<drm::SunoRights> {
         let shapes = [
             json!({ "content_params": { "content_id": clip_id, "content_type": "clip" } }),
             json!({ "content_id": clip_id, "content_type": "clip" }),
             json!({ "content_id": clip_id }),
         ];
-        let mut last_status = 0;
+        let mut last_status = None;
         for host in self.host_order() {
             for body in &shapes {
                 let request = self
                     .request(Method::POST, &format!("{host}/api/mango/rights"), token, device_id, host == HOSTS[0])
                     .header("Content-Type", "application/json")
                     .body(body.to_string());
-                let Ok(response) = request.send() else { continue };
-                last_status = response.status().as_u16();
+                let response = match request.send() {
+                    Ok(response) => response,
+                    // No other body will get through to this host either.
+                    Err(e) => {
+                        log::warn!("Content rights from {host}: {e}");
+                        break;
+                    }
+                };
+                let status = response.status().as_u16();
+                // Asking on, in another shape or elsewhere, only makes Suno's wait longer.
+                if status == 429 {
+                    log::warn!("Content rights for {clip_id}: too many requests");
+                    return Err(Error::api_status(describe_failure(status, ""), status));
+                }
+                last_status = Some(status);
                 if !response.status().is_success() {
                     continue;
                 }
@@ -173,9 +186,10 @@ impl SunoApi {
                 }
             }
         }
-        log::warn!("No content rights for {clip_id} (last answer {last_status})");
-        let status = if last_status == 0 { 403 } else { last_status };
-        Err(download_failed(status))
+        let Some(status) = last_status else { return Err(cant_reach_suno()) };
+        log::warn!("No content rights for {clip_id} (last answer {status})");
+        // "The download failed (200)" would say nothing: Suno answered, without a key.
+        Err(if status < 300 { Error::api(t("Suno didn't send the key for this song's free file.")) } else { download_failed(status) })
     }
 }
 
@@ -183,14 +197,9 @@ fn download_failed(status: u16) -> Error {
     Error::api_status(tf("The download failed ({0}).", &[&status]), status)
 }
 
-/// Writes a file through path.part, renamed into place when it's whole; the part is removed on failure.
 fn write_file(path: &std::path::Path, write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>) -> Result<()> {
-    let part = path.with_file_name(format!(".{}.part", uuid::Uuid::new_v4()));
-    let saved = std::fs::File::create(&part).and_then(|mut file| write(&mut file)).and_then(|()| std::fs::rename(&part, path));
-    if let Err(e) = saved {
-        let _ = std::fs::remove_file(&part);
+    crate::files::write_whole(path, write).map_err(|e| {
         log::warn!("Couldn't save a download: {e}");
-        return Err(Error::Io(t("Couldn't save the file. Check the download folder in Settings.")));
-    }
-    Ok(())
+        Error::Io(t("Couldn't save the file. Check the download folder in Settings."))
+    })
 }

@@ -2,7 +2,7 @@ import Foundation
 
 /// A row as Tin Pan's own code describes it: its line, and for a song, the song and its actions.
 final class Row {
-    var json: Json
+    private(set) var json: Json
 
     init(_ json: Json) { self.json = json }
 
@@ -16,6 +16,11 @@ final class Row {
     /// A row to pick once: its list closes when it's picked.
     var once: Bool { json.bool("once") }
     var actions: [Json] { json.list("actions") }
+
+    /// The song changed (liked, renamed): the row shows it, and keeps what only its own list gives it.
+    func redraw(_ change: Json) {
+        if let drawn = Core.redrawn(json, change) { json = drawn }
+    }
 }
 
 /// A list on screen. The library is the first; Back closes the others.

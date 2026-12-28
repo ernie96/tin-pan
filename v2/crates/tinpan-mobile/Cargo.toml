@@ -7,7 +7,7 @@ license.workspace = true
 repository.workspace = true
 
 [lib]
-# The Android app loads the shared library; the iOS app will link the static one.
+# The Android app loads the shared library; the iPhone app links the static one.
 crate-type = ["lib", "cdylib", "staticlib"]
 
 [dependencies]

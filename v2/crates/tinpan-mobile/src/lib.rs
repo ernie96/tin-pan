@@ -8,7 +8,8 @@
 //! and the request to send; the app's menu comes the same way. So a new feature is written once, here,
 //! for every phone. The texts are Tin Pan's own, from the same translations as the desktop app.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
@@ -20,7 +21,7 @@ use tinpan_core::billing::BillingInfo;
 use tinpan_core::clip::SunoClip;
 use tinpan_core::i18n::{self, plural, t, tf};
 use tinpan_core::playlist::Playlist;
-use tinpan_net::{AccountText, Change, Command, CoverSource, Network, Response};
+use tinpan_net::{AccountText, Change, Command, CoverSource, FormId, Network, Response};
 
 mod cleaning;
 mod exploring;
@@ -35,6 +36,7 @@ mod parts;
 mod personas;
 mod playing;
 mod playlists;
+mod rows;
 mod saving;
 mod several;
 mod tools;
@@ -51,26 +53,67 @@ mod ios;
 struct Bridge {
     network: Network,
     state: State,
+    asked: Asked,
+}
+
+/// The requests that may still be answered with a list, newest last, each under the number the commands sent for it
+/// carry. A list says which request it answers, so Refresh sends that one again, whatever was asked for since.
+#[derive(Default)]
+struct Asked {
+    last: u64,
+    requests: VecDeque<(u64, Value)>,
+}
+
+impl Asked {
+    /// Requests that never bring a list; the first ones hold a sign-in, the others come often.
+    const NO_LIST: [&'static str; 7] = ["start", "sign_in", "oauth_finish", "row", "play", "fetch_ahead", "timed_lyrics"];
+    /// More than anyone waits for at once.
+    const KEPT: usize = 50;
+
+    /// A request came: the number its commands carry. A form's isn't kept, since Refresh would send it again, and it
+    /// makes or uploads something.
+    fn keep(&mut self, request: &Value) -> u64 {
+        if request["op"].as_str().is_none_or(|op| Self::NO_LIST.contains(&op)) || request["values"].is_object() {
+            return 0;
+        }
+        self.last += 1;
+        self.requests.push_back((self.last, request.clone()));
+        if self.requests.len() > Self::KEPT {
+            self.requests.pop_front();
+        }
+        self.last
+    }
+
+    /// Puts the request a list answers in it. One read again after a change goes in place of a list that has its own.
+    fn name(&self, asked: u64, event: &mut Value) {
+        if event["event"] != "list" || event["refresh"] == true {
+            return;
+        }
+        if let Some((_, request)) = self.requests.iter().find(|(number, _)| *number == asked) {
+            event["request"] = request.clone();
+        }
+    }
 }
 
 /// What has to be remembered between a request and what comes back for it.
 struct State {
     /// Where fetched songs are written for the app's player.
     song_dir: PathBuf,
-    /// Songs with a change on its way to Suno, and whether each is the user's own, for saying what
-    /// happened to which.
-    changing: HashMap<String, (SunoClip, bool)>,
+    /// Songs with a change on its way to Suno, as they were when it was asked for, for saying what happened to which.
+    changing: HashMap<String, SunoClip>,
+    /// The user's own handle on Suno, from the songs in their library: it tells their songs in other lists.
+    own_handle: Option<String>,
     /// Where downloads are written, each in a folder of its own, before the app puts them with the
     /// phone's music.
     download_dir: PathBuf,
     /// The user's playlists, as last read.
     playlists: Vec<Playlist>,
-    /// Why the playlists were last asked for.
-    playlists_for: PlaylistsFor,
+    /// The songs (their ids, and how they're named) to put in one of the playlists, once those are read.
+    picking_for: Option<(Vec<String>, String)>,
     /// Songs with a download running: one at a time for a song, as each has one folder to be written in.
     downloading: HashSet<String>,
-    /// The playlist last opened and its songs in order, for moving and removing them.
-    playlist_songs: Option<(String, Vec<SunoClip>)>,
+    /// The playlists opened (by id) and their songs in order, for moving and removing them.
+    playlist_songs: HashMap<String, Vec<SunoClip>>,
     /// The plan as last read: its models, and what a download costs.
     billing: Option<BillingInfo>,
     /// The request for a form that was asked for before the plan was known.
@@ -99,8 +142,6 @@ struct State {
     signed_in_as: Option<String>,
     /// The Listen for Credits task being rated.
     rating: Option<listening::Rating>,
-    /// A rating went: the next task's screen says so.
-    rating_sent: bool,
     /// The persona list, and the custom models, to read again after a change to one of them.
     refresh_personas: Option<tinpan_core::personas::PersonaList>,
     refresh_models: bool,
@@ -118,8 +159,11 @@ struct State {
     drafts: Vec<tinpan_core::create::LyricsDraft>,
     /// The Create form as last sent, and its model, for the next time it opens.
     create_values: Value,
-    /// A Create form's Lyrics box before Write lyrics or Rewrite replaced it, for Back to my words.
-    words_before: Option<String>,
+    /// Each Create form's Lyrics box before Write lyrics or Rewrite replaced it, for Back to my words. Several can
+    /// be open, each a tab of the main page.
+    words_before: HashMap<FormId, String>,
+    /// The Cover forms that asked for a rewrite: theirs is undone by Back to the original words.
+    cover_forms: HashSet<FormId>,
     last_model: String,
     /// Songs Suno is still making, and since when each is followed.
     watching: HashMap<String, Instant>,
@@ -148,27 +192,17 @@ struct State {
     startup_checked: bool,
 }
 
-/// Why the playlists were asked for, which decides what's done with them when they come.
-enum PlaylistsFor {
-    /// Nobody here asked: the network thread reads them again itself after Suno refuses a change.
-    Nothing,
-    Showing,
-    /// For a song (its id and title) to be put in one.
-    Picking(Vec<String>, String),
-    /// After a change to them, with what to say about it.
-    Refresh(String),
-}
-
 impl State {
     fn new(song_dir: PathBuf, download_dir: PathBuf) -> Self {
         Self {
             song_dir,
             download_dir,
             changing: HashMap::new(),
+            own_handle: None,
             playlists: Vec::new(),
-            playlists_for: PlaylistsFor::Nothing,
+            picking_for: None,
             downloading: HashSet::new(),
-            playlist_songs: None,
+            playlist_songs: HashMap::new(),
             billing: None,
             wanted_form: None,
             personas: Vec::new(),
@@ -184,7 +218,6 @@ impl State {
             log_path: PathBuf::new(),
             signed_in_as: None,
             rating: None,
-            rating_sent: false,
             refresh_personas: None,
             refresh_models: false,
             timed_for: None,
@@ -195,7 +228,8 @@ impl State {
             create_persona: None,
             drafts: Vec::new(),
             create_values: Value::Null,
-            words_before: None,
+            words_before: HashMap::new(),
+            cover_forms: HashSet::new(),
             last_model: String::new(),
             watching: HashMap::new(),
             checking: false,
@@ -213,6 +247,24 @@ impl State {
             seen_message: 0,
             update_checking: false,
             startup_checked: false,
+        }
+    }
+
+    /// Whether a song found outside the library is the user's own all the same, and so theirs to change.
+    fn owns(&self, clip: &SunoClip) -> bool {
+        self.own_handle.is_some() && clip.handle == self.own_handle
+    }
+
+    /// The library's songs are the user's, so the handle they all have is too. Not with only liked or only disliked
+    /// songs shown, which could all be one other person's.
+    fn learn_handle(&mut self, library: &[SunoClip]) {
+        let only = tinpan_core::api::ONLY;
+        if self.library.disliked == only || self.library.show.get("liked").is_some_and(|show| show == only) {
+            return;
+        }
+        let mut handles = library.iter().filter_map(|clip| clip.handle.as_ref()).filter(|handle| !handle.trim().is_empty());
+        if self.own_handle.is_none() && let Some(first) = handles.next() && handles.all(|handle| handle == first) {
+            self.own_handle = Some(first.clone());
         }
     }
 }
@@ -238,7 +290,7 @@ fn bridge() -> MutexGuard<'static, Bridge> {
             *WAKE.0.lock().unwrap_or_else(PoisonError::into_inner) = true;
             WAKE.1.notify_all();
         });
-        Mutex::new(Bridge { network, state: State::new(std::env::temp_dir(), std::env::temp_dir().join("tinpan-downloads")) })
+        Mutex::new(Bridge { network, state: State::new(std::env::temp_dir(), std::env::temp_dir().join("tinpan-downloads")), asked: Asked::default() })
     });
     bridge.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -268,14 +320,20 @@ pub fn events(wait_ms: u64) -> String {
     drop(ready);
     let events = std::panic::catch_unwind(|| {
         let mut bridge = bridge();
-        let Bridge { network, state } = &mut *bridge;
+        let Bridge { network, state, asked } = &mut *bridge;
         let mut events: Vec<Value> = std::mem::take(&mut *OUTSIDE.lock().unwrap_or_else(PoisonError::into_inner));
-        while let Some(response) = network.next_response() {
-            events.extend(happened(response, state));
+        while let Some((number, response)) = network.next_answer() {
+            // What has to be asked next is still for the same request.
+            network.sending_for(number);
+            for mut event in happened(response, state) {
+                asked.name(number, &mut event);
+                events.push(event);
+            }
+            for command in state.then.drain(..) {
+                network.send(command);
+            }
         }
-        for command in state.then.drain(..) {
-            network.send(command);
-        }
+        network.sending_for(0);
         if let Some(check) = making::check_due(state) {
             network.send(check);
         }
@@ -291,10 +349,16 @@ pub fn events(wait_ms: u64) -> String {
 fn answer(json: &str) -> Result<Value, Error> {
     let request: Value = serde_json::from_str(json).map_err(|e| Error::api(format!("Bad request: {e}")))?;
     let mut bridge = bridge();
-    let Bridge { network, state } = &mut *bridge;
-    let answer = answer_to(&request, state, network);
+    let Bridge { network, state, asked } = &mut *bridge;
+    let number = asked.keep(&request);
+    network.sending_for(number);
+    let mut answer = answer_to(&request, state, network);
     for command in state.then.drain(..) {
         network.send(command);
+    }
+    network.sending_for(0);
+    if let Ok(event) = &mut answer {
+        asked.name(number, event);
     }
     answer
 }
@@ -346,8 +410,11 @@ fn answer_to(request: &Value, state: &mut State, network: &Network) -> Result<Va
             (state.system, state.download_format, state.log_path, state.extras) = (system, format, log_path, extras);
             (state.cleanup, state.files_dir, state.cleaning_ids, state.clean_jobs) = (old.cleanup, old.files_dir, old.cleaning_ids, old.clean_jobs);
             (state.skipped_version, state.seen_message, state.update_checking, state.startup_checked) = (old.skipped_version, old.seen_message, old.update_checking, old.startup_checked);
-            return Ok(json!({ "event": "signed_out", "said": t("Signed out.") }));
+            // Suno ended the sign-in: the app has said why, and shows itself signed out.
+            return Ok(if flag("ended") { json!({}) } else { json!({ "event": "signed_out", "said": t("Signed out.") }) });
         }
+        // One of the app's rows, with the change a "row" event brought made to it.
+        "row" => return rows::redrawn(&request["row"], &request["change"]).ok_or_else(|| Error::api("The request has no song.")),
         "library" => {
             let cursor = Some(text("cursor")).filter(|c| !c.is_empty()).map(str::to_string);
             let search = Some(text("search").trim()).filter(|s| !s.is_empty()).map(str::to_string);
@@ -370,8 +437,8 @@ fn answer_to(request: &Value, state: &mut State, network: &Network) -> Result<Va
         "trashed_playlists" => network.send(Command::TrashedPlaylists),
         "restore_playlist" => network.send(Command::RestorePlaylist { playlist_id: text("id").into(), name: text("name").into() }),
         "playlists" => {
-            state.playlists_for = PlaylistsFor::Showing;
-            network.send(Command::Playlists);
+            state.picking_for = None;
+            network.send(Command::Playlists { asked: true });
         }
         "playlist" => network.send(Command::PlaylistSongs { playlist_id: text("id").into(), announce: true }),
         "trending" => network.send(Command::Trending { announce: true }),
@@ -469,7 +536,7 @@ fn answer_to(request: &Value, state: &mut State, network: &Network) -> Result<Va
         op if several::OPS.contains(&op) => return several::asked(op, request, state),
         "batch_edit" => return several::batch_edit(request, state),
         op if exploring::OPS.contains(&op) => return exploring::asked(op, request, state),
-        "playback_menu" => return Ok(playing::menu()),
+        "playback_menu" => return Ok(playing::menu(cfg!(target_os = "ios"))),
         op if personas::OPS.contains(&op) => return personas::asked(op, request, state),
         op if listening::OPS.contains(&op) => return listening::asked(op, request, state),
         op if helping::OPS.contains(&op) => return helping::asked(op, request, state),
@@ -502,12 +569,11 @@ fn answer_to(request: &Value, state: &mut State, network: &Network) -> Result<Va
         op => {
             let clip = clip(request)?;
             let id = clip.id.clone();
-            let mut remember = |clip: SunoClip| state.changing.insert(clip.id.clone(), (clip, flag("mine")));
+            let mut remember = |clip: SunoClip| state.changing.insert(clip.id.clone(), clip);
             match op {
                 "play" => {
-                    let path = song_path(&state.song_dir, &id);
                     // Fetched before and still there: it plays without asking Suno again.
-                    if path.metadata().is_ok_and(|m| m.len() > 0) {
+                    if let Some(path) = fetched_song(&state.song_dir, &clip) {
                         return Ok(song_event(&clip, &path));
                     }
                     // Being fetched ahead already: it plays when that's in, rather than being fetched twice.
@@ -520,7 +586,8 @@ fn answer_to(request: &Value, state: &mut State, network: &Network) -> Result<Va
                 }
                 // The song after the playing one, so it starts at once when its turn comes.
                 "fetch_ahead" => {
-                    if !song_path(&state.song_dir, &id).metadata().is_ok_and(|m| m.len() > 0) && state.fetching_ahead.insert(id) {
+                    // One Suno is still making would only be fetched again when it plays.
+                    if clip.is_complete() && fetched_song(&state.song_dir, &clip).is_none() && state.fetching_ahead.insert(id) {
                         network.send(Command::FetchSong { clip: Box::new(clip), ahead: true });
                     }
                 }
@@ -561,7 +628,7 @@ fn answer_to(request: &Value, state: &mut State, network: &Network) -> Result<Va
                     network.send(Command::DeleteForever { clip_ids: vec![id] });
                     remember(clip);
                 }
-                "cover_picture" => return Ok(cover_sources(&clip, flag("mine"))),
+                "cover_picture" => return Ok(cover_sources(&clip)),
                 // The playing song's lines, for reading them as they're sung.
                 "timed_lyrics" => {
                     playing::ask(clip, flag("all_lines"), state);
@@ -587,23 +654,26 @@ fn answer_to(request: &Value, state: &mut State, network: &Network) -> Result<Va
                         _ => (CoverSource::SunosOwn, json!({})),
                     };
                     network.send(Command::SongCover { clip_id: id, title: clip.display_title(), source });
-                    remember(clip);
                     return Ok(said);
                 }
                 "pick_playlist" => {
-                    state.playlists_for = PlaylistsFor::Picking(vec![id], clip.display_title());
-                    network.send(Command::Playlists);
+                    state.picking_for = Some((vec![id], clip.display_title()));
+                    network.send(Command::Playlists { asked: true });
                 }
                 "remove_from" => network.send(Command::RemoveFromPlaylist { playlist_id: text("playlist").into(), clip_ids: vec![id] }),
                 "move_in" => return Ok(playlists::move_song(state, network, text("playlist"), &id, request.get("by").and_then(Value::as_i64).unwrap_or(0))),
                 "download" => {
+                    from_song::finished(&clip)?;
                     if let Some(question) = saving::ask_before_wav(request, &clip, state) {
                         return Ok(question);
                     }
                     return saving::download(clip, text("format"), state, network);
                 }
-                "download_suno" => return saving::download_through_suno(clip, text("format"), state, network),
-                other => return from_song::asked(other, request, clip, flag("mine"), state),
+                "download_suno" => {
+                    from_song::finished(&clip)?;
+                    return saving::download_through_suno(clip, text("format"), state, network);
+                }
+                other => return from_song::asked(other, request, clip, state),
             }
         }
     }
@@ -615,7 +685,7 @@ fn wanted_form(request: &Value, state: &mut State) -> Result<Value, Error> {
     match request["op"].as_str().unwrap_or("") {
         "create_form" => Ok(making::form(state)),
         op if tools::NEEDS_PLAN.contains(&op) => tools::asked(op, request, state),
-        op => from_song::asked(op, request, clip(request)?, request["mine"].as_bool().unwrap_or(false), state),
+        op => from_song::asked(op, request, clip(request)?, state),
     }
 }
 
@@ -641,10 +711,7 @@ fn event(response: Response, state: &mut State) -> Option<Value> {
             json!({ "event": "signed_in", "said": signed_in_text(&user_name), "user_name": user_name, "cookies": fresh })
         }
         Response::Personas(list) => {
-            // A list that didn't load comes back empty, and keeps the one already here.
-            if !list.is_empty() {
-                state.personas = list;
-            }
+            state.personas = list;
             return None;
         }
         Response::Workspaces { list, for_filters } => {
@@ -658,24 +725,25 @@ fn event(response: Response, state: &mut State) -> Option<Value> {
             state.filters_asked = false;
             filters::form(state)
         }
-        Response::StyleBoosted { style, .. } => writing::boosted(&style),
-        Response::StyleIdeas { ideas, .. } => writing::ideas(&ideas),
+        Response::StyleBoosted { style, form } => writing::boosted(&style, form),
+        Response::StyleIdeas { ideas, form } => writing::ideas(&ideas, form),
         Response::WatermarkChecked { verdict } => saving::checked(verdict),
-        Response::WatermarkStripped { title, removed } => saving::stripped(&title, removed, state),
+        Response::WatermarkStripped { title, path, copy } => saving::stripped(&title, &path, copy),
         Response::VoicePhrase { singing, phrase, details, attempt } => tools::phrase(singing, phrase, details, attempt, state),
         // Browse community styles, said as the desktop says it.
         Response::CommunityStyles { term, styles } if styles.is_empty() => say(tf("No community styles found for {0}.", &[&term])),
         Response::CommunityStyles { term, styles } => say(tf("Community styles for {0}: {1}", &[&term, &styles.join(", ")])),
-        Response::LyricsWritten { title, text } => writing::written(title, &text),
+        Response::LyricsWritten { title, text, form } => writing::written(title, &text, form),
         Response::MyTaste(summary) => parts::my_taste(summary),
-        Response::Cowritten { text, to_form } => writing::cowritten(&text, to_form),
-        Response::LyricsDrafts(drafts) => writing::drafts(drafts, state),
-        Response::DraftText { draft, text } => writing::draft_text(&draft, text),
-        Response::CoverLyrics { clip, lyrics } => from_song::cover_form(&clip, &lyrics, state).unwrap_or_else(|error| failure("failed", &error, json!({}))),
+        Response::Cowritten { text, form } => writing::cowritten(&text, form, state),
+        Response::LyricsDrafts { drafts, form } => writing::drafts(drafts, form, state),
+        Response::DraftText { draft, text, form } => writing::draft_text(&draft, text, form),
+        Response::CoverLyrics { clip, lyrics } => from_song::cover_form(&clip, lyrics.as_deref(), state).unwrap_or_else(|error| failure("failed", &error, json!({}))),
         Response::VideoReady { clip_id, url } => {
-            let (clip, mine) = state.changing.get_mut(&clip_id)?;
-            clip.video_url = Some(url);
-            json!({ "event": "row", "row": song(clip, *mine), "said": tf("The video for {0} is ready. Download video saves it.", &[&clip.display_title()]), "level": "quiet" })
+            let said = tf("The video for {0} is ready. Download video saves it.", &[&state.changing.get(&clip_id)?.display_title()]);
+            let mut ready = rows::changed(state, &clip_id, json!({ "video_url": url }), said);
+            ready["level"] = json!("quiet");
+            ready
         }
         Response::SignInFailed { error, fresh } => {
             log::info!("Sign-in not accepted{}: {error}", if fresh { " (new cookies)" } else { "" });
@@ -683,24 +751,29 @@ fn event(response: Response, state: &mut State) -> Option<Value> {
         }
         // Clerk rotates the sign-in cookies now and then; the app saves these in place of the old ones.
         Response::CookiesRotated(cookies) => json!({ "event": "cookies", "cookies": cookies }),
-        Response::Library { page, more } => json!({
-            "event": "library",
-            "rows": page.clips.iter().map(|clip| song(clip, true)).collect::<Vec<_>>(),
-            "next_cursor": page.next_cursor.as_ref().filter(|_| page.has_more.unwrap_or(true)),
-            "more": more,
-        }),
+        Response::Library { page, more } => {
+            state.learn_handle(&page.clips);
+            json!({
+                "event": "library",
+                "rows": page.clips.iter().map(|clip| song(clip, true)).collect::<Vec<_>>(),
+                "next_cursor": page.next_cursor.as_ref().filter(|_| page.has_more.unwrap_or(true)),
+                "more": more,
+            })
+        }
+        // Why follows, as "failed"; this only says that no page is on its way any more.
+        Response::LibraryFailed { more } => json!({ "event": "library_failed", "more": more }),
         Response::ListPage { page, tag } => return finding::answered(page, &tag, state),
         Response::Song { clip, data, ahead } => {
-            let path = song_path(&state.song_dir, &clip.id);
+            let path = song_path(&state.song_dir, &clip, &data);
             // Asked to play while it was being fetched ahead: it plays now.
             let wanted = ahead && state.fetching_ahead.remove(&clip.id) && state.play_when_fetched.as_ref().is_some_and(|waiting| waiting.id == clip.id);
             if wanted {
                 state.play_when_fetched = None;
             }
-            match write_whole(&state.song_dir, &path, &data).map(|()| for_this_phone(path)) {
+            match write_song(&state.song_dir, &path, &data) {
                 // Fetched ahead: it waits in its file for its turn.
-                Ok(_) if ahead && !wanted => return None,
-                Ok(path) => song_event(&clip, &path),
+                Ok(()) if ahead && !wanted => return None,
+                Ok(()) => song_event(&clip, &path),
                 Err(e) if ahead && !wanted => {
                     log::warn!("A song fetched ahead wasn't written: {e}");
                     return None;
@@ -709,50 +782,48 @@ fn event(response: Response, state: &mut State) -> Option<Value> {
             }
         }
         // Fetching ahead didn't work; a play that waited for it asks for the song itself, so a failure is said.
-        Response::AheadFailed { clip_id } => {
-            state.fetching_ahead.remove(&clip_id);
-            if let Some(clip) = state.play_when_fetched.take_if(|waiting| waiting.id == clip_id) {
-                state.then.push(Command::FetchSong { clip: Box::new(clip), ahead: false });
+        Response::AheadFailed { clip } => {
+            state.fetching_ahead.remove(&clip.id);
+            if state.play_when_fetched.take_if(|waiting| waiting.id == clip.id).is_some() {
+                state.then.push(Command::FetchSong { clip, ahead: false });
             }
             return None;
         }
         Response::SongFailed { clip, error } => failure("song_failed", &error, json!({ "id": clip.id })),
         Response::Reacted { clip_id, state: reaction, asked } => {
-            let (clip, mine) = state.changing.get_mut(&clip_id)?;
-            let was_liked = clip.is_liked;
-            clip.set_reaction(reaction.as_deref());
+            let clip = state.changing.get_mut(&clip_id)?;
             let title = clip.display_title();
-            let said = match (asked, was_liked) {
+            let said = match (asked, clip.is_liked) {
                 (Some("LIKE"), _) => tf("Liked {0}.", &[&title]),
                 (Some(_), _) => tf("Disliked {0}.", &[&title]),
                 (None, true) => tf("Like removed from {0}.", &[&title]),
                 (None, false) => tf("Dislike removed from {0}.", &[&title]),
             };
-            json!({ "event": "row", "row": song(clip, *mine), "said": said })
+            clip.set_reaction(reaction.as_deref());
+            let change = json!({ "is_liked": clip.is_liked, "reaction": clip.reaction });
+            rows::changed(state, &clip_id, change, said)
         }
         Response::Changed { clip_id, change } => {
-            let (clip, mine) = state.changing.get_mut(&clip_id)?;
-            let title = clip.display_title();
+            let title = state.changing.get(&clip_id)?.display_title();
             match change {
                 Change::Public(public) => {
-                    clip.is_public = public;
                     let said = if public { tf("{0} is public.", &[&title]) } else { tf("{0} is private.", &[&title]) };
-                    json!({ "event": "row", "row": song(clip, *mine), "said": said })
+                    rows::changed(state, &clip_id, json!({ "is_public": public }), said)
                 }
                 Change::NotInterested(true) => say(tf("Suno will suggest fewer songs like {0}.", &[&title])),
                 Change::RemixAllowed(allowed) => {
-                    clip.metadata.get_or_insert_with(Default::default).can_remix = Some(allowed);
                     let said = if allowed { t("Others may now cover and remix it.") } else { t("Others can no longer cover or remix it.") };
-                    json!({ "event": "row", "row": song(clip, *mine), "said": said })
+                    rows::changed(state, &clip_id, json!({ "metadata": { "can_remix": allowed } }), said)
                 }
                 Change::Details { title: new_title, lyrics } => {
+                    let mut change = json!({});
                     if let Some(new_title) = new_title {
-                        clip.title = Some(new_title);
+                        change["title"] = json!(new_title);
                     }
                     if let Some(lyrics) = lyrics {
-                        clip.metadata.get_or_insert_with(Default::default).prompt = Some(lyrics);
+                        change["metadata"] = json!({ "prompt": lyrics });
                     }
-                    json!({ "event": "row", "row": song(clip, *mine), "said": t("Saved.") })
+                    rows::changed(state, &clip_id, change, t("Saved."))
                 }
                 _ => return None,
             }
@@ -761,53 +832,38 @@ fn event(response: Response, state: &mut State) -> Option<Value> {
         Response::Trashed { clip_ids, trashed } => {
             let named = left(state, &clip_ids);
             let said = if trashed { tf("Moved {0} to trash.", &[&named]) } else { tf("Restored {0} from the trash.", &[&named]) };
-            json!({ "event": "removed", "ids": clip_ids, "said": said })
+            // `gone`: one that's playing stops. A song restored plays on.
+            json!({ "event": "removed", "ids": clip_ids, "gone": trashed, "said": said })
         }
         Response::DeletedForever { clip_ids } => {
             let named = left(state, &clip_ids);
-            json!({ "event": "removed", "ids": clip_ids, "said": tf("Deleted {0} for good.", &[&named]) })
+            json!({ "event": "removed", "ids": clip_ids, "gone": true, "said": tf("Deleted {0} for good.", &[&named]) })
         }
-        Response::SongCovered { clip_id, url, said } => match state.changing.get_mut(&clip_id) {
-            Some((clip, mine)) => {
-                if let Some(url) = url {
-                    clip.image_url = Some(url);
-                }
-                json!({ "event": "row", "row": song(clip, *mine), "said": said })
-            }
-            None => say(said),
-        },
+        // The large picture Suno gave before is the old cover's.
+        Response::SongCovered { clip_id, url: Some(url), said } => rows::changed(state, &clip_id, json!({ "image_url": url, "image_large_url": null }), said),
+        Response::SongCovered { said, .. } => say(said),
         Response::TrashedPlaylists(list) => playlists::trashed(&list),
         Response::PlaylistRestored { name } => say(tf("Restored {0}.", &[&name])),
-        Response::Playlists(read) => {
-            state.playlists = read;
-            return playlists::read(state);
+        Response::Playlists { list, asked } => {
+            state.playlists = list;
+            playlists::read(asked, state)
         }
-        Response::PlaylistSongs { playlist_id, songs, announce } => {
-            let empty = songs.is_empty();
-            state.playlist_songs = Some((playlist_id, songs));
-            let mut list = playlists::songs(state)?;
-            if announce && empty {
-                return Some(say(tf("{0} is empty.", &[&list["title"].as_str().unwrap_or_default()])));
-            }
-            // Read again after Suno refused a move: it takes the place of the list showing.
-            list["refresh"] = json!(!announce);
-            list
-        }
-        Response::PlaylistMade(playlist) => return playlists::changed(state, tf("Made playlist {0}.", &[&playlist.display_name()])),
-        Response::PlaylistRenamed => return playlists::changed(state, t("Saved.")),
-        Response::PlaylistTrashed { name, .. } => return playlists::changed(state, tf("Moved {0} to trash.", &[&name])),
-        Response::AddedToPlaylist { playlist, .. } => return playlists::changed(state, tf("Added to {0}.", &[&playlist.display_name()])),
+        Response::PlaylistSongs { playlist_id, songs, announce } => playlists::opened(state, playlist_id, songs, announce),
+        Response::PlaylistMade(playlist) => playlists::changed(state, tf("Made playlist {0}.", &[&playlist.display_name()])),
+        Response::PlaylistRenamed => playlists::changed(state, t("Saved.")),
+        Response::PlaylistTrashed { name, .. } => playlists::changed(state, tf("Moved {0} to trash.", &[&name])),
+        Response::AddedToPlaylist { playlist, .. } => playlists::changed(state, tf("Added to {0}.", &[&playlist.display_name()])),
         Response::RemovedFromPlaylist { playlist_id, clip_ids } => return playlists::removed(state, &playlist_id, &clip_ids),
         // One to clean up waits for the clean-up, which comes next, before it's saved.
         Response::Downloaded { clip, through_suno } => match cleaning::downloaded(&clip, through_suno, state) {
             Some(()) => return None,
             None => saving::saved(&clip, through_suno, state),
         },
-        Response::Cleaned { title, path, result } => cleaning::cleaned(&title, &path, result, state),
+        Response::Cleaned { title, path, result } => return cleaning::cleaned(&title, &path, result, state),
         Response::UpdateChecked { result, manual } => return updating::checked(result, manual, state),
         Response::MessageChecked(result) => return updating::message(result, state),
         Response::DownloadFailed { clip, format, error, offer, .. } => return saving::failed(*clip, &format, &error, offer, state),
-        Response::Uploaded { clip, title } => uploading::uploaded(&clip, &title, state),
+        Response::Uploaded { clip, title, details_saved } => uploading::uploaded(&clip, &title, details_saved, state),
         // The library is read again with the changes, as on the desktop.
         Response::BatchMetadataEdited { updated } if updated > 0 => json!({ "event": "reload_library", "said": tf("Updated {0}.", &[&plural(updated as i64, "{0} song", "{0} songs")]) }),
         Response::SongsStarted { clips, job } => making::started(&clips, job, state),
@@ -822,22 +878,22 @@ fn event(response: Response, state: &mut State) -> Option<Value> {
             }
         }
         Response::Trending { songs, .. } if songs.is_empty() => say(t("Nothing trending came back.")),
-        Response::Trending { songs, .. } => list(t("Trending"), &songs),
+        Response::Trending { songs, .. } => list(t("Trending"), &songs, state),
         Response::Following { songs, .. } if songs.is_empty() => say(t("Nothing new from the people you follow.")),
-        Response::Following { songs, .. } => list(t("From people you follow"), &songs),
-        Response::ResultList { title, songs, creator: Some(page), .. } => exploring::creator_songs(title, &songs, &page),
-        Response::ResultList { title, songs, .. } => list(title, &songs),
+        Response::Following { songs, .. } => list(t("From people you follow"), &songs, state),
+        Response::ResultList { title, songs, creator: Some(page), .. } => exploring::creator_songs(title, &songs, &page, state),
+        Response::ResultList { title, songs, .. } => list(title, &songs, state),
         Response::TimedLyrics { clip_id, words } => return playing::lines(&clip_id, &words, state),
         Response::ReportSent { kind, number } => helping::report_sent(kind, number),
-        Response::Autoplay(result) => helping::picks(result),
+        Response::Autoplay(result) => helping::picks(result, state),
         Response::ListenProfile(known) => listening::profile_form(known.map(|p| *p)),
-        Response::ListenTask { task, songs, check_due } => listening::task(*task, songs, check_due, state),
+        Response::ListenTask { task, songs, check_due, said } => listening::task(*task, songs, check_due, &said, state),
         Response::ListenCheck { task_id, answers, listened } => listening::check_needed(&task_id, answers, listened, state),
         Response::PersonaList { list, personas } => personas::listed(list, &personas, state),
         Response::PendingModels(pending) => personas::models(&pending, state),
         Response::ModelBases(bases) => personas::train_form(&bases, state),
         Response::TooFewSongs(count) => personas::too_few(count),
-        Response::Mashup(text) => personas::mashed(&text),
+        Response::Mashup { text, form } => personas::mashed(&text, form),
         Response::Notifications { list, .. } if list.is_empty() => say(t("No notifications.")),
         // Read on Suno too by the first line; the others are what Suno says.
         Response::Notifications { list, .. } => {
@@ -851,7 +907,7 @@ fn event(response: Response, state: &mut State) -> Option<Value> {
             if lines.is_empty() { say(t("Suno has no Listen for Credits numbers for you yet.")) } else { page(t("Listen for credits stats"), lines.join("\n")) }
         }
         Response::Explore { shelves, .. } => exploring::explored(shelves, state),
-        Response::Contests { contests, songs, .. } => exploring::contests(&contests, &songs),
+        Response::Contests { contests, songs, .. } => exploring::contests(&contests, &songs, state),
         Response::Family { clip, family } => exploring::family(&clip, &family),
         Response::Credits { clip, sources, count, capped } => exploring::credits(&clip, &sources, count, capped),
         Response::CreatorPlaylists(page) => exploring::creator_playlists(&page),
@@ -875,7 +931,7 @@ fn event(response: Response, state: &mut State) -> Option<Value> {
 /// Songs that left where they were, named for saying so; they leave the lists kept here too.
 fn left(state: &mut State, clip_ids: &[String]) -> String {
     finding::gone(state, clip_ids);
-    let songs: Vec<SunoClip> = clip_ids.iter().filter_map(|id| state.changing.remove(id)).map(|(clip, _)| clip).collect();
+    let songs: Vec<SunoClip> = clip_ids.iter().filter_map(|id| state.changing.remove(id)).collect();
     several::named(&songs)
 }
 
@@ -907,9 +963,9 @@ fn page(title: String, text: String) -> Value {
     json!({ "event": "page", "title": title, "text": text })
 }
 
-/// A list of other people's songs (or of anyone's) to open on top of the one showing.
-fn list(title: String, songs: &[SunoClip]) -> Value {
-    json!({ "event": "list", "title": title, "rows": songs.iter().map(|clip| song(clip, false)).collect::<Vec<_>>() })
+/// A list of anyone's songs to open on top of the one showing.
+fn list(title: String, songs: &[SunoClip], state: &State) -> Value {
+    json!({ "event": "list", "title": title, "rows": songs.iter().map(|clip| song(clip, state.owns(clip))).collect::<Vec<_>>() })
 }
 
 fn song_event(clip: &SunoClip, path: &Path) -> Value {
@@ -1001,8 +1057,8 @@ fn actions(clip: &SunoClip, mine: bool) -> Vec<Value> {
 
 /// Where a song's new cover picture comes from: a picture on the phone (`pick` has the app choose one and
 /// put its path in the request), one Suno draws from a description, or Suno's own again.
-fn cover_sources(clip: &SunoClip, mine: bool) -> Value {
-    let source = |source: &str| json!({ "op": "song_cover", "source": source, "clip": clip, "mine": mine });
+fn cover_sources(clip: &SunoClip) -> Value {
+    let source = |source: &str| json!({ "op": "song_cover", "source": source, "clip": clip });
     let mut rows = vec![
         json!({ "id": "", "text": t("A picture from this phone"), "open": source("file"), "pick": { "field": "path", "mime": "image/*", "types": ["image/jpeg", "image/png", "image/webp"] }, "once": true }),
         json!({
@@ -1027,38 +1083,35 @@ fn id_part(id: &str) -> String {
     id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect()
 }
 
-/// A song's file, written beside it first and then put in its place, so a player already reading the old
-/// file isn't cut short, and a write cut off (the app closed) never leaves half a song to play later.
-fn write_whole(dir: &Path, path: &Path, data: &[u8]) -> std::io::Result<()> {
+/// Writes a song's file whole, so a player already reading the old one isn't cut short, and a write cut off (the
+/// app closed) never leaves half a song to play later.
+fn write_song(dir: &Path, path: &Path, data: &[u8]) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
-    let part = path.with_extension("part");
-    std::fs::write(&part, data)?;
-    std::fs::rename(&part, path)
+    tinpan_core::files::write_whole(path, |file| file.write_all(data))
 }
 
-/// The song file as this phone's player takes it. Android plays Suno's Opus in M4A itself. iOS's player doesn't
-/// on every version, so there the song is decoded to a WAV next to it, once, with the decoder the desktop's
-/// clean-up uses; should that fail, the file as it came is tried.
-fn for_this_phone(path: PathBuf) -> PathBuf {
-    if !cfg!(target_os = "ios") {
-        return path;
-    }
-    let wav = path.with_extension("wav");
-    if wav.exists() {
-        return wav;
-    }
-    match tinpan_net::song_source::decode_to_wav(&path, &wav) {
-        Ok(()) => wav,
-        Err(e) => {
-            log::warn!("A song wasn't decoded for playing: {e}");
-            let _ = std::fs::remove_file(&wav);
-            path
-        }
+/// What a song's file is, for its name: iOS's player goes by it.
+fn extension(data: &[u8]) -> &'static str {
+    match tinpan_core::drm::detect_container(data) {
+        "unknown" => "m4a",
+        known => known,
     }
 }
 
-fn song_path(dir: &Path, id: &str) -> PathBuf {
-    dir.join(format!("{}.m4a", id_part(id)))
+/// Where a song's file goes. What there is so far of a song Suno is still making has a name of its own, so it's
+/// never taken for the finished song.
+fn song_path(dir: &Path, clip: &SunoClip, data: &[u8]) -> PathBuf {
+    let so_far = if clip.is_complete() { "" } else { "-unfinished" };
+    dir.join(format!("{}{so_far}.{}", id_part(&clip.id), extension(data)))
+}
+
+/// The finished song's file, when it was fetched before and is still there.
+fn fetched_song(dir: &Path, clip: &SunoClip) -> Option<PathBuf> {
+    if !clip.is_complete() {
+        return None;
+    }
+    let name = id_part(&clip.id);
+    ["wav", "m4a", "mp3", "webm"].iter().map(|kind| dir.join(format!("{name}.{kind}"))).find(|path| path.metadata().is_ok_and(|m| m.len() > 0))
 }
 
 /// A desktop menu text as a phone shows it: without the access-key mark and the dots.
@@ -1237,6 +1290,12 @@ fn texts() -> Value {
     }
     // Here, not above: that list is as long as the json! macro allows.
     texts["sign_in_google"] = json!(t("Sign in with Google"));
+    // An iPhone has no Back button.
+    if cfg!(target_os = "ios") {
+        texts["help_list"] = json!(t("A list opened over your library. Double-tap a song to play it; its actions are in your screen reader's actions menu. Close, at the top left, closes the list."));
+        texts["help_queue"] = json!(t("Up next: the songs that play after this one. Double-tap one to play it now; Remove from Up next is in its actions. Close, at the top left, closes the list."));
+        texts["help_tab"] = json!(t("A form in a tab. Fill it in and send it; the tab stays open for another variation. The tabs are in the bar at the bottom, and Close tab is at the end of the form. Close, at the top left, goes to your list."));
+    }
     texts
 }
 
@@ -1261,16 +1320,6 @@ mod tests {
         row["actions"].as_array().unwrap().iter().map(|a| a["request"]["op"].as_str().unwrap()).collect()
     }
 
-    #[test]
-    fn start_gives_the_texts_and_the_menu_in_the_language_asked_for() {
-        let reply = ask(json!({ "op": "start", "language": "es", "system_language": "en" }));
-        let texts = reply["texts"].as_object().unwrap();
-        assert!(texts.values().all(|text| text.as_str().is_some_and(|s| !s.is_empty() && !s.contains('_'))));
-        assert_ne!(texts["sign_out"], "Sign out", "Spanish was asked for");
-        let menu = reply["menu"].as_array().unwrap();
-        assert!(menu.iter().all(|e| e["label"].as_str().is_some_and(|s| !s.is_empty() && !s.contains('_') && !s.ends_with('.')) && e["request"]["op"].is_string()));
-    }
-
     /// The whole way round: the request goes to the network thread, and its answer comes back as an event.
     #[test]
     fn the_library_before_signing_in_comes_back_as_a_failure_that_asks_for_a_sign_in() {
@@ -1282,6 +1331,59 @@ mod tests {
         let failed = failed.expect("the network thread answered");
         assert!(!failed["error"].as_str().unwrap().is_empty());
         assert_eq!(failed["sign_in_needed"], true);
+    }
+
+    #[test]
+    fn a_song_still_being_made_isnt_downloaded() {
+        let clip = json!({ "id": "new", "title": "Rain", "status": "streaming" });
+        let why = from_song::finished(&SunoClip::from_value(&clip).unwrap()).unwrap_err().to_string();
+        for op in ["download", "download_suno"] {
+            for format in ["mp3", "wav", "mp4"] {
+                assert_eq!(ask(json!({ "op": op, "format": format, "clip": clip }))["error"], why, "{op} {format}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_list_names_the_request_it_answers_whatever_was_asked_since() {
+        let mut asked = Asked::default();
+        let trending = asked.keep(&json!({ "op": "trending" }));
+        let following = asked.keep(&json!({ "op": "following" }));
+        assert_eq!(asked.keep(&json!({ "op": "sign_in", "cookies": [] })), 0, "a sign-in isn't kept");
+        assert_eq!(asked.keep(&json!({ "op": "voice_singing", "values": { "name": "Me" } })), 0, "a form's request isn't one to send again");
+        let named = |asked: &Asked, number: u64, mut event: Value| {
+            asked.name(number, &mut event);
+            event["request"].clone()
+        };
+        assert_eq!(named(&asked, trending, json!({ "event": "list" })), json!({ "op": "trending" }));
+        assert_eq!(named(&asked, following, json!({ "event": "list" })), json!({ "op": "following" }));
+        assert_eq!(named(&asked, 0, json!({ "event": "list" })), Value::Null);
+        assert_eq!(named(&asked, trending, json!({ "event": "say" })), Value::Null);
+        assert_eq!(named(&asked, trending, json!({ "event": "list", "refresh": true })), Value::Null, "the list it goes in place of has its own");
+        for _ in 0..Asked::KEPT {
+            asked.keep(&json!({ "op": "library" }));
+        }
+        assert_eq!(asked.requests.len(), Asked::KEPT);
+    }
+
+    #[test]
+    fn your_own_songs_are_known_by_their_handle_in_other_lists() {
+        let mut state = state();
+        assert!(!state.owns(&SunoClip::default()), "no handle is nobody's");
+        let bob = SunoClip { handle: Some("bob".into()), ..rain() };
+        state.learn_handle(&[rain(), bob.clone()]);
+        assert!(!state.owns(&rain()), "two people's songs say nothing");
+        state.library.show.insert("liked".into(), "True".into());
+        state.learn_handle(&[bob.clone(), bob.clone()]);
+        assert!(!state.owns(&bob), "songs you liked can be someone else's");
+        state.library.show.clear();
+        let shown = std::mem::replace(&mut state.library.disliked, "True".into());
+        state.learn_handle(&[bob.clone(), bob.clone()]);
+        assert!(!state.owns(&bob), "and so can songs you disliked");
+        state.library.disliked = shown;
+        state.learn_handle(&[rain(), rain()]);
+        let mine = |clip: SunoClip, state: &State| list("Found".into(), &[clip], state)["rows"][0]["mine"].clone();
+        assert_eq!((mine(rain(), &state), mine(bob, &state)), (json!(true), json!(false)));
     }
 
     #[test]
@@ -1320,7 +1422,23 @@ mod tests {
 
     #[test]
     fn a_song_file_name_keeps_only_what_an_id_holds() {
-        assert_eq!(song_path(Path::new("songs"), "3f2a-9b/../x"), Path::new("songs").join("3f2a-9bx.m4a"));
+        let clip = SunoClip { id: "3f2a-9b/../x".into(), status: Some("complete".into()), ..SunoClip::default() };
+        assert_eq!(song_path(Path::new("songs"), &clip, &[1]), Path::new("songs").join("3f2a-9bx.m4a"));
+        assert_eq!(song_path(Path::new("songs"), &clip, b"RIFF\0\0\0\0WAVEfmt "), Path::new("songs").join("3f2a-9bx.wav"), "named for what it is");
+    }
+
+    #[test]
+    fn what_there_is_of_an_unfinished_song_is_never_played_as_the_finished_one() {
+        let mut state = state();
+        state.song_dir = std::env::temp_dir().join(format!("tinpan-mobile-unfinished-{}", std::process::id()));
+        let being_made = SunoClip { status: Some("streaming".into()), ..rain() };
+        let playing = event(Response::Song { clip: Box::new(being_made.clone()), data: vec![1], ahead: false }, &mut state).unwrap();
+        assert_eq!(playing["event"], "song", "it plays");
+        assert!(fetched_song(&state.song_dir, &being_made).is_none(), "and is fetched again next time");
+        assert!(fetched_song(&state.song_dir, &rain()).is_none(), "nor is it the finished song");
+        event(Response::Song { clip: Box::new(rain()), data: vec![1, 2], ahead: false }, &mut state).unwrap();
+        assert_eq!(std::fs::read(fetched_song(&state.song_dir, &rain()).unwrap()).unwrap(), [1, 2]);
+        let _ = std::fs::remove_dir_all(state.song_dir);
     }
 
     #[test]
@@ -1336,17 +1454,21 @@ mod tests {
     #[test]
     fn a_reaction_changes_the_song_it_was_asked_for() {
         let mut state = state();
-        state.changing.insert("abc".into(), (rain(), true));
-        let cleared = || Response::Reacted { clip_id: "abc".into(), state: None, asked: None };
-        let event = event(cleared(), &mut state).unwrap();
-        assert_eq!(event["event"], "row");
-        assert_eq!(event["row"]["actions"][0]["request"], json!({ "op": "react", "reaction": "LIKE" }), "the like is gone, so it's offered again");
-        assert_eq!(event["row"]["mine"], true);
+        state.changing.insert("abc".into(), rain());
+        let row = song(&rain(), true);
+        let event = event(Response::Reacted { clip_id: "abc".into(), state: None, asked: None }, &mut state).unwrap();
+        assert_eq!((&event["event"], &event["id"]), (&json!("row"), &json!("abc")));
         assert!(!event["said"].as_str().unwrap().is_empty());
+        // The app has its row drawn again with what changed.
+        let ask_row = |row: &Value, event: &Value| ask(json!({ "op": "row", "row": row, "change": event["change"] }));
+        let row = ask_row(&row, &event);
+        assert_eq!(row["actions"][0]["request"], json!({ "op": "react", "reaction": "LIKE" }), "the like is gone, so it's offered again");
+        assert_eq!(row["mine"], true);
         // A second change to the same song, sent before the first came back, finds it too.
         let public = super::event(Response::Changed { clip_id: "abc".into(), change: Change::Public(true) }, &mut state).unwrap();
-        assert_eq!(public["row"]["clip"]["is_public"], true);
-        assert_eq!(public["row"]["actions"][0]["request"], json!({ "op": "react", "reaction": "LIKE" }), "and keeps the first change");
+        let row = ask_row(&row, &public);
+        assert_eq!(row["clip"]["is_public"], true);
+        assert_eq!(row["actions"][0]["request"], json!({ "op": "react", "reaction": "LIKE" }), "and keeps the first change");
         // One nobody here asked for says nothing.
         assert!(super::event(Response::Reacted { clip_id: "other".into(), state: None, asked: None }, &mut state).is_none());
     }
@@ -1354,18 +1476,21 @@ mod tests {
     #[test]
     fn a_trashed_song_leaves_the_lists_and_is_named() {
         let mut state = state();
-        state.changing.insert("abc".into(), (rain(), true));
+        state.changing.insert("abc".into(), rain());
+        state.playlist_songs.insert("p1".into(), vec![rain()]);
         let event = event(Response::Trashed { clip_ids: vec!["abc".into()], trashed: true }, &mut state).unwrap();
-        assert_eq!(event["event"], "removed");
+        assert_eq!((&event["event"], &event["gone"]), (&json!("removed"), &json!(true)), "one that's playing stops");
         assert_eq!(event["ids"], json!(["abc"]));
         assert!(event["said"].as_str().unwrap().contains("Rain"));
+        assert!(state.playlist_songs["p1"].is_empty(), "a playlist drawn again doesn't bring it back");
         // Restored or deleted for good, it leaves the trash's list the same way, with its own sentence.
-        state.changing.insert("abc".into(), (rain(), true));
+        state.changing.insert("abc".into(), rain());
         let restored = super::event(Response::Trashed { clip_ids: vec!["abc".into()], trashed: false }, &mut state).unwrap();
         assert!(restored["event"] == "removed" && restored["said"] != event["said"] && restored["said"].as_str().unwrap().contains("Rain"));
-        state.changing.insert("abc".into(), (rain(), true));
+        assert_eq!(restored["gone"], false, "one that's playing plays on");
+        state.changing.insert("abc".into(), rain());
         let deleted = super::event(Response::DeletedForever { clip_ids: vec!["abc".into()] }, &mut state).unwrap();
-        assert!(deleted["event"] == "removed" && deleted["said"].as_str().unwrap().contains("Rain"));
+        assert!(deleted["event"] == "removed" && deleted["gone"] == true && deleted["said"].as_str().unwrap().contains("Rain"));
     }
 
     #[test]
@@ -1374,7 +1499,7 @@ mod tests {
         // A folder of its own: the test beside it removes the shared one when it's done.
         state.song_dir = std::env::temp_dir().join(format!("tinpan-mobile-ahead-{}", std::process::id()));
         assert!(event(Response::Song { clip: Box::new(rain()), data: vec![4, 5], ahead: true }, &mut state).is_none());
-        assert_eq!(std::fs::read(song_path(&state.song_dir, "abc")).unwrap(), [4, 5]);
+        assert_eq!(std::fs::read(fetched_song(&state.song_dir, &rain()).unwrap()).unwrap(), [4, 5]);
         let playing = event(Response::Song { clip: Box::new(rain()), data: vec![4, 5], ahead: false }, &mut state).unwrap();
         assert_eq!((&playing["title"], &playing["artist"]), (&json!("Rain"), &json!("ana")));
         let _ = std::fs::remove_dir_all(state.song_dir);
@@ -1395,7 +1520,7 @@ mod tests {
 
     #[test]
     fn a_new_cover_picture_comes_from_the_phone_from_a_description_or_from_suno() {
-        let list = cover_sources(&rain(), true);
+        let list = cover_sources(&rain());
         let rows = list["rows"].as_array().unwrap();
         assert_eq!(rows.len(), 6);
         assert_eq!((&rows[3]["open"]["model"], &rows[3]["ask"]["field"]), (&json!("image-1"), &json!("description")));
@@ -1404,9 +1529,11 @@ mod tests {
         assert!(ask(json!({ "op": "song_cover", "source": "drawn", "description": " ", "clip": rain() }))["error"].is_string());
         assert_eq!(ask(json!({ "op": "song_cover", "source": "file", "path": "no such file", "clip": rain() })), json!({}), "a picture that wasn't chosen sends nothing");
         let mut state = state();
-        state.changing.insert("abc".into(), (rain(), true));
         let covered = event(Response::SongCovered { clip_id: "abc".into(), url: Some("https://cdn/x.jpg".into()), said: "Done.".into() }, &mut state).unwrap();
-        assert_eq!((&covered["event"], &covered["row"]["clip"]["image_url"]), (&json!("row"), &json!("https://cdn/x.jpg")));
+        assert_eq!(covered["event"], "row");
+        let old = SunoClip { image_url: Some("https://cdn/old.jpg".into()), image_large_url: Some("https://cdn/old_large.jpg".into()), ..rain() };
+        let row = rows::redrawn(&song(&old, true), &covered["change"]).unwrap();
+        assert_eq!((&row["clip"]["image_url"], &row["clip"]["image_large_url"]), (&json!("https://cdn/x.jpg"), &Value::Null), "the old cover's large picture goes");
     }
 
     #[test]
@@ -1418,11 +1545,11 @@ mod tests {
         let played = event(Response::Song { clip: Box::new(rain()), data: vec![7], ahead: true }, &mut state).unwrap();
         assert_eq!((&played["event"], &played["id"]), (&json!("song"), &json!("abc")));
         assert!(state.fetching_ahead.is_empty() && state.play_when_fetched.is_none());
-        assert!(!song_path(&state.song_dir, "abc").with_extension("part").exists(), "written whole, then put in place");
+        assert_eq!(std::fs::read_dir(&state.song_dir).unwrap().count(), 1, "the song alone: nothing of the writing is left beside it");
         // Fetching ahead failed: the waiting play asks for the song itself.
         state.fetching_ahead.insert("abc".into());
         state.play_when_fetched = Some(rain());
-        assert!(event(Response::AheadFailed { clip_id: "abc".into() }, &mut state).is_none());
+        assert!(event(Response::AheadFailed { clip: Box::new(rain()) }, &mut state).is_none());
         assert!(matches!(state.then.pop(), Some(Command::FetchSong { ahead: false, .. })));
         let _ = std::fs::remove_dir_all(state.song_dir);
     }

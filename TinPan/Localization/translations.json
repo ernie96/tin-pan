@@ -1604,6 +1604,11 @@
   "Оригінальні слова знову в полі «Текст».",
   "La letra original vuelve a estar en el cuadro Letra."
  ],
+ "The original words didn't load.": [
+  "Cuvintele originale nu s-au încărcat.",
+  "Оригінальні слова не завантажилися.",
+  "La letra original no se cargó."
+ ],
  "_Audio influence: how closely to follow the original, 0 to 100 (empty lets Suno choose)": [
   "Influența _audio: cât de aproape să rămână de original, de la 0 la 100 (gol: alege Suno)",
   "Вплив _аудіо: наскільки близько до оригіналу, від 0 до 100 (порожньо — вибирає Suno)",
@@ -3368,6 +3373,11 @@
   "Am încărcat {0}. E în capul bibliotecii.",
   "«{0}» надіслано. Пісня вгорі вашої бібліотеки.",
   "Se subió {0}. Está arriba en tu biblioteca."
+ ],
+ "Uploaded {0}, but Suno didn't save its title and lyrics. Use Edit title and lyrics to set them.": [
+  "Am încărcat {0}, dar Suno nu i-a salvat titlul și versurile. Pune-le cu Schimbă titlul și versurile.",
+  "«{0}» надіслано, але Suno не зберіг назву й текст. Додайте їх командою «Змінити назву й текст».",
+  "Se subió {0}, pero Suno no guardó el título ni la letra. Ponlos con Editar título y letra."
  ],
  "Playback": [
   "Redare",
@@ -5989,6 +5999,11 @@
   "{0} має приблизно {1} ударів на хвилину.",
   "{0} tiene aproximadamente {1} pulsaciones por minuto."
  ],
+ "Suno is still working out the tempo. Try again in a minute.": [
+  "Suno încă determină tempoul. Încearcă din nou peste un minut.",
+  "Suno ще визначає темп. Спробуйте знову за хвилину.",
+  "Suno todavía está calculando el tempo. Vuelve a intentarlo en un minuto."
+ ],
  "Suno couldn't determine the tempo for {0}.": [
   "Suno nu a putut determina tempoul pentru {0}.",
   "Suno не зміг визначити темп для {0}.",
@@ -6175,9 +6190,9 @@
   "_Pulsaciones por minuto (vacío deja elegir a Suno)"
  ],
  "_Key": [
-  "_Tonalitate",
-  "_Тональність",
-  "_Tonalidad"
+  "To_nalitate",
+  "То_нальність",
+  "To_nalidad"
  ],
  "Discover. Lists on the left: Trending, From people you follow, Explore and its shelves, Contests, and the lists you open from a song. Enter opens one; in its songs Enter plays, Space pauses, Left and Right seek. Delete in the lists closes a list you opened. Ctrl+G opens a Suno link, Ctrl+Shift+E searches all of Suno, and Up next holds songs you queued. F5 refreshes.": [
   "Descoperă. Listele din stânga: În tendințe, De la oamenii pe care îi urmăriți, Explorează cu rafturile lui, Concursuri și listele deschise de la o melodie. Enter deschide una; în melodiile ei Enter redă, Spațiu pune pauză, Stânga și dreapta derulează. Delete în liste închide o listă deschisă de tine. Ctrl+G deschide un link Suno, Ctrl+Shift+E caută în tot Suno, iar Urmează păstrează melodiile puse la coadă. F5 reîmprospătează.",
@@ -6534,6 +6549,11 @@
   "{0} не приймає значень дивності чи впливу. Позначте «Нехай Suno вибере» для кожного або виберіть іншу модель.",
   "{0} no admite valores de rareza ni de influencia. Marca Que Suno elija en cada uno o elige otro modelo."
  ],
+ "{0} doesn't take weirdness or influence numbers. Set Vary across takes to None, or choose another model.": [
+  "{0} nu acceptă valori de ciudățenie sau influență. Pune Variază între duble pe Niciuna sau alege alt model.",
+  "{0} не приймає значень дивності чи впливу. Виберіть «Немає» у списку «Змінювати між дублями» або іншу модель.",
+  "{0} no admite valores de rareza ni de influencia. Pon Variar entre tomas en Ninguna o elige otro modelo."
+ ],
  "Extend from": [
   "Extinde de la",
   "Продовжити з моменту",
@@ -6668,6 +6688,11 @@
   "_Prefix titlu (opțional)",
   "_Префікс назви (необов'язково)",
   "_Prefijo del título (opcional)"
+ ],
+ "Type a prefix or styles, or choose a visibility.": [
+  "Scrie un prefix sau stiluri ori alege vizibilitatea.",
+  "Введіть префікс чи стилі або виберіть видимість.",
+  "Escribe un prefijo o estilos, o elige una visibilidad."
  ],
  "_Append to styles (optional)": [
   "_Adaugă la stiluri (opțional)",
@@ -7179,6 +7204,11 @@
   "У вас немає вподобаних пісень.",
   "No tienes canciones que te gusten."
  ],
+ "Some of your liked songs didn't load. {0}": [
+  "Unele dintre melodiile apreciate nu s-au încărcat. {0}",
+  "Деякі з ваших вподобаних пісень не завантажилися. {0}",
+  "Algunas de las canciones que te gustan no se cargaron. {0}"
+ ],
  "Your listen history is empty.": [
   "Istoricul ascultărilor e gol.",
   "Ваша історія прослуховувань порожня.",
@@ -7275,8 +7305,8 @@
   "Grabación de ti _cantando"
  ],
  "_Browse...": [
-  "Răs_foiește...",
-  "_Огляд...",
+  "Răsfo_iește...",
+  "О_гляд...",
   "_Examinar..."
  ],
  "Choose a recording of you singing": [
@@ -7291,8 +7321,8 @@
  ],
  "S_tyles it suits (optional)": [
   "S_tiluri potrivite (opțional)",
-  "_Стилі, яким пасує (необов’язково)",
-  "_Estilos que le van (opcional)"
+  "Ст_илі, яким пасує (необов’язково)",
+  "Es_tilos que le van (opcional)"
  ],
  "Recording of you saying the _phrase": [
   "Înregistrarea cu tine spunând _fraza",
@@ -7493,6 +7523,31 @@
   "unită într-o melodie întreagă",
   "об’єднано в цілу пісню",
   "unida en una canción completa"
+ ],
+ "mashups": [
+  "mashup-uri",
+  "мешапи",
+  "mashups"
+ ],
+ "cover": [
+  "cover",
+  "кавер",
+  "cover"
+ ],
+ "extension": [
+  "extindere",
+  "продовження",
+  "extensión"
+ ],
+ "mashup": [
+  "mashup",
+  "мешап",
+  "mashup"
+ ],
+ "sample": [
+  "sample",
+  "семпл",
+  "sample"
  ],
  "section replaced": [
   "secțiune înlocuită",
@@ -8123,6 +8178,31 @@
   "Biblioteca. Atinge de două ori o melodie ca s-o redai; acțiunile ei sunt în meniul de acțiuni al cititorului de ecran. Butoanele de dedesubt redau, pun pe pauză, sar și derulează. Navigare, în stânga sus, duce la alte liste, Creează face melodii, iar Mai multe opțiuni are restul.",
   "Бібліотека. Двічі торкніться пісні, щоб її відтворити; її дії — в меню дій вашого екранного читача. Кнопки нижче відтворюють, призупиняють, перемикають і перемотують. «Навігація» вгорі ліворуч веде до інших списків, «Створити» створює пісні, а «Додаткові параметри» містять решту.",
   "Biblioteca. Toca dos veces una canción para reproducirla; sus acciones están en el menú de acciones de tu lector de pantalla. Los botones de abajo reproducen, pausan, saltan y avanzan o retroceden. Navegación, arriba a la izquierda, lleva a otras listas, Crear hace canciones y Más opciones tiene el resto."
+ ],
+ "Lists you open from a menu or from a song open over the library. Close, at the top left, closes them, and on a tab it goes to your list; with VoiceOver a two-finger scrub does the same. Refresh, in More options, reads the list showing again.": [
+  "Listele pe care le deschizi dintr-un meniu sau dintr-o melodie se deschid peste bibliotecă. Închide, în stânga sus, le închide, iar pe o filă te duce la listă; cu VoiceOver, gestul de zigzag cu două degete face același lucru. Reîmprospătează, din Mai multe opțiuni, citește din nou lista afișată.",
+  "Списки, які ви відкриваєте з меню або з пісні, відкриваються поверх бібліотеки. «Закрити» вгорі ліворуч закриває їх, а на вкладці веде до вашого списку; з VoiceOver те саме робить зигзаг двома пальцями. «Оновити» в «Додаткових параметрах» знову читає показаний список.",
+  "Las listas que abres desde un menú o desde una canción se abren sobre la biblioteca. Cerrar, arriba a la izquierda, las cierra, y en una pestaña te lleva a tu lista; con VoiceOver, el gesto de zigzag con dos dedos hace lo mismo. Actualizar, en Más opciones, vuelve a leer la lista que se muestra."
+ ],
+ "Settings has the language, how much Tin Pan says, the playing song's cue, reading lyrics, Suno's picks when a list ends and the downloads. Repeat last message and Message history are in More options.": [
+  "Setări are limba, cât spune Tin Pan, semnalul melodiei care se aude, citirea versurilor, alegerile Suno când se termină o listă și descărcările. Repetă ultimul mesaj și Istoricul mesajelor sunt în Mai multe opțiuni.",
+  "У налаштуваннях є мова, скільки говорить Tin Pan, сигнал пісні, що грає, читання тексту, добірки Suno після кінця списку і завантаження. «Повторити останнє повідомлення» та «Історія повідомлень» — у «Додаткових параметрах».",
+  "Ajustes tiene el idioma, cuánto dice Tin Pan, el aviso de la canción que suena, la lectura de la letra, las selecciones de Suno cuando termina una lista y las descargas. Repetir el último mensaje e Historial de mensajes están en Más opciones."
+ ],
+ "A list opened over your library. Double-tap a song to play it; its actions are in your screen reader's actions menu. Close, at the top left, closes the list.": [
+  "O listă deschisă peste bibliotecă. Atinge de două ori o melodie ca s-o redai; acțiunile ei sunt în meniul de acțiuni al cititorului de ecran. Închide, în stânga sus, închide lista.",
+  "Список, відкритий поверх бібліотеки. Двічі торкніться пісні, щоб її відтворити; її дії — в меню дій вашого екранного читача. «Закрити» вгорі ліворуч закриває список.",
+  "Una lista abierta sobre tu biblioteca. Toca dos veces una canción para reproducirla; sus acciones están en el menú de acciones de tu lector de pantalla. Cerrar, arriba a la izquierda, cierra la lista."
+ ],
+ "Up next: the songs that play after this one. Double-tap one to play it now; Remove from Up next is in its actions. Close, at the top left, closes the list.": [
+  "Urmează: melodiile care se redau după aceasta. Atinge de două ori una ca s-o redai acum; Elimină din Urmează este în acțiunile ei. Închide, în stânga sus, închide lista.",
+  "«Далі»: пісні, що гратимуть після цієї. Двічі торкніться однієї, щоб відтворити її зараз; «Прибрати з черги» — в її діях. «Закрити» вгорі ліворуч закриває список.",
+  "A continuación: las canciones que suenan después de esta. Toca dos veces una para reproducirla ahora; Quitar de A continuación está en sus acciones. Cerrar, arriba a la izquierda, cierra la lista."
+ ],
+ "A form in a tab. Fill it in and send it; the tab stays open for another variation. The tabs are in the bar at the bottom, and Close tab is at the end of the form. Close, at the top left, goes to your list.": [
+  "Un formular într-o filă. Completează-l și trimite-l; fila rămâne deschisă pentru o altă variantă. Filele sunt în bara de jos, iar Închide fila este la sfârșitul formularului. Închide, în stânga sus, te duce la listă.",
+  "Форма у вкладці. Заповніть її та надішліть; вкладка лишається відкритою для ще одного варіанта. Вкладки — на панелі внизу, а «Закрити вкладку» — в кінці форми. «Закрити» вгорі ліворуч веде до вашого списку.",
+  "Un formulario en una pestaña. Rellénalo y envíalo; la pestaña sigue abierta para otra variación. Las pestañas están en la barra de abajo, y Cerrar pestaña está al final del formulario. Cerrar, arriba a la izquierda, te lleva a tu lista."
  ],
  "A list opened over your library. Double-tap a song to play it; its actions are in your screen reader's actions menu. Back closes the list.": [
   "O listă deschisă peste bibliotecă. Atinge de două ori o melodie ca s-o redai; acțiunile ei sunt în meniul de acțiuni al cititorului de ecran. Înapoi închide lista.",

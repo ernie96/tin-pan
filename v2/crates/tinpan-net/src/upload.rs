@@ -5,25 +5,26 @@ use std::thread;
 
 use tinpan_core::Error;
 use tinpan_core::api::SunoApi;
+use tinpan_core::billing::UploadLimits;
 use tinpan_core::clip::SunoClip;
 use tinpan_core::i18n::{plural, t, tf};
+use tinpan_core::upload::{NewUpload, PartUploadError};
 
 use super::Response;
 
 /// Uploads a song, whole or in parts (premier), and removes its work folder afterwards.
-pub(super) fn upload_song(api: &SunoApi, path: PathBuf, title: String, lyrics: String, limits: Option<tinpan_core::billing::UploadLimits>, premier: bool, report: &dyn Fn(Response)) -> Vec<Response> {
+pub(super) fn upload_song(api: &SunoApi, path: PathBuf, title: String, lyrics: String, limits: Option<UploadLimits>, premier: bool, report: &dyn Fn(Response)) -> Vec<Response> {
     let work = std::env::temp_dir().join("TinPanUpload").join(uuid_like());
     let uploaded = if premier {
-        upload_premier(api, &path, &title, &lyrics, &work, &report)
+        upload_premier(api, &path, title, &lyrics, &work, &report)
     } else {
-        let stage = |stage: tinpan_core::upload::Stage| {
-            if stage == tinpan_core::upload::Stage::Checking {
-                report(Response::Progress(tf("Suno is checking {0}. This can take a minute or two.", &[&title])));
-            }
-        };
+        let checking = || report(Response::Progress(tf("Suno is checking {0}. This can take a minute or two.", &[&title])));
         let ready = uploadable(&path, &work, limits);
-        ready.and_then(|file| api.upload_song(&tinpan_core::update::client(), &file, &title, &lyrics, &stage)).and_then(|id| {
-            api.clips(&[id.as_str()])?.into_iter().find(|c| c.id == id).ok_or_else(|| Error::api(t("Suno processed the upload but didn't make a song from it. Refresh the library to check.")))
+        ready.and_then(|file| api.upload_song(&tinpan_core::update::client(), &file, &title, &lyrics, &checking)).map(|made| {
+            // The song is made by now. When Suno doesn't show it yet, its id and title stand in for it, and the app
+            // follows it like any new song.
+            let known = SunoClip { id: made.clip_id.clone(), title: Some(made.title.clone()), ..SunoClip::default() };
+            (as_shown(api, known), made)
         })
     };
     if work.exists()
@@ -31,7 +32,18 @@ pub(super) fn upload_song(api: &SunoApi, path: PathBuf, title: String, lyrics: S
     {
         log::warn!("Couldn't remove an upload work folder: {e}");
     }
-    vec![uploaded.map(|clip| Response::Uploaded { clip: Box::new(clip), title }).unwrap_or_else(Response::Failed)]
+    vec![uploaded.map(|(clip, made)| Response::Uploaded { clip: Box::new(clip), title: made.title, details_saved: made.details_saved }).unwrap_or_else(Response::Failed)]
+}
+
+/// The song as Suno has it now, or as it's known here when Suno doesn't give it.
+fn as_shown(api: &SunoApi, known: SunoClip) -> SunoClip {
+    match api.clips(&[known.id.as_str()]) {
+        Ok(clips) => clips.into_iter().find(|c| c.id == known.id).unwrap_or(known),
+        Err(e) => {
+            log::warn!("The new upload {} didn't load: {e}", known.id);
+            known
+        }
+    }
 }
 
 /// A folder name of its own for one upload's work.
@@ -39,10 +51,19 @@ fn uuid_like() -> String {
     format!("{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()))
 }
 
-/// The file to send: as it is when Suno takes its type, otherwise converted to M4A in `work` (named like the
-/// original), and then checked against the plan's lengths, as Tin Pan 1 does.
-fn uploadable(path: &Path, work: &Path, limits: Option<tinpan_core::billing::UploadLimits>) -> Result<PathBuf, Error> {
-    use tinpan_core::clip::format_time;
+/// The file to send, checked against the plan's lengths when Suno said them and the file's length can be read.
+fn uploadable(path: &Path, work: &Path, limits: Option<UploadLimits>) -> Result<PathBuf, Error> {
+    let file = as_suno_takes_it(path, work)?;
+    if let Some(limits) = limits
+        && let Some(seconds) = crate::song_source::length_of(&file).flatten()
+    {
+        limits.check(seconds).map_err(Error::api)?;
+    }
+    Ok(file)
+}
+
+/// The file as it is when Suno takes its type, otherwise converted to M4A in `work` (named like the original).
+fn as_suno_takes_it(path: &Path, work: &Path) -> Result<PathBuf, Error> {
     let extension = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     if tinpan_core::upload::EXTENSIONS.contains(&extension.as_str()) {
         return Ok(path.to_path_buf());
@@ -57,15 +78,6 @@ fn uploadable(path: &Path, work: &Path, limits: Option<tinpan_core::billing::Upl
         } else {
             t("Tin Pan can't turn this kind of file into M4A on this system. Try an MP3, WAV or M4A file.")
         }));
-    }
-    let seconds = crate::song_source::length_of(&target).flatten();
-    if let (Some(seconds), Some(limits)) = (seconds, limits) {
-        if let Some(min) = limits.min_seconds().filter(|m| seconds < *m) {
-            return Err(Error::api(tf("That song is {0}. Suno takes uploads of at least {1}.", &[&format_time(seconds), &format_time(min)])));
-        }
-        if let Some(max) = limits.max_seconds().filter(|m| seconds > *m) {
-            return Err(Error::api(tf("That song is {0}. Suno takes uploads of up to {1} on this account.", &[&format_time(seconds), &format_time(max)])));
-        }
     }
     Ok(target)
 }
@@ -132,7 +144,8 @@ pub(super) fn rendered_clip(api: &SunoApi, rendered_id: &str) -> Result<SunoClip
                     }
                 }
             }
-            Err(e) => log::warn!("Polling rendered clip {rendered_id}: {e}"),
+            Err(e) if e.may_pass() => log::warn!("Polling rendered clip {rendered_id}: {e}"),
+            Err(e) => return Err(e),
         }
     }
     finished_clip.ok_or_else(|| Error::api(t("Suno took too long processing the upload. It may still appear in your library later.")))
@@ -144,19 +157,20 @@ pub(super) fn rendered_clip(api: &SunoApi, rendered_id: &str) -> Result<SunoClip
 fn upload_premier(
     api: &SunoApi,
     path: &Path,
-    title: &str,
+    title: String,
     lyrics: &str,
     work: &Path,
     report: &dyn Fn(Response),
-) -> Result<SunoClip, Error> {
-    use tinpan_core::upload::PartUploadError;
+) -> Result<(SunoClip, NewUpload), Error> {
 
     // If non-standard format (e.g. WMA), convert first
     let source_path = uploadable(path, work, None)?;
 
     // Load and decode the song for dynamic variable slicing
-    let decoded = crate::song_source::DecodedSong::load(&source_path)
-        .map_err(Error::api)?;
+    let decoded = crate::song_source::DecodedSong::load(&source_path).map_err(|e| {
+        log::warn!("Couldn't decode the song to upload it in parts: {e}");
+        Error::api(t("Tin Pan can't read that file as audio."))
+    })?;
     let sample_rate = decoded.sample_rate;
     let total_frames = decoded.total_frames;
     let min_slice_frames = sample_rate as usize; // 1 second minimum
@@ -196,7 +210,7 @@ fn upload_premier(
 
         while attempt < max_retries {
             attempt += 1;
-            match api.upload_part_slice(&client, &part_path, &part_name) {
+            match api.upload_part(&client, &part_path, &part_name) {
                 Ok(clip_id) => {
                     guard.push(clip_id, actual_dur);
                     current_frame += candidate_frames;
@@ -239,13 +253,7 @@ fn upload_premier(
                     }
                 }
                 Err(PartUploadError::Error(e)) => {
-                    if e.status() == Some(429) || e.to_string().contains("too many requests") || e.to_string().contains("rate limit") {
-                        let delay = std::time::Duration::from_secs(10 * attempt as u64);
-                        report(Response::Progress(rate_limit_text(part_number, delay)));
-                        thread::sleep(delay);
-                        continue;
-                    }
-                    if attempt <= 2 {
+                    if attempt <= 2 && e.may_pass() {
                         log::warn!("Transient upload error on part {part_number}, retrying: {e}");
                         thread::sleep(std::time::Duration::from_secs(3));
                         continue;
@@ -277,7 +285,7 @@ fn upload_premier(
     let progress_callback = |msg: &str| {
         report(Response::Progress(msg.to_string()));
     };
-    let rendered_id = api.assemble_and_render_studio_song(title, &guard.parts, &progress_callback)?;
+    let rendered_id = api.assemble_and_render_studio_song(&title, &guard.parts, &progress_callback)?;
 
     // 4. Poll until the rendered clip is complete
     let clip = rendered_clip(api, &rendered_id)?;
@@ -286,8 +294,28 @@ fn upload_premier(
     guard.cleanup_to_trash();
     guard.completed = true;
 
-    // 6. Set final metadata
-    let _ = api.set_metadata(&rendered_id, title, lyrics);
+    // 6. Set the title and lyrics, and show the song with them
+    let details_saved = api.name_upload(&rendered_id, &title, lyrics);
+    let clip = if details_saved { as_shown(api, clip) } else { clip };
 
-    Ok(clip)
+    Ok((clip, NewUpload { clip_id: rendered_id, title, details_saved }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_suno_takes_is_sent_as_it_is_unless_its_length_is_refused() {
+        // Three seconds long.
+        let song = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/tone-opus.m4a");
+        let work = std::env::temp_dir().join("tinpan-uploadable-test");
+        let limits = |json: &str| Some(serde_json::from_str::<UploadLimits>(json).unwrap());
+        for fits in [None, limits("{}"), limits(r#"{"min": 1, "max": 60}"#)] {
+            assert_eq!(uploadable(&song, &work, fits).unwrap(), song);
+        }
+        assert!(uploadable(&song, &work, limits(r#"{"min": 6}"#)).unwrap_err().to_string().contains("at least 0:06"));
+        assert!(uploadable(&song, &work, limits(r#"{"max": 2}"#)).unwrap_err().to_string().contains("up to 0:02"));
+        assert!(!work.exists());
+    }
 }

@@ -10,8 +10,8 @@ import android.media.AudioManager
 /**
  * The desktop's main audio output and a second one to switch to and back, say a speaker to show someone a song
  * while the screen reader stays on the headphones. Both are kept by name, with the desktop's values: "" is the
- * phone's default, and the second output "" is none, "*" the default. Tin Pan always starts on the main one, and
- * when an output isn't connected it says so and the phone's default plays instead.
+ * phone's default, and the second output "" is none, "*" the default. Tin Pan always starts on the main one. An
+ * output that isn't connected leaves songs on the phone's default, and choosing or switching to one says so.
  */
 object Outputs {
     private const val MAIN = "output_device"

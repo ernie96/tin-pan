@@ -50,6 +50,10 @@ enum Core {
         return String(cString: answer)
     }
 
+    /// A line for the iPhone's own log. On its own, NSLog would take a percent sign in it (a file's address has them)
+    /// for a format, and read a value that isn't there.
+    static func log(_ line: String) { NSLog("%@", "TinPan: \(line)") }
+
     static func folder(_ base: FileManager.SearchPathDirectory, _ name: String) -> URL {
         let url = FileManager.default.urls(for: base, in: .userDomainMask)[0].appendingPathComponent(name, isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
@@ -122,6 +126,13 @@ enum Core {
         return nil
     }
 
+    /// A song's row drawn again with the change a "row" event brought; nil when it can't be.
+    static func redrawn(_ row: Json, _ change: Json) -> Json? {
+        let request: Json = ["op": "row", "row": row, "change": change]
+        guard let drawn = parseJson(call(jsonText(request))) as? Json, drawn.has("text") else { return nil }
+        return drawn
+    }
+
     /// Says a line from the app's own code, as if Tin Pan's network thread had: every listener hears it.
     static func say(_ text: String, level: String = "") {
         guard !text.isEmpty else { return }
@@ -152,30 +163,28 @@ enum Core {
             }
             return
         }
-        // A form's answer (lyrics written, style ideas) goes to the form that last asked for one.
+        // A form's answer (lyrics written, style ideas) goes to the form that asked, by its number; one closed since
+        // then gets none.
         if ["fill", "choose"].contains(event.str("event")) {
-            asker?(event)
+            forms[event.int("form")]?(event)
             return
         }
         for listener in listeners { listener.hear(event) }
     }
 
-    /// The form that last asked for something to fill in or pick from.
-    private static var asker: ((Json) -> Void)?
-    private static var askerId = 0
+    /// The open forms, each by the number its requests carry, with what hears its answers.
+    private static var forms: [Int: (Json) -> Void] = [:]
+    private static var lastForm = 0
 
-    /// A form asked for something it fills in or picks from: the answer goes to `answer`; the number names it.
-    @discardableResult
-    static func waitFor(_ answer: @escaping (Json) -> Void) -> Int {
-        askerId += 1
-        asker = answer
-        return askerId
+    /// A form opened: the number its requests carry, so what it asked for comes back to `answered`.
+    static func openForm(_ answered: @escaping (Json) -> Void) -> Int {
+        lastForm += 1
+        forms[lastForm] = answered
+        return lastForm
     }
 
     /// A form closed: answers it asked for go nowhere.
-    static func stopWaiting(_ id: Int) {
-        if askerId == id { asker = nil }
-    }
+    static func closeForm(_ number: Int) { forms[number] = nil }
 
     /// Keeps settings: ticks as ticks, anything else as text.
     static func keep(_ chosen: Json) {
@@ -186,8 +195,10 @@ enum Core {
 
     // ── What's said ─────────────────────────────────────────────────────
 
-    /// Messages kept for the message history, newest first, each with its time; and the last one, for Repeat.
+    /// Messages kept for the message history, newest first, each with its time, as many as the desktop keeps; and the
+    /// last one, for Repeat.
     private static var history: [String] = []
+    private static let historySize = 100
     private static var lastAt = Date.distantPast
     private(set) static var last: String?
 
@@ -200,7 +211,7 @@ enum Core {
         let time = DateFormatter()
         time.dateFormat = "HH:mm"
         history.insert("\(time.string(from: Date())) \(text)", at: 0)
-        if history.count > 500 { history.removeLast() }
+        if history.count > historySize { history.removeLast() }
     }
 
     static func messages() -> [String] { history }
@@ -219,7 +230,16 @@ enum Core {
         UIAccessibility.post(notification: .announcement, argument: text)
     }
 
-    /// The Settings as kept, for the Settings form to start from.
+    /// Speaks a line as a screen opens or comes back. VoiceOver says where it is first, which would cut the line
+    /// short, so it waits its turn.
+    static func announceAfterOpening(_ text: String) {
+        guard !text.isEmpty else { return }
+        let line = NSAttributedString(string: text, attributes: [.accessibilitySpeechQueueAnnouncement: true])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { UIAccessibility.post(notification: .announcement, argument: line) }
+    }
+
+    /// The Settings as kept, for the Settings form to start from. No "outputs", as Android has: without them, the form
+    /// offers no output to choose. An iPhone app can't send sound to one; Playback's Audio output opens the phone's own list.
     static func currentSettings() -> Json {
         var kept: Json = [
             "language": defaults.string(forKey: "language") ?? "",
@@ -230,9 +250,6 @@ enum Core {
             "speech_level": defaults.string(forKey: "speech_level") ?? "Everything",
             "playing_cue": playingCue,
             "check_updates": checksUpdates,
-            "outputs": [] as [String],
-            "output_device": "",
-            "second_output_device": "",
         ]
         for key in extras { kept[key] = defaults.bool(forKey: key) }
         keptCleanup(into: &kept)

@@ -234,10 +234,13 @@ fn run(exe: &Path, args: &[String], name: &str) -> Result<()> {
         log::warn!("Couldn't start sunscreen: {e}");
         Error::api(t("Couldn't start the clean-up tool. Your antivirus may have blocked it."))
     })?;
+    let couldnt = || Error::api(tf("sunscreen couldn't clean up {0}. Details are in the log.", &[&name]));
+    // Read while it runs: a program that writes more than a pipe holds waits until someone reads it.
+    let written = [child.stdout.take().map(read_apart), child.stderr.take().map(read_apart)];
     let started = Instant::now();
-    loop {
+    let status = loop {
         match child.try_wait() {
-            Ok(Some(_)) => break,
+            Ok(Some(status)) => break status,
             Ok(None) if started.elapsed() > LIMIT => {
                 let _ = child.kill();
                 return Err(Error::api(tf("Cleaning up {0} took too long, so it was stopped.", &[&name])));
@@ -245,18 +248,28 @@ fn run(exe: &Path, args: &[String], name: &str) -> Result<()> {
             Ok(None) => std::thread::sleep(Duration::from_millis(200)),
             Err(e) => {
                 log::warn!("Waiting for sunscreen: {e}");
-                break;
+                let _ = child.kill();
+                return Err(couldnt());
             }
         }
-    }
-    let output = child.wait_with_output().map_err(|_| Error::api(tf("sunscreen couldn't clean up {0}. Details are in the log.", &[&name])))?;
-    if !output.status.success() {
-        let text = String::from_utf8_lossy(&output.stdout).to_string() + &String::from_utf8_lossy(&output.stderr);
-        let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-        log::warn!("sunscreen exited with {}: {}", output.status, lines[lines.len().saturating_sub(3)..].join(" | "));
-        return Err(Error::api(tf("sunscreen couldn't clean up {0}. Details are in the log.", &[&name])));
+    };
+    if !status.success() {
+        let text: Vec<String> = written.into_iter().flatten().filter_map(|reading| reading.join().ok()).collect();
+        let lines: Vec<&str> = text.iter().flat_map(|t| t.lines()).map(str::trim).filter(|l| !l.is_empty()).collect();
+        log::warn!("sunscreen exited with {status}: {}", lines[lines.len().saturating_sub(3)..].join(" | "));
+        return Err(couldnt());
     }
     Ok(())
+}
+
+/// Reads all of what a program writes, on a thread of its own.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn read_apart(mut pipe: impl std::io::Read + Send + 'static) -> std::thread::JoinHandle<String> {
+    std::thread::spawn(move || {
+        let mut out = Vec::new();
+        let _ = pipe.read_to_end(&mut out);
+        String::from_utf8_lossy(&out).into_owned()
+    })
 }
 
 #[cfg(test)]
@@ -287,6 +300,16 @@ mod tests {
         assert_eq!(std::fs::read(&target).unwrap(), b"prior result");
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_program_that_writes_a_lot_still_finishes() {
+        // Over 100 KB, more than a pipe holds.
+        let args = ["/C", "for /L %i in (1,1,3000) do @echo 0123456789012345678901234567890123456789"].map(String::from);
+        run(Path::new("cmd"), &args, "x").unwrap();
+        let failing = ["/C", "echo no & exit 3"].map(String::from);
+        assert_eq!(run(Path::new("cmd"), &failing, "Song").unwrap_err().to_string(), "sunscreen couldn't clean up Song. Details are in the log.");
     }
 
     #[test]

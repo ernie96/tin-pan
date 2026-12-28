@@ -16,11 +16,14 @@
         android:supportsRtl="true"
         android:theme="@android:style/Theme.DeviceDefault">
 
+        <!-- singleTop, not singleTask, which would close the form or page open over it whenever the icon is pressed.
+             These pages take every change of the phone's setup themselves (a keyboard or a Braille display connected
+             is one): made again, they'd lose their tabs, what's typed, or the sign-in halfway. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTask"
-            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|uiMode|smallestScreenSize|fontScale|density">
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|fontWeightAdjustment|keyboard|keyboardHidden|navigation|touchscreen|uiMode|colorMode|locale|layoutDirection|mcc|mnc">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -29,21 +32,21 @@
 
         <activity
             android:name=".SignInActivity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden" />
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|fontWeightAdjustment|keyboard|keyboardHidden|navigation|touchscreen|uiMode|colorMode|locale|layoutDirection|mcc|mnc" />
 
         <activity android:name=".TextActivity" />
 
         <activity
             android:name=".CaptchaActivity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden" />
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|fontWeightAdjustment|keyboard|keyboardHidden|navigation|touchscreen|uiMode|colorMode|locale|layoutDirection|mcc|mnc" />
 
         <activity
             android:name=".FormActivity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|fontScale|uiMode|density|smallestScreenSize" />
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|fontWeightAdjustment|keyboard|keyboardHidden|navigation|touchscreen|uiMode|colorMode|locale|layoutDirection|mcc|mnc" />
 
         <activity
             android:name=".ListenActivity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|fontScale|uiMode|density|smallestScreenSize" />
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|fontWeightAdjustment|keyboard|keyboardHidden|navigation|touchscreen|uiMode|colorMode|locale|layoutDirection|mcc|mnc" />
 
         <service
             android:name=".PlaybackService"

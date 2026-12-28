@@ -6,25 +6,20 @@ use tinpan_core::i18n::{t, tf};
 use tinpan_core::playlist::Playlist;
 use tinpan_net::{Command, Network};
 
-use crate::{PlaylistsFor, State, plain, say, song};
+use crate::rows::LIST_ONLY;
+use crate::{State, plain, say, song};
 
-/// The playlists just read, as what they were asked for: a list to pick from for a song, or the playlists
-/// themselves, each with what can be done with it. Ones nobody here asked for are kept and not shown.
-pub fn read(state: &mut State) -> Option<Value> {
-    let list = |state: &State| json!({ "event": "list", "title": t("Playlists"), "rows": state.playlists.iter().map(row).collect::<Vec<_>>() });
-    Some(match std::mem::replace(&mut state.playlists_for, PlaylistsFor::Nothing) {
-        PlaylistsFor::Nothing => return None,
-        PlaylistsFor::Picking(clip_ids, title) => picker(&state.playlists, &clip_ids, &title),
-        PlaylistsFor::Showing if state.playlists.is_empty() => say(t("No playlists.")),
-        PlaylistsFor::Showing => list(state),
-        // Read again after a change: it takes the place of the playlists if they're showing, and the change is said.
-        PlaylistsFor::Refresh(said) => {
-            let mut list = list(state);
-            list["refresh"] = json!(true);
-            list["said"] = json!(said);
-            list
-        }
-    })
+/// The playlists just read, when they were asked for: a list to pick from for a song, or the playlists
+/// themselves, each with what can be done with it. Read again after a change, they only take the place of
+/// themselves if they're showing.
+pub fn read(asked: bool, state: &mut State) -> Value {
+    if asked && let Some((clip_ids, title)) = state.picking_for.take() {
+        return picker(&state.playlists, &clip_ids, &title);
+    }
+    if asked && state.playlists.is_empty() {
+        return say(t("No playlists."));
+    }
+    json!({ "event": "list", "title": t("Playlists"), "rows": state.playlists.iter().map(row).collect::<Vec<_>>(), "refresh": !asked })
 }
 
 fn row(playlist: &Playlist) -> Value {
@@ -105,24 +100,38 @@ fn picker(playlists: &[Playlist], clip_ids: &[String], title: &str) -> Value {
     json!({ "event": "list", "title": tf("Add {0} to a playlist", &[&title]), "rows": rows })
 }
 
-/// A change to the playlists went through: they're read again, and `said` goes with them.
-pub fn changed(state: &mut State, said: String) -> Option<Value> {
-    state.playlists_for = PlaylistsFor::Refresh(said);
-    state.then.push(Command::Playlists);
-    None
+/// A change to the playlists went through: it's said, and they're read again.
+pub fn changed(state: &mut State, said: String) -> Value {
+    state.then.push(Command::Playlists { asked: false });
+    say(said)
 }
 
-/// The playlist last opened, as a list: its songs can also be moved and taken out.
-pub fn songs(state: &State) -> Option<Value> {
-    let (id, songs) = state.playlist_songs.as_ref()?;
-    let name = state.playlists.iter().find(|p| &p.id == id).map_or_else(|| t("Playlists"), Playlist::display_name);
-    let rows: Vec<Value> = songs.iter().map(|clip| song_in(clip, id)).collect();
-    Some(json!({ "event": "list", "title": name, "rows": rows, "end": t("End of playlist.") }))
+fn name_of(state: &State, playlist_id: &str) -> String {
+    state.playlists.iter().find(|p| p.id == playlist_id).map_or_else(|| t("Playlists"), Playlist::display_name)
 }
 
-fn song_in(clip: &SunoClip, playlist_id: &str) -> Value {
-    let mut row = song(clip, false);
-    let action = |label: &str, request: Value| json!({ "label": plain(t(label)), "request": request });
+/// A playlist's songs, as Suno has them: opened when it was asked for, else (after Suno refused a move) put in
+/// place of the list showing.
+pub fn opened(state: &mut State, playlist_id: String, songs: Vec<SunoClip>, asked: bool) -> Value {
+    let empty = songs.is_empty();
+    state.playlist_songs.insert(playlist_id.clone(), songs);
+    if asked && empty {
+        return say(tf("{0} is empty.", &[&name_of(state, &playlist_id)]));
+    }
+    let mut list = songs_list(state, &playlist_id);
+    list["refresh"] = json!(!asked);
+    list
+}
+
+/// An opened playlist as a list: its songs can also be moved and taken out.
+fn songs_list(state: &State, playlist_id: &str) -> Value {
+    let rows: Vec<Value> = state.playlist_songs.get(playlist_id).into_iter().flatten().map(|clip| song_in(clip, playlist_id, state.owns(clip))).collect();
+    json!({ "event": "list", "title": name_of(state, playlist_id), "rows": rows, "end": t("End of playlist.") })
+}
+
+fn song_in(clip: &SunoClip, playlist_id: &str, mine: bool) -> Value {
+    let mut row = song(clip, mine);
+    let action = |label: &str, request: Value| json!({ "label": plain(t(label)), "request": request, LIST_ONLY: true });
     if let Some(actions) = row["actions"].as_array_mut() {
         actions.push(action("Remove from playlist", json!({ "op": "remove_from", "playlist": playlist_id })));
         actions.push(action("Move _up", json!({ "op": "move_in", "playlist": playlist_id, "by": -1 })));
@@ -134,7 +143,7 @@ fn song_in(clip: &SunoClip, playlist_id: &str) -> Value {
 /// Moves a song one place up or down. It moves here at once, so moving again goes on from its new
 /// place; Suno is told, and the playlist comes back as Suno has it if it refuses.
 pub fn move_song(state: &mut State, network: &Network, playlist_id: &str, clip_id: &str, by: i64) -> Value {
-    let Some((_, songs)) = state.playlist_songs.as_mut().filter(|(id, _)| id == playlist_id) else { return json!({}) };
+    let Some(songs) = state.playlist_songs.get_mut(playlist_id) else { return json!({}) };
     let Some(from) = songs.iter().position(|s| s.id == clip_id) else { return json!({}) };
     let to = from as i64 + by;
     if to < 0 || to >= songs.len() as i64 {
@@ -145,25 +154,25 @@ pub fn move_song(state: &mut State, network: &Network, playlist_id: &str, clip_i
     songs.insert(to, moving);
     let said = tf("{0} of {1}.", &[&(to + 1), &songs.len()]);
     network.send(Command::MovePlaylistSong { playlist_id: playlist_id.into(), clip_id: clip_id.into(), from, to });
-    refreshed(state, said, Some(clip_id)).unwrap_or_else(|| json!({}))
+    refreshed(state, playlist_id, said, Some(clip_id))
 }
 
 /// Suno took songs out of a playlist: out of the list they go, and it's said which.
 pub fn removed(state: &mut State, playlist_id: &str, clip_ids: &[String]) -> Option<Value> {
-    let (_, songs) = state.playlist_songs.as_mut().filter(|(id, _)| id == playlist_id)?;
+    let songs = state.playlist_songs.get_mut(playlist_id)?;
     let gone: Vec<String> = songs.iter().filter(|s| clip_ids.contains(&s.id)).map(SunoClip::display_title).collect();
     songs.retain(|s| !clip_ids.contains(&s.id));
-    let name = state.playlists.iter().find(|p| p.id == playlist_id).map_or_else(|| t("Playlists"), Playlist::display_name);
-    refreshed(state, tf("Removed {0} from {1}.", &[&gone.join(", "), &name]), None)
+    let said = tf("Removed {0} from {1}.", &[&gone.join(", "), &name_of(state, playlist_id)]);
+    Some(refreshed(state, playlist_id, said, None))
 }
 
 /// The playlist's songs again, in place of the list showing, with what to say and the row to stay on.
-fn refreshed(state: &State, said: String, select: Option<&str>) -> Option<Value> {
-    let mut list = songs(state)?;
+fn refreshed(state: &State, playlist_id: &str, said: String, select: Option<&str>) -> Value {
+    let mut list = songs_list(state, playlist_id);
     list["refresh"] = json!(true);
     list["said"] = json!(said);
     list["select"] = json!(select);
-    Some(list)
+    list
 }
 
 #[cfg(test)]
@@ -179,8 +188,7 @@ mod tests {
     fn state() -> State {
         let mut state = State::new(PathBuf::new(), PathBuf::new());
         state.playlists = vec![Playlist::read(&json!({ "id": "p1", "name": "Road" }))];
-        state.playlist_songs = Some(("p1".into(), vec![clip("a"), clip("b"), clip("c")]));
-        state.playlists_for = PlaylistsFor::Showing;
+        state.playlist_songs.insert("p1".into(), vec![clip("a"), clip("b"), clip("c")]);
         state
     }
 
@@ -191,15 +199,14 @@ mod tests {
     #[test]
     fn the_playlists_offer_renaming_and_deleting_and_deleting_asks_first() {
         let mut state = state();
-        let list = read(&mut state).unwrap();
-        assert!(read(&mut state).is_none(), "playlists nobody asked for aren't shown");
+        let list = read(true, &mut state);
         assert_eq!((&list["event"], &list["rows"][0]["open"]), (&json!("list"), &json!({ "op": "playlist", "id": "p1" })));
         let actions = list["rows"][0]["actions"].as_array().unwrap();
         assert_eq!(actions[0]["ask"]["value"], "Road", "renaming starts from the name it has");
         assert_eq!(actions[1]["pick"]["mime"], "image/*", "a cover picture is chosen on the phone");
         assert_eq!(actions[2]["request"]["op"], "album_form");
         assert!(actions[3]["confirm"]["text"].as_str().unwrap().contains("Road"));
-        assert!(list.get("refresh").is_none());
+        assert_eq!(list["refresh"], false);
     }
 
     #[test]
@@ -216,8 +223,9 @@ mod tests {
     #[test]
     fn a_song_waiting_for_a_playlist_gets_a_list_to_pick_from() {
         let mut state = state();
-        state.playlists_for = PlaylistsFor::Picking(vec!["abc".into()], "Rain".into());
-        let list = read(&mut state).unwrap();
+        state.picking_for = Some((vec!["abc".into()], "Rain".into()));
+        assert_eq!(read(false, &mut state)["refresh"], true, "a list read again after a change isn't what the song waits for");
+        let list = read(true, &mut state);
         assert!(list["title"].as_str().unwrap().contains("Rain"));
         assert_eq!(list["rows"][0]["ask"]["field"], "name", "a new playlist is named first");
         assert_eq!(list["rows"][1]["open"], json!({ "op": "add_to", "playlist": "p1", "clip_ids": ["abc"] }));
@@ -225,17 +233,17 @@ mod tests {
     }
 
     #[test]
-    fn a_change_reads_the_playlists_again_and_is_said_with_them() {
+    fn a_change_is_said_and_the_playlists_are_read_again() {
         let mut state = state();
-        assert!(changed(&mut state, "Saved.".into()).is_none());
-        assert!(matches!(state.then[..], [Command::Playlists]));
-        let list = read(&mut state).unwrap();
-        assert_eq!((&list["refresh"], &list["said"]), (&json!(true), &json!("Saved.")));
+        assert_eq!(changed(&mut state, "Saved.".into())["said"], "Saved.");
+        assert!(matches!(state.then[..], [Command::Playlists { asked: false }]));
+        let list = read(false, &mut state);
+        assert_eq!((&list["refresh"], &list["said"]), (&json!(true), &json!(null)), "the list only takes its own place");
     }
 
     #[test]
     fn a_playlists_songs_can_be_moved_and_taken_out() {
-        let list = songs(&state()).unwrap();
+        let list = songs_list(&state(), "p1");
         let ops: Vec<&str> = list["rows"][0]["actions"].as_array().unwrap().iter().map(|a| a["request"]["op"].as_str().unwrap()).collect();
         assert!(ops.ends_with(&["remove_from", "move_in", "move_in"]));
         assert_eq!(list["rows"][0]["actions"].as_array().unwrap().last().unwrap()["request"], json!({ "op": "move_in", "playlist": "p1", "by": 1 }));
@@ -244,6 +252,8 @@ mod tests {
     #[test]
     fn a_removed_song_leaves_the_playlist_and_is_named() {
         let mut state = state();
+        // Another playlist opened from this one leaves this one working, for going back to it.
+        opened(&mut state, "p2".into(), vec![clip("z")], true);
         let list = removed(&mut state, "p1", &["b".to_string()]).unwrap();
         assert_eq!(ids(&list), ["a", "c"]);
         assert_eq!(list["refresh"], true);

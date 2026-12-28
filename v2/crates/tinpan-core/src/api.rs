@@ -172,13 +172,7 @@ impl SunoApi {
                     log::warn!("{method} {} couldn't reach {host}; trying the other host", queryless(path));
                     continue;
                 }
-                Err(e) if e.is_timeout() => {
-                    return Err(Error::api(if method == Method::GET {
-                        t("Suno didn't answer in time. Try again.")
-                    } else {
-                        t("Suno didn't answer in time. It may still have done it, so refresh to check before trying again.")
-                    }));
-                }
+                Err(e) if e.is_timeout() => return Err(no_answer(&method)),
                 Err(e) => {
                     log::error!("{method} {} failed: {e}", queryless(path));
                     return Err(cant_reach_suno());
@@ -186,7 +180,15 @@ impl SunoApi {
             };
             let status = response.status().as_u16();
             let retry_after = response.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok());
-            let text = response.text().unwrap_or_default();
+            let text = match response.text() {
+                Ok(text) => text,
+                // Suno took it, but the connection went before the whole reply was in.
+                Err(e) if (200..300).contains(&status) => {
+                    log::error!("The reply to {method} {} broke off: {e}", queryless(path));
+                    return Err(no_answer(&method));
+                }
+                Err(_) => String::new(),
+            };
             if !last && not_taken_here(&method, status, &text, *host == HOSTS[0]) {
                 log::warn!("{method} {} on {host} answered {status}; trying the other host", queryless(path));
                 continue;
@@ -215,6 +217,19 @@ impl SunoApi {
         Err(cant_reach_suno())
     }
 
+    /// One ask of many while waiting for something Suno is doing. Null when no answer came for a reason that
+    /// passes (Suno was busy, the connection dropped), so the wait goes on.
+    pub(crate) fn poll(&self, path: &str) -> Result<Value> {
+        match self.send(Method::GET, path, None) {
+            Ok(reply) => Ok(sj::parse_or_null(&reply)),
+            Err(e) if e.may_pass() => {
+                log::warn!("Waiting on {}: {e}", queryless(path));
+                Ok(Value::Null)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
     // ── Account ─────────────────────────────────────────────────────────
 
     pub fn billing_info(&self) -> Result<crate::billing::BillingInfo> {
@@ -234,9 +249,31 @@ impl SunoApi {
     }
 }
 
+/// Asks every `every` until there's an answer, for `within` at most, however long each ask takes; None when none
+/// came in that time.
+pub(crate) fn wait_for<T>(every: Duration, within: Duration, mut ask: impl FnMut() -> Result<Option<T>>) -> Result<Option<T>> {
+    let until = Instant::now() + within;
+    while Instant::now() < until {
+        thread::sleep(every);
+        if let Some(answer) = ask()? {
+            return Ok(Some(answer));
+        }
+    }
+    Ok(None)
+}
+
 /// What to say when the network, not Suno, is why nothing came back.
 pub(crate) fn cant_reach_suno() -> Error {
     Error::api(t("Can't reach Suno. Check your internet connection."))
+}
+
+/// Suno's answer didn't come in time, or not all of it: what was asked for may be done all the same.
+fn no_answer(method: &Method) -> Error {
+    Error::api(if *method == Method::GET {
+        t("Suno didn't answer in time. Try again.")
+    } else {
+        t("Suno didn't answer in time. It may still have done it, so refresh to check before trying again.")
+    })
 }
 
 /// {"token":"base64 of {"timestamp":ms}"}, as the Suno web app sends.
@@ -246,8 +283,9 @@ fn browser_token(now_ms: i64) -> String {
 }
 
 /// The host didn't take the request, so the other may: the route isn't there (404, 405: nothing was done),
-/// the site host doesn't accept this sign-in (401), or a web page came back instead of JSON (a gateway).
-/// Reads also move on from a server error page. Any other JSON answer is Suno's own.
+/// the site host doesn't accept this sign-in (401), or a web page came back instead of JSON (a gateway that
+/// turned it away or couldn't reach Suno). Reads also move on from any other server error page; a change doesn't,
+/// as Suno may have done it before the gateway gave up. Any other JSON answer is Suno's own.
 fn not_taken_here(method: &Method, status: u16, body: &str, site_host: bool) -> bool {
     if (200..300).contains(&status) {
         return false;
@@ -259,7 +297,7 @@ fn not_taken_here(method: &Method, status: u16, body: &str, site_host: bool) -> 
     if trimmed.starts_with('{') || trimmed.starts_with('[') {
         return false;
     }
-    matches!(status, 403 | 421 | 502 | 503 | 520..=524) || (*method == Method::GET && status >= 500)
+    matches!(status, 403 | 421 | 503 | 521..=523) || (*method == Method::GET && status >= 500)
 }
 
 fn looks_like_stale_token(body: &str) -> bool {
@@ -282,7 +320,8 @@ fn describe_failure(status: u16, body: &str) -> String {
     match status {
         401 => t("Suno turned the request down. If it keeps happening, sign in again from Settings."),
         403 if word("pro") || word("premier") || word("plan") || has(&["subscri"]) => t("That needs a Pro or Premier plan."),
-        403 => t("Suno says this account can't do that."),
+        // Suno's own reason, when it gives one ("Voices cannot be made from audio uploads.").
+        403 => Some(detail_from(body).trim().to_string()).filter(|d| !d.is_empty()).unwrap_or_else(|| t("Suno says this account can't do that.")),
         402 => t("Not enough credits."),
         404 => t("Suno couldn't find that song, or this feature moved."),
         400 | 422 if has(&["credit"]) => t("Not enough credits."),
@@ -329,6 +368,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_wait_ends_with_an_answer_a_refusal_or_the_time() {
+        let every = Duration::from_millis(1);
+        let mut asked = 0;
+        let third = wait_for(every, Duration::from_secs(30), || {
+            asked += 1;
+            Ok((asked == 3).then_some(asked))
+        });
+        assert_eq!(third.unwrap(), Some(3));
+        assert!(wait_for(every, Duration::from_secs(30), || Err::<Option<()>, _>(Error::api("no"))).is_err());
+        // Asks that are slow to fail don't make the wait longer.
+        let mut asked = 0;
+        let never = wait_for(every, Duration::from_millis(50), || {
+            asked += 1;
+            thread::sleep(Duration::from_millis(30));
+            Ok(None::<()>)
+        });
+        assert_eq!(never.unwrap(), None);
+        assert!((1..=2).contains(&asked), "asked {asked} times");
+    }
+
+    #[test]
     fn the_other_host_is_tried_only_when_this_one_did_nothing() {
         assert!(not_taken_here(&Method::POST, 404, "{}", false));
         assert!(not_taken_here(&Method::POST, 401, "{}", true));
@@ -336,7 +396,11 @@ mod tests {
         assert!(not_taken_here(&Method::POST, 403, "<html>blocked</html>", false));
         assert!(!not_taken_here(&Method::POST, 403, r#"{"detail":"no"}"#, false));
         assert!(not_taken_here(&Method::GET, 500, "oops", false));
-        assert!(!not_taken_here(&Method::POST, 500, "oops", false), "a POST may already have been done");
+        for status in [500, 502, 520, 524] {
+            assert!(!not_taken_here(&Method::POST, status, "oops", false), "{status}: a POST may already have been done");
+            assert!(not_taken_here(&Method::GET, status, "oops", false), "{status}");
+        }
+        assert!(not_taken_here(&Method::POST, 521, "<html>server is down</html>", false), "it never got there");
     }
 
     #[test]
@@ -374,6 +438,7 @@ mod tests {
         assert_eq!(describe_failure(402, ""), "Not enough credits.");
         assert_eq!(describe_failure(403, "Upgrade to Pro to use this"), "That needs a Pro or Premier plan.");
         assert_eq!(describe_failure(403, "A problem with this account"), "Suno says this account can't do that.");
+        assert_eq!(describe_failure(403, r#"{"detail": "Voices cannot be made from audio uploads."}"#), "Suno says: Voices cannot be made from audio uploads.");
         assert_eq!(describe_failure(422, r#"{"detail":"Lyrics are too long"}"#), "Something is too long for this model.");
         assert_eq!(describe_failure(422, r#"{"detail":"Bad tag"}"#), "Suno didn't accept those settings. Suno says: Bad tag");
         assert_eq!(describe_failure(403, "Upgrade to a Premier plan"), "That needs a Pro or Premier plan.");

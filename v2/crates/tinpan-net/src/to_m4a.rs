@@ -18,13 +18,20 @@ pub fn convert(input: &Path, output: &Path) -> Result<(), String> {
         let result = (|| -> windows::core::Result<()> {
             let stream = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
             let reader = MFCreateSourceReaderFromURL(&HSTRING::from(input.as_os_str()), None)?;
+            // What the encoder takes, whatever the file holds (WMA goes up to 96 kHz and 5.1 channels).
+            let original = reader.GetNativeMediaType(stream, 0)?;
+            let rate = if original.GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND)? == 44_100 { 44_100 } else { 48_000 };
+            let channels = original.GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS)?.clamp(1, 2);
             let pcm = MFCreateMediaType()?;
             pcm.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)?;
             pcm.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_PCM)?;
+            pcm.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)?;
+            pcm.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, rate)?;
+            pcm.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, channels)?;
+            pcm.SetUINT32(&MF_MT_AUDIO_BLOCK_ALIGNMENT, channels * 2)?;
+            pcm.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, rate * channels * 2)?;
             reader.SetCurrentMediaType(stream, None, &pcm)?;
             let decoded = reader.GetCurrentMediaType(stream)?;
-            let channels = decoded.GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS)?;
-            let rate = decoded.GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND)?;
 
             let aac = MFCreateMediaType()?;
             aac.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)?;
@@ -63,25 +70,31 @@ pub fn convert(_input: &Path, _output: &Path) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    /// A second of a tone as a 44.1 kHz WAV goes through Media Foundation and comes out as an M4A that Tin Pan's
-    /// own decoder reads back, about a second long.
+    /// A second of a tone goes through Media Foundation and comes out as an M4A that Tin Pan's own decoder reads
+    /// back, about a second long. Rates and channels the encoder doesn't take are converted on the way.
     #[test]
     fn a_wav_becomes_an_m4a_tin_pan_can_play() {
         let dir = std::env::temp_dir().join(format!("tinpan-m4a-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (wav, m4a) = (dir.join("tone.wav"), dir.join("tone.m4a"));
-        let spec = hound::WavSpec { channels: 2, sample_rate: 44_100, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
-        let mut writer = hound::WavWriter::create(&wav, spec).unwrap();
-        for i in 0..44_100 {
-            let v = ((i as f32 * 440.0 * 2.0 * std::f32::consts::PI / 44_100.0).sin() * 8000.0) as i16;
-            writer.write_sample(v).unwrap();
-            writer.write_sample(v).unwrap();
+        for (channels, sample_rate, bits_per_sample, rate_after) in [(2, 44_100, 16, 44_100), (1, 48_000, 16, 48_000), (2, 96_000, 24, 48_000), (2, 88_200, 16, 48_000), (1, 22_050, 16, 48_000), (6, 48_000, 16, 48_000)] {
+            let what = format!("{channels} channels, {sample_rate} Hz, {bits_per_sample} bits");
+            let spec = hound::WavSpec { channels, sample_rate, bits_per_sample, sample_format: hound::SampleFormat::Int };
+            let mut writer = hound::WavWriter::create(&wav, spec).unwrap();
+            for i in 0..sample_rate {
+                let v = (i as f32 * 440.0 * 2.0 * std::f32::consts::PI / sample_rate as f32).sin() * 0.25;
+                for _ in 0..channels {
+                    writer.write_sample((v * (1i32 << (bits_per_sample - 1)) as f32) as i32).unwrap();
+                }
+            }
+            writer.finalize().unwrap();
+            convert(&wav, &m4a).unwrap_or_else(|e| panic!("{what}: {e}"));
+            let source = crate::song_source::SongSource::new(std::fs::read(&m4a).unwrap()).unwrap();
+            let seconds = rodio::Source::total_duration(&source).map_or(0.0, |d| d.as_secs_f64());
+            assert!((0.9..1.2).contains(&seconds), "{what}: {seconds} seconds");
+            assert_eq!((rodio::Source::sample_rate(&source).get(), rodio::Source::channels(&source).get()), (rate_after, channels.min(2)), "{what}");
+            assert!(source.skip(4_000).any(|s| s.abs() > 0.1), "{what}: silent");
         }
-        writer.finalize().unwrap();
-        convert(&wav, &m4a).unwrap();
-        let source = crate::song_source::SongSource::new(std::fs::read(&m4a).unwrap()).unwrap();
-        let seconds = rodio::Source::total_duration(&source).map_or(0.0, |d| d.as_secs_f64());
-        assert!((0.9..1.2).contains(&seconds), "{seconds} seconds");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

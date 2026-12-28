@@ -101,7 +101,8 @@ struct Asset {
     browser_download_url: String,
 }
 
-/// The client for GitHub: no 30-second limit, since the exe is big; checks and downloads set their own.
+/// The client for GitHub, file storage and the update server. A request gets 30 seconds unless it sets its own
+/// limit, as those that carry a file do.
 pub fn client() -> Client {
     crate::clerk::use_ring();
     Client::builder().user_agent(format!("TinPan/{}", crate::version())).build().expect("the HTTP client builds")

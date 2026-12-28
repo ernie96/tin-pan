@@ -25,6 +25,10 @@
     <item name="action_21" type="id" />
     <item name="action_22" type="id" />
     <item name="action_23" type="id" />
+    <item name="action_24" type="id" />
+    <item name="action_25" type="id" />
+    <item name="action_26" type="id" />
+    <item name="action_27" type="id" />
     <item name="action_mark" type="id" />
     <item name="action_close_tab" type="id" />
 </resources>

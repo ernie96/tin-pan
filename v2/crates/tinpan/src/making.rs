@@ -7,7 +7,7 @@ use tinpan_core::create::{self, GenerateRequest, Mode, RemasterRequest, SunoMode
 use tinpan_core::i18n::{t, tf};
 use wxdragon::prelude::*;
 
-use crate::net::Command;
+use crate::net::{Command, FormId};
 use crate::tool_form::{self, ToolForm};
 use crate::{App, speech, with_app};
 
@@ -85,7 +85,8 @@ impl App {
         (items, self.personas.iter().map(|p| p.id.clone()).collect())
     }
 
-    fn persona_at(ids: &[String], choice: &Choice) -> Option<String> {
+    /// The id behind the persona chosen; None for "No persona".
+    pub(crate) fn persona_at(ids: &[String], choice: &Choice) -> Option<String> {
         choice.get_selection().and_then(|i| (i as usize).checked_sub(1)).and_then(|i| ids.get(i)).cloned()
     }
 
@@ -104,10 +105,8 @@ impl App {
 
     /// Says so and returns false when numbers were given for sliders the model doesn't take.
     pub(crate) fn sliders_fit(model: &SunoModel, request: &GenerateRequest) -> bool {
-        if !request.has_sliders() || model.takes_sliders() != Some(false) {
-            return true;
-        }
-        speech::say(&tf("{0} doesn't take weirdness or influence numbers. Tick Let Suno choose for each, or choose another model.", &[&model.display_name()]));
+        let Some(problem) = request.sliders_problem(model) else { return true };
+        speech::say(&problem);
         false
     }
 
@@ -121,15 +120,16 @@ impl App {
                     return;
                 }
                 let no_words = instrumental.is_some_and(|i| i.get_value());
-                app.form_text = Some(style);
+                let words = (!no_words).then(|| lyrics.get_value()).filter(|l| !l.trim().is_empty());
+                let form = app.box_for_answer(style);
                 speech::say(&t("Boosting the style."));
-                app.net.send(Command::BoostStyle { style: text, lyrics: (!no_words).then(|| lyrics.get_value()), instrumental: no_words, to_form: true });
+                app.net.send(Command::BoostStyle { style: text, lyrics: words, instrumental: no_words, form });
             });
         });
         form.button("Style i_deas...", move || {
             with_app(|app| {
-                app.form_text = Some(style);
-                app.net.send(Command::StyleIdeas { to_form: true });
+                let form = app.box_for_answer(style);
+                app.net.send(Command::StyleIdeas { form });
             });
         });
     }
@@ -146,10 +146,10 @@ impl App {
             let intro = tf("Continues {0} from a point you choose. Leave lyrics empty to let Suno carry on. Use Get whole song afterwards to join the parts.", &[&song.display_title()]);
             let form = ToolForm::new(&app.frame, &tf("Extend {0}", &[&song.display_title()]), &intro);
             let from = form.time("Extend f_rom (seconds, or minutes:seconds)", (length > 0.0).then_some(length));
-            let title = form.text("_Title", song.title.as_deref().unwrap_or(""), 1);
+            let title = form.text("_Title", song.own_title(), 1);
             let lyrics = form.text("_Lyrics for the new part", "", 6);
             let lyrics_obf = form.choice("Lyrics obfuscation", tinpan_core::obfuscate::choices(), 0);
-            let style = form.text("_Style", song.metadata.as_ref().and_then(|m| m.tags.as_deref()).unwrap_or(""), 1);
+            let style = form.text("_Style", song.style(), 1);
             Self::form_style_buttons(&form, style, lyrics, None);
             let exclude = form.text("_Exclude styles", "", 1);
             let model = form.choice("_Model", models.iter().map(SunoModel::display_name).collect(), at);
@@ -163,7 +163,7 @@ impl App {
             let max = if length > 0.0 { length } else { LONGEST_UNKNOWN };
             form.show(&t("Extend"), move || {
                 with_app(|app| {
-                    let Some(at) = tool_form::seconds(&from).filter(|s| (0.0..=max).contains(s)) else {
+                    let Some(at) = tool_form::seconds_within(&from, max) else {
                         speech::say(&tf("{0} must be between {1} and {2}.", &[&t("Extend from"), &tinpan_core::clip::format_time(0.0), &tinpan_core::clip::format_time(max)]));
                         from.set_focus();
                         return;
@@ -204,17 +204,18 @@ impl App {
         });
     }
 
-    pub(crate) fn cover_form(&mut self, song: SunoClip, original: String) {
+    /// `original`: the song's words; None when they didn't load, which doesn't make it an instrumental.
+    pub(crate) fn cover_form(&mut self, song: SunoClip, original: Option<String>) {
         let Some((models, at)) = self.models_for("cover", "covers", &["cover"]) else { return };
-        let was_instrumental = song.metadata.as_ref().and_then(|m| m.make_instrumental) == Some(true) || original.is_empty();
+        let was_instrumental = song.metadata.as_ref().and_then(|m| m.make_instrumental) == Some(true) || original.as_deref() == Some("");
         let intro = tf("Makes a new version of {0} in another style, keeping its melody. The lyrics start as the original words.", &[&song.display_title()]);
         let form = ToolForm::new(&self.frame, &tf("Cover {0}", &[&song.display_title()]), &intro);
-        let start_title = song.title.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(|t| tf("{0} (Cover)", &[&t])).unwrap_or_default();
+        let start_title = Some(song.own_title()).filter(|t| !t.is_empty()).map(|t| tf("{0} (Cover)", &[&t])).unwrap_or_default();
         let title = form.text("_Title", &start_title, 1);
-        let lyrics = form.text("_Lyrics (change them, or keep the original words)", &original, 8);
+        let lyrics = form.text("_Lyrics (change them, or keep the original words)", original.as_deref().unwrap_or(""), 8);
         let lyrics_obf = form.choice("Lyrics obfuscation", tinpan_core::obfuscate::choices(), 0);
         let change = form.text("_How to change the lyrics (for example: make the chorus rhyme)", "", 1);
-        let style = form.text("New _style", song.metadata.as_ref().and_then(|m| m.tags.as_deref()).unwrap_or(""), 1);
+        let style = form.text("New _style", song.style(), 1);
         form.button("_Rewrite the lyrics now", move || {
             with_app(|app| {
                 if lyrics.get_value().trim().is_empty() {
@@ -226,13 +227,16 @@ impl App {
                     speech::say(&t("Say how to change them in the How to change box first."));
                     return;
                 }
-                app.form_text = Some(lyrics);
+                let form = app.box_for_answer(lyrics);
                 speech::say(&t("Rewriting the lyrics."));
-                app.net.send(Command::Cowrite { lyrics: lyrics.get_value(), instruction: how, title: title.get_value(), style: style.get_value(), to_form: true });
+                app.net.send(Command::Cowrite { lyrics: lyrics.get_value(), instruction: how, title: title.get_value(), style: style.get_value(), form });
             });
         });
-        let words = original.clone();
         form.button("Back to the ori_ginal words", move || {
+            let Some(words) = &original else {
+                speech::say(&t("The original words didn't load."));
+                return;
+            };
             lyrics.set_value(&words.replace('\n', "\r\n"));
             speech::say(&t("The original words are back in the Lyrics box."));
         });
@@ -364,9 +368,18 @@ impl App {
         self.net.send(Command::Generate { request: Box::new(request), model_takes_voice: model.takes_voice_personas(), job: true });
     }
 
-    /// A Style boost, Style ideas or rewrite asked for in a form: its box, while the form is still open.
-    pub(crate) fn form_box(&self) -> Option<TextCtrl> {
-        self.form_text.filter(|b| b.is_valid())
+    /// A number to send with a request whose answer goes into this box of an open form.
+    pub(crate) fn box_for_answer(&mut self, target: TextCtrl) -> FormId {
+        // Forms closed since then are forgotten.
+        self.form_boxes.retain(|_, b| b.is_valid());
+        self.last_form_box += 1;
+        self.form_boxes.insert(self.last_form_box, target);
+        self.last_form_box
+    }
+
+    /// The box an answer goes into; None once its form has closed.
+    pub(crate) fn form_box(&mut self, form: FormId) -> Option<TextCtrl> {
+        self.form_boxes.remove(&form).filter(|b| b.is_valid())
     }
 }
 

@@ -92,7 +92,7 @@ with different keys. Uninstall the test build first; you'll sign in again afterw
 ## Not finished on Android
 
 - There's no Play Store listing.
-- There is no iPhone version.
+- If Android closes Tin Pan in the background to free memory, the open tabs are lost, with what you typed in them.
 
 ## Building it yourself
 

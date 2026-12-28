@@ -10,13 +10,15 @@ let safariAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleW
 ///
 /// Google turns away its sign-in inside the page, so Sign in with Google, above it, uses the iPhone's own sign-in
 /// sheet instead ("Tin Pan wants to use suno.com to sign in"). Tin Pan's own code starts and finishes that sign-in with Suno; its cookies are then tried the same way.
-final class SignInViewController: UIViewController, ASWebAuthenticationPresentationContextProviding, WKNavigationDelegate {
+final class SignInViewController: UIViewController, ASWebAuthenticationPresentationContextProviding, WKNavigationDelegate, WKUIDelegate {
     private var web: WKWebView!
     private var timer: Timer?
     private var tried = ""
     private var trying = false
     private var listener = 0
     private var sheet: ASWebAuthenticationSession?
+    /// The sheet was asked for, and its address is on the way: a second tap doesn't ask again.
+    private var starting = false
     /// A sign-in from the sheet is being tried: what goes wrong with it is said here.
     private var viaSheet = false
 
@@ -29,6 +31,8 @@ final class SignInViewController: UIViewController, ASWebAuthenticationPresentat
         web = WKWebView(frame: .zero, configuration: setup)
         web.customUserAgent = safariAgent
         web.navigationDelegate = self
+        web.uiDelegate = self
+        web.allowsBackForwardNavigationGestures = true
         let google = UIButton(type: .system)
         google.setTitle(Core.text("sign_in_google"), for: .normal)
         google.titleLabel?.font = .preferredFont(forTextStyle: .headline)
@@ -53,6 +57,11 @@ final class SignInViewController: UIViewController, ASWebAuthenticationPresentat
             case "signed_in": self.close()
             case "sign_in_failed", "failed":
                 self.trying = false
+                self.starting = false
+                // It wasn't Suno that said no (the network was away): the page's cookies are worth another try.
+                if event.str("event") == "sign_in_failed", !event.bool("sign_in_needed") {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in self?.tried = "" }
+                }
                 if self.viaSheet {
                     self.viaSheet = false
                     self.say(event.str("error"))
@@ -63,7 +72,9 @@ final class SignInViewController: UIViewController, ASWebAuthenticationPresentat
                 self.viaSheet = true
                 self.trying = true
                 Core.send(["op": "sign_in", "cookies": event.str("jar"), "device_id": Secrets.deviceId, "fresh": true])
-            case "oauth_failed": self.say(event.str("error"))
+            case "oauth_failed":
+                self.starting = false
+                self.say(event.str("error"))
             default: break
             }
         }
@@ -83,17 +94,19 @@ final class SignInViewController: UIViewController, ASWebAuthenticationPresentat
         Core.unlisten(listener)
         timer?.invalidate()
         sheet?.cancel()
-        dismiss(animated: true)
+        closePage()
     }
 
     // ── Sign in with Google, in the iPhone's sign-in sheet ──────────────
 
     private func startSheet() {
-        guard sheet == nil, !trying else { return }
+        guard sheet == nil, !starting, !trying else { return }
+        starting = true
         Core.send(["op": "oauth_start", "strategy": "oauth_google"])
     }
 
     private func openSheet(_ address: String, scheme: String) {
+        starting = false
         guard sheet == nil, let url = URL(string: address), !scheme.isEmpty else { return }
         let made = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) { [weak self] cameBack, error in
             DispatchQueue.main.async {
@@ -155,9 +168,17 @@ final class SignInViewController: UIViewController, ASWebAuthenticationPresentat
         decisionHandler(WKNavigationActionPolicy(rawValue: WKNavigationActionPolicy.allow.rawValue + 2) ?? .allow)
     }
 
-    /// VoiceOver's escape (a two-finger scrub) closes the sign-in page.
+    /// A sign-in that opens in a window of its own (another service's) opens in this page: it has no other windows.
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction,
+                 windowFeatures: WKWindowFeatures) -> WKWebView? {
+        webView.load(action.request)
+        return nil
+    }
+
+    /// VoiceOver's escape (a two-finger scrub) goes back from a page a link opened, as Android's Back does, and otherwise
+    /// closes the sign-in page. Cancel always closes it.
     override func accessibilityPerformEscape() -> Bool {
-        close()
+        if web.canGoBack { web.goBack() } else { close() }
         return true
     }
 

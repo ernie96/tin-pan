@@ -7,9 +7,9 @@ use serde_json::{Value, json};
 use tinpan_core::Error;
 use tinpan_core::clip::SunoClip;
 use tinpan_core::i18n::{plural, t, tf};
-use tinpan_net::{Command, MetadataUpdate};
+use tinpan_net::Command;
 
-use crate::{PlaylistsFor, State, plain, saving};
+use crate::{State, plain, saving};
 
 /// The requests handled here.
 pub const OPS: [&str; 7] = ["download_many", "download_many_go", "trash_marked", "trash_go", "playlist_marked", "batch_edit_form", "export"];
@@ -46,15 +46,15 @@ pub fn asked(op: &str, request: &Value, state: &mut State) -> Result<Value, Erro
             let songs = std::mem::take(&mut state.several);
             let ids = songs.iter().map(|song| song.id.clone()).collect();
             for song in songs {
-                state.changing.entry(song.id.clone()).or_insert((song, true));
+                state.changing.insert(song.id.clone(), song);
             }
             state.then.push(Command::Trash { clip_ids: ids, trashed: true });
             Ok(json!({}))
         }
         "playlist_marked" => {
             let songs = marked(request)?;
-            state.playlists_for = PlaylistsFor::Picking(songs.iter().map(|song| song.id.clone()).collect(), named(&songs));
-            state.then.push(Command::Playlists);
+            state.picking_for = Some((songs.iter().map(|song| song.id.clone()).collect(), named(&songs)));
+            state.then.push(Command::Playlists { asked: true });
             Ok(json!({}))
         }
         _ => {
@@ -89,7 +89,7 @@ fn trash(songs: Vec<SunoClip>, state: &mut State) -> Result<Value, Error> {
     if songs.iter().all(|song| song.is_trashed == Some(true)) {
         let ids = songs.iter().map(|song| song.id.clone()).collect();
         for song in songs {
-            state.changing.entry(song.id.clone()).or_insert((song, true));
+            state.changing.insert(song.id.clone(), song);
         }
         state.then.push(Command::Trash { clip_ids: ids, trashed: false });
         return Ok(json!({}));
@@ -126,19 +126,11 @@ pub fn batch_edit(request: &Value, state: &mut State) -> Result<Value, Error> {
         Some(2) => Some(false),
         _ => None,
     };
-    if prefix.is_empty() && append.trim().is_empty() && public.is_none() {
-        return Ok(json!({}));
+    let updates = tinpan_net::batch_updates(&state.several, &prefix, &append, public);
+    if updates.is_empty() {
+        return Err(Error::api(t("Type a prefix or styles, or choose a visibility.")));
     }
-    let updates: Vec<MetadataUpdate> = std::mem::take(&mut state.several)
-        .iter()
-        .map(|song| {
-            let title = song.title.as_deref().map(str::trim).unwrap_or("");
-            let new_title = (!prefix.is_empty()).then(|| if title.is_empty() { prefix.trim().to_string() } else { format!("{prefix}{title}") });
-            let existing = song.metadata.as_ref().and_then(|m| m.tags.as_deref()).unwrap_or("");
-            let new_tags = (!append.trim().is_empty()).then(|| if existing.is_empty() { append.trim().to_string() } else { format!("{existing}, {}", append.trim()) });
-            (song.id.clone(), new_title, new_tags, public)
-        })
-        .collect();
+    state.several.clear();
     state.then.push(Command::BatchEditMetadata { updates });
     Ok(json!({}))
 }
@@ -191,7 +183,6 @@ mod tests {
         assert_eq!(updates[1], ("b".to_string(), Some("Demo:".to_string()), Some("warm".to_string()), Some(false)));
         assert!(request.get("clips").is_none(), "the songs stay here, not in the form");
         request["values"] = json!({ "prefix": "", "style": "", "visibility": 0 });
-        batch_edit(&request, &mut state).unwrap();
-        assert!(state.then.is_empty(), "nothing to change");
+        assert!(batch_edit(&request, &mut state).is_err() && state.then.is_empty(), "nothing to change");
     }
 }

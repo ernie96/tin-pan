@@ -62,47 +62,43 @@ impl App {
             "Uploads {0} ({1}) to your Suno account, where it becomes a song you can play, extend, cover and remaster. MP3, M4A, WAV, FLAC, OGG and AAC go as they are; other files are converted to M4A first. Suno checks each upload and may refuse music it finds is copyrighted.",
             &[&file, &length.map(format_time).unwrap_or_else(|| "?".into())],
         );
-        if !form::show(&self.frame, &t("Upload a song"), &intro, &t("Upload"), &mut fields) {
-            return;
-        }
-        if !fields[3].checked() {
-            speech::say_error(&t("Nothing was uploaded. Suno needs you to confirm the rights first."));
+        let not_premier = self.billing.as_ref().is_some_and(|b| !b.is_premier());
+        let limits = self.billing.as_ref().and_then(|b| b.audio_upload_limits);
+        let accepted = form::show_checked(&self.frame, &t("Upload a song"), &intro, &t("Upload"), &mut fields, |fields| {
+            if !fields[3].checked() {
+                return Err(t("Nothing was uploaded. Suno needs you to confirm the rights first."));
+            }
+            if fields[2].selected() == 1 && not_premier {
+                return Err(t("Premier upload requires a Suno Premier plan."));
+            }
+            // The plan's limits, when Suno says them and the file's length is known.
+            match (length, limits) {
+                (Some(seconds), Some(limits)) if fields[2].selected() == 0 => limits.check(seconds),
+                _ => Ok(()),
+            }
+        });
+        if !accepted {
             return;
         }
         let premier = fields[2].selected() == 1;
-        if premier {
-            if self.billing.as_ref().is_some_and(|b| !b.is_premier()) {
-                speech::say_error(&t("Premier upload requires a Suno Premier plan."));
-                return;
-            }
-        } else {
-            // The plan's limits, when Suno says them and the file's length is known.
-            if let (Some(seconds), Some(limits)) = (length, self.billing.as_ref().and_then(|b| b.audio_upload_limits)) {
-                if let Some(min) = limits.min_seconds().filter(|m| seconds < *m) {
-                    speech::say_error(&tf("That song is {0}. Suno takes uploads of at least {1}.", &[&format_time(seconds), &format_time(min)]));
-                    return;
-                }
-                if let Some(max) = limits.max_seconds().filter(|m| seconds > *m) {
-                    speech::say_error(&tf("That song is {0}. Suno takes uploads of up to {1} on this account.", &[&format_time(seconds), &format_time(max)]));
-                    return;
-                }
-            }
-        }
         let title = Some(fields[0].text()).filter(|t| !t.is_empty()).unwrap_or(name);
         if premier {
             speech::say(&tf("Uploading {0} with Premier upload. This takes a few minutes.", &[&title]));
         } else {
             speech::say(&tf("Uploading {0}.", &[&title]));
         }
-        let limits = self.billing.as_ref().and_then(|b| b.audio_upload_limits);
         self.net.send(Command::UploadSong { path, title, lyrics: fields[1].text(), limits, premier });
     }
 
     /// The new song goes to the top of your songs and is followed until Suno has it ready.
-    pub(crate) fn song_uploaded(&mut self, clip: tinpan_core::clip::SunoClip, title: &str) {
+    pub(crate) fn song_uploaded(&mut self, clip: tinpan_core::clip::SunoClip, title: &str, details_saved: bool) {
         let clips = [clip];
         self.upsert_songs(&clips);
         self.watch(&clips);
-        speech::say_quietly(&tf("Uploaded {0}. It's at the top of your library.", &[&title]));
+        if details_saved {
+            speech::say_quietly(&tf("Uploaded {0}. It's at the top of your library.", &[&title]));
+        } else {
+            speech::say_error(&tf("Uploaded {0}, but Suno didn't save its title and lyrics. Use Edit title and lyrics to set them.", &[&title]));
+        }
     }
 }

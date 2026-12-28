@@ -115,7 +115,7 @@ impl App {
         let name = names[i].clone().unwrap_or_default();
         self.set_main_output(name.clone());
         self.settings_show_outputs();
-        speech::say(&if self.on_second_output { tf("Main output: {0}. Ctrl+Shift+F12 goes back to it.", &[&spoken(&name)]) } else { tf("Playing on {0}.", &[&spoken(&name)]) });
+        speech::say_error(&if self.on_second_output { tf("Main output: {0}. Ctrl+Shift+F12 goes back to it.", &[&spoken(&name)]) } else { tf("Playing on {0}.", &[&spoken(&name)]) });
     }
 
     /// Playback menu, Second audio output: the one Ctrl+Shift+F12 flips to and back; or none.
@@ -126,7 +126,7 @@ impl App {
         let name = names[i].clone();
         self.set_second_output(name.clone());
         self.settings_show_outputs();
-        speech::say(&match name {
+        speech::say_error(&match name {
             None => t("No second output. Ctrl+Shift+F12 does nothing."),
             Some(n) => tf("Second output: {0}. Ctrl+Shift+F12 switches to it and back.", &[&spoken(&n)]),
         });
@@ -135,12 +135,12 @@ impl App {
     /// Ctrl+Shift+F12: flips between the main and second output, even while a song plays.
     pub(crate) fn toggle_output(&mut self) {
         let Some(second) = self.second_output() else {
-            speech::say(&t("Choose a second output first: Playback menu, Second audio output."));
+            speech::say_error(&t("Choose a second output first: Playback menu, Second audio output."));
             return;
         };
         self.on_second_output = !self.on_second_output;
         let target = if self.on_second_output { second } else { self.main_output() };
         self.use_output(&target);
-        speech::say(&tf("Playing on {0}.", &[&spoken(&target)]));
+        speech::say_error(&tf("Playing on {0}.", &[&spoken(&target)]));
     }
 }

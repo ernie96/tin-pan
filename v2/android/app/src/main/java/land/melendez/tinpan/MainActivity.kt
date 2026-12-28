@@ -2,6 +2,7 @@ package land.melendez.tinpan
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Application
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -41,6 +42,11 @@ class MainActivity : Activity() {
         val actions: List<JSONObject>
             get() = json.optJSONArray("actions")?.let { all -> (0 until all.length()).map(all::getJSONObject) }.orEmpty()
 
+        /** The song changed (liked, renamed): the row shows it, and keeps what only its own list gives it. */
+        fun redraw(change: JSONObject) {
+            Core.redrawn(json, change)?.let { json = it }
+        }
+
         override fun toString(): String = json.getString("text")
     }
 
@@ -73,8 +79,10 @@ class MainActivity : Activity() {
     private var nextCursor: String? = null
     /** What to do once the library page asked for is in. */
     private var afterPage: (() -> Unit)? = null
-    /** The request whose list hasn't come back yet; Refresh on that list sends it again. */
-    private var opening: JSONObject? = null
+    /** The library changed while a page of it was on its way: that page isn't shown, and the library is read again. */
+    private var pageOutdated = false
+    /** The library's next page didn't load: scrolling again asks for it, not the list being drawn where it is. */
+    private var pageFailed = false
     /** Whether this page is in front, and the line to say when it is again. */
     private var inFront = false
     private var saidMeanwhile: String? = null
@@ -100,16 +108,12 @@ class MainActivity : Activity() {
             "library" -> showPage(event)
             "list" -> openList(event)
             "page" -> showTextPage(event)
-            "captcha" -> startActivity(Intent(this, CaptchaActivity::class.java).putExtra(CaptchaActivity.CHECK, event.toString()))
+            "captcha" -> openPage(Intent(this, CaptchaActivity::class.java).putExtra(CaptchaActivity.CHECK, event.toString()))
             // Create and the forms made from a song open as tabs, which stay for more variations; others as a page.
-            "form" -> {
-                // What opened it isn't a list: Refresh mustn't send it again for a list that comes later.
-                opening = null
-                if (event.optBoolean("tab")) openTab(event) else startActivity(Intent(this, FormActivity::class.java).putExtra(FormActivity.FORM, event.toString()))
-            }
-            "listen_task" -> startActivity(Intent(this, ListenActivity::class.java).putExtra(ListenActivity.TASK, event.toString()))
+            "form" -> if (event.optBoolean("tab")) openTab(event) else openPage(Intent(this, FormActivity::class.java).putExtra(FormActivity.FORM, event.toString()))
+            "listen_task" -> openPage(Intent(this, ListenActivity::class.java).putExtra(ListenActivity.TASK, event.toString()))
             // A file Tin Pan wrote (an exported catalog): the phone's own save dialog says where it goes.
-            "save_file" -> {
+            "save_file" -> whenOnScreen {
                 saving = event
                 val create = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType(event.optString("mime")).putExtra(Intent.EXTRA_TITLE, event.optString("name"))
@@ -150,8 +154,7 @@ class MainActivity : Activity() {
             "song" -> if (Playback.playing == event.optString("id")) say(event.optString("said"))
             "song_failed" -> if (Playback.gaveUpOn(event.optString("id"))) failed(event)
             "row" -> {
-                val changed = event.getJSONObject("row")
-                for (screen in screens) screen.rows.filter { it.isSong && it.id == changed.getString("id") }.forEach { it.json = changed }
+                for (screen in screens) screen.rows.filter { it.isSong && it.id == event.optString("id") }.forEach { it.redraw(event.getJSONObject("change")) }
                 adapter.notifyDataSetChanged()
                 say(event.optString("said"))
             }
@@ -162,6 +165,7 @@ class MainActivity : Activity() {
                     screen.marked.removeAll(ids.toSet())
                 }
                 show()
+                closeEmptyQueue()
                 say(event.optString("said"))
             }
             "say" -> if (inFront || !event.optBoolean("now_only")) say(event.optString("said"))
@@ -175,24 +179,61 @@ class MainActivity : Activity() {
             // New Library filters (Core keeps them), or songs changed together: the library is read again.
             "filters_saved", "reload_library" -> {
                 say(event.optString("said"))
-                loading = false
-                afterPage = null
-                loadLibrary(more = false)
+                reloadLibrary()
             }
-            "failed" -> {
-                // It may be the library that didn't load: it can be asked for again.
+            // The library didn't load (why comes next, as "failed"): it can be asked for again.
+            "library_failed" -> {
                 loading = false
-                afterPage = null
-                failed(event)
+                pageFailed = event.optBoolean("more")
+                if (!readAgain()) afterPage = null
             }
+            "failed" -> failed(event)
         }
+    }
+
+    /** Tin Pan's pages on screen. With none, the phone opens no page for it: Tin Pan is in the background. */
+    private val onScreen = HashSet<Activity>()
+    /** What to open once Tin Pan is back on screen, one page at a time. */
+    private val later = ArrayDeque<() -> Unit>()
+
+    /** Opens a page now, or once Tin Pan is back on screen: a song check or a form that came meanwhile isn't lost. */
+    private fun whenOnScreen(open: () -> Unit) {
+        if (onScreen.isEmpty()) later.add(open) else open()
+    }
+
+    private fun openPage(page: Intent) = whenOnScreen { startActivity(page) }
+
+    private val pages = object : Application.ActivityLifecycleCallbacks {
+        override fun onActivityStarted(activity: Activity) {
+            onScreen.add(activity)
+        }
+
+        override fun onActivityResumed(activity: Activity) {
+            if (later.isNotEmpty()) status.post { later.removeFirstOrNull()?.invoke() }
+        }
+
+        override fun onActivityStopped(activity: Activity) {
+            onScreen.remove(activity)
+        }
+
+        override fun onActivityCreated(activity: Activity, saved: Bundle?) {}
+
+        override fun onActivityPaused(activity: Activity) {}
+
+        override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) {}
+
+        override fun onActivityDestroyed(activity: Activity) {}
     }
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
+        // Opened from the installer first, some phones make a second main page over the first when the icon is
+        // pressed: it goes, and what was open is there again.
+        if (!isTaskRoot && intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)) return finish()
         buildPage()
+        application.registerActivityLifecycleCallbacks(pages)
         Core.listen(heard)
-        Playback.playingChanged = { adapter.notifyDataSetChanged() }
+        Playback.playingChanged = ::playingChanged
         // Now that what comes can be shown: the message about Tin Pan, and the quiet update check (once a run).
         Core.send(JSONObject().put("op", "startup_checks").put("check_updates", Core.checksUpdates()))
         val cookies = Secrets.load()
@@ -212,16 +253,19 @@ class MainActivity : Activity() {
             pageLater = event
             return
         }
-        startActivity(Intent(this, TextActivity::class.java).putExtra(TextActivity.TITLE, event.optString("title")).putExtra(TextActivity.TEXT, event.optString("text")))
+        openPage(Intent(this, TextActivity::class.java).putExtra(TextActivity.TITLE, event.optString("title")).putExtra(TextActivity.TEXT, event.optString("text")))
         keep?.let(Core::keep)
     }
 
     override fun onResume() {
         super.onResume()
         inFront = true
+        // A page that waited opens over this one: what was said meanwhile, and a tab's lines to pick from, wait
+        // until it's closed.
+        if (later.isNotEmpty()) return
         pageLater?.let {
             pageLater = null
-            showTextPage(it)
+            return showTextPage(it)
         }
         saidMeanwhile?.let { line -> status.post { status.text = line } }
         saidMeanwhile = null
@@ -235,7 +279,10 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        // The second main page that onCreate closed: nothing here is its own.
+        if (!::adapter.isInitialized) return super.onDestroy()
         Core.unlisten(heard)
+        application.unregisterActivityLifecycleCallbacks(pages)
         for (tab in tabs) tab.form.close()
         Playback.playingChanged = null
         // What's playing goes on without this page, but can't ask it for the library's next page any more.
@@ -272,10 +319,13 @@ class MainActivity : Activity() {
         list = ListView(this).apply {
             adapter = this@MainActivity.adapter
             setOnScrollListener(object : AbsListView.OnScrollListener {
-                override fun onScrollStateChanged(view: AbsListView, state: Int) {}
+                override fun onScrollStateChanged(view: AbsListView, state: Int) {
+                    if (state != AbsListView.OnScrollListener.SCROLL_STATE_IDLE) pageFailed = false
+                }
 
+                // Called for every drawing of the list too, not only when it's scrolled.
                 override fun onScroll(view: AbsListView, first: Int, visible: Int, total: Int) {
-                    if (screens.size == 1 && total > 0 && first + visible >= total - LOAD_MORE_BEFORE_END) loadLibrary(more = true)
+                    if (screens.size == 1 && !pageFailed && total > 0 && first + visible >= total - LOAD_MORE_BEFORE_END) loadLibrary(more = true)
                 }
             })
         }
@@ -477,11 +527,14 @@ class MainActivity : Activity() {
         // The tabs stay, hidden, with what's typed in them; they come back with the next sign-in.
         showTab(null)
         Playback.stop()
+        // What waited for Tin Pan to be on screen again was for that account.
+        later.clear()
         screens.clear()
+        userName = ""
         nextCursor = null
         loading = false
         afterPage = null
-        opening = null
+        pageOutdated = false
         signInButton.visibility = View.VISIBLE
         list.visibility = View.GONE
         playback.visibility = View.GONE
@@ -507,6 +560,9 @@ class MainActivity : Activity() {
         val error = event.optString("error")
         if (event.optBoolean("sign_in_needed")) {
             Secrets.forget()
+            // Tin Pan's own code forgets the account too: its name, plan, personas and lists. Up next and Resume stay,
+            // as it's most often the same person who signs in again.
+            Core.send(JSONObject().put("op", "sign_out").put("ended", true))
             showSignedOut(error)
         } else {
             say(error, "error")
@@ -514,6 +570,23 @@ class MainActivity : Activity() {
     }
 
     // ── The lists ───────────────────────────────────────────────────────
+
+    /** Another song plays, or none. One that came from Up next leaves that list when it's the one showing. */
+    private fun playingChanged() {
+        screens.lastOrNull()?.takeIf { it.isQueue }?.let { top ->
+            val waiting = Playback.queued().map { it.id }
+            top.rows.removeAll { it.id !in waiting }
+            shown.clear()
+            shown.addAll(top.rows)
+        }
+        adapter.notifyDataSetChanged()
+        closeEmptyQueue()
+    }
+
+    /** Up next closes once nothing is left in it, as when its last song is taken out by hand. */
+    private fun closeEmptyQueue() {
+        if (screens.lastOrNull()?.let { it.isQueue && it.rows.isEmpty() } == true) openQueue(replace = true)
+    }
 
     /** Puts the list on top on screen, with its name in the title. */
     private fun show() {
@@ -539,15 +612,35 @@ class MainActivity : Activity() {
     private fun loadLibrary(more: Boolean, then: (() -> Unit)? = null) {
         if (!signedIn || loading || (more && nextCursor == null)) return
         loading = true
+        pageFailed = false
         afterPage = then
         val request = JSONObject().put("op", "library").put("more", more)
         if (more) request.put("cursor", nextCursor)
-        Core.send(request)
+        Core.ask(request)?.let { refused ->
+            loading = false
+            afterPage = null
+            say(refused, "error")
+        }
+    }
+
+    /** The library from its start again; a page of it that's on its way comes first, and isn't shown. */
+    private fun reloadLibrary() {
+        if (loading) pageOutdated = true else loadLibrary(more = false)
+    }
+
+    /** Reads the library again if it changed while the page that has just come, or failed, was on its way. */
+    private fun readAgain(): Boolean {
+        if (!pageOutdated) return false
+        pageOutdated = false
+        // A song waiting for the page to go on (the last one ended) waits for this one instead.
+        loadLibrary(more = false, then = afterPage)
+        return true
     }
 
     private fun showPage(event: JSONObject) {
         val library = screens.firstOrNull() ?: return
         loading = false
+        if (readAgain()) return
         if (!event.optBoolean("more")) library.rows.clear()
         val page = event.getJSONArray("rows")
         for (i in 0 until page.length()) {
@@ -570,7 +663,12 @@ class MainActivity : Activity() {
      * read again after a change (`refresh`) is only shown in place of itself; what changed is said either way.
      */
     private fun openList(event: JSONObject) {
-        if (!signedIn) return
+        val request = event.optJSONObject("request")
+        if (!signedIn) {
+            // Contact's addresses, which need no account and no page for lists.
+            if (request?.optString("op") in WITHOUT_ACCOUNT) pickFrom(event)
+            return
+        }
         val title = event.optString("title")
         val said = event.optString("said")
         val refresh = event.optBoolean("refresh")
@@ -579,8 +677,8 @@ class MainActivity : Activity() {
             say(said)
             return
         }
-        val screen = Screen(title, if (refresh) screens.last().request else opening, event.optString("end").takeIf { it.isNotEmpty() })
-        if (!refresh) opening = null
+        // Refresh sends the request the list answers again; one read again after a change keeps the first one's.
+        val screen = Screen(title, if (refresh) screens.last().request else request, event.optString("end").takeIf { it.isNotEmpty() })
         val rows = event.getJSONArray("rows")
         for (i in 0 until rows.length()) screen.rows.add(Row(rows.getJSONObject(i)))
         if (showing) {
@@ -595,17 +693,25 @@ class MainActivity : Activity() {
         show()
         // A list asked for comes in front of a tab; one only read again doesn't.
         if (!refresh && current != null) showTab(null)
-        val stayOn =if (event.isNull("select")) -1 else screen.rows.indexOfFirst { it.id == event.optString("select") }
+        val stayOn = if (event.isNull("select")) -1 else screen.rows.indexOfFirst { it.id == event.optString("select") }
         if (stayOn >= 0) list.setSelection(stayOn) else if (!refresh) list.setSelection(0)
         // A list put back as Suno has it, after Suno refused a change, says nothing over the reason just said.
         if (said.isNotEmpty()) say(said) else if (!refresh) say(title)
     }
 
-    /** Sends a request that may come back as a list. False, having said why, when it can't be done. */
+    /** A list as a dialog to pick from, with no page for lists on screen (signed out). */
+    private fun pickFrom(event: JSONObject) {
+        val rows = event.getJSONArray("rows").let { all -> (0 until all.length()).map { Row(all.getJSONObject(it)) } }
+        AlertDialog.Builder(this)
+            .setTitle(event.optString("title"))
+            .setItems(rows.map(Row::toString).toTypedArray()) { _, at -> activate(rows[at]) }
+            .setNegativeButton(Core.text("cancel"), null)
+            .show()
+    }
+
+    /** Sends a request. False, having said why, when it can't be done. */
     private fun open(request: JSONObject): Boolean {
-        opening = request
         val refused = Core.ask(request) ?: return true
-        opening = null
         say(refused, "error")
         return false
     }
@@ -687,7 +793,7 @@ class MainActivity : Activity() {
         when {
             !signedIn -> Secrets.load()?.let(::signIn)
             screens.lastOrNull()?.isQueue == true -> openQueue(replace = true)
-            screens.size == 1 || request == null -> loadLibrary(more = false)
+            screens.size == 1 || request == null -> reloadLibrary()
             else -> open(request)
         }
     }
@@ -806,7 +912,9 @@ class MainActivity : Activity() {
     /** A song picked in Up next plays from there and leaves it; any other plays from its list. */
     private fun play(row: Row) {
         val screen = screens.lastOrNull()
-        if (screen?.isQueue == true) Playback.playQueued(row) else Playback.play(row, screen)
+        if (screen?.isQueue != true) return Playback.play(row, screen)
+        Playback.playQueued(row)
+        openQueue(replace = true)
     }
 
     /** The Playback list's entries, which are the player's own. False for any other request. */
@@ -817,7 +925,10 @@ class MainActivity : Activity() {
             "restart" -> Playback.restart()
             "resume" -> Playback.resume()
             "up_next" -> openQueue(replace = false)
-            "queue_clear" -> Playback.clearQueue()
+            "queue_clear" -> {
+                Playback.clearQueue()
+                if (screens.lastOrNull()?.isQueue == true) openQueue(replace = true)
+            }
             "live_lyrics" -> Playback.toggleLiveLyrics()
             "all_lyric_lines" -> Playback.toggleAllLines()
             "output" -> Outputs.chooseMain(this)
@@ -839,10 +950,10 @@ class MainActivity : Activity() {
         val queued = Playback.queued()
         if (queued.isEmpty() && !replace) return say(Core.text("queue_empty"))
         val screen = Screen(Core.text("up_next"), null, Core.text("queue_empty")).apply { isQueue = true }
-        val remove = JSONObject().put("label", Core.text("remove_from_queue")).put("request", JSONObject().put("op", "queue_remove"))
+        val remove = JSONObject().put("label", Core.text("remove_from_queue")).put("request", JSONObject().put("op", "queue_remove")).put(LIST_ONLY, true)
         for (row in queued) {
-            val actions = org.json.JSONArray().put(remove)
-            row.json.optJSONArray("actions")?.let { theirs -> for (i in 0 until theirs.length()) actions.put(theirs.get(i)) }
+            // Without the ones that act on the list the song was queued from (Remove from playlist, Move up).
+            val actions = org.json.JSONArray(listOf(remove) + row.actions.filter { !it.optBoolean(LIST_ONLY) })
             screen.rows.add(Row(JSONObject(row.json.toString()).put("actions", actions)))
         }
         if (replace && screens.lastOrNull()?.isQueue == true) screens.removeAt(screens.size - 1)
@@ -878,7 +989,12 @@ class MainActivity : Activity() {
 
     override fun onPrepareOptionsMenu(menu: Menu): Boolean {
         menu.findItem(MENU_MAKE).isVisible = signedIn
-        menu.setGroupVisible(MENU_FROM_CORE, signedIn)
+        // Signed out, the entries that need no account: help, the messages, and Report a problem, so a sign-in that
+        // fails can be reported.
+        for (i in 0 until Core.menu.length()) {
+            val op = Core.menu.getJSONObject(i).optJSONObject("request")?.optString("op")
+            menu.findItem(CORE_IDS + i)?.isVisible = signedIn || op in WITHOUT_ACCOUNT
+        }
         menu.findItem(MENU_REFRESH).isVisible = signedIn || Secrets.load() != null
         menu.findItem(MENU_ACCOUNT).title = Core.text(if (signedIn) "sign_out" else "sign_in")
         actionBar?.setDisplayHomeAsUpEnabled(signedIn)
@@ -1062,6 +1178,11 @@ class MainActivity : Activity() {
             R.id.action_0, R.id.action_1, R.id.action_2, R.id.action_3, R.id.action_4, R.id.action_5, R.id.action_6, R.id.action_7,
             R.id.action_8, R.id.action_9, R.id.action_10, R.id.action_11, R.id.action_12, R.id.action_13, R.id.action_14, R.id.action_15,
             R.id.action_16, R.id.action_17, R.id.action_18, R.id.action_19, R.id.action_20, R.id.action_21, R.id.action_22, R.id.action_23,
+            R.id.action_24, R.id.action_25, R.id.action_26, R.id.action_27,
         )
+        /** Set on an action that only the list a row is in gives it. */
+        const val LIST_ONLY = "list_only"
+        /** What works signed out. */
+        val WITHOUT_ACCOUNT = setOf("report_form", "contact", "help", "repeat", "message_history", "licenses", "about")
     }
 }

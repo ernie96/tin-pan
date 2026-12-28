@@ -11,7 +11,7 @@ use tinpan_core::i18n::{plural, t, tf};
 use tinpan_core::obfuscate::{self, ObfuscationMode};
 use tinpan_net::{Command, Network};
 
-use crate::{State, failure, from_song, plain, say, song, writing};
+use crate::{State, failure, from_song, plain, rows, say, song, writing};
 
 /// How often songs being made are asked about, how long for, and how many failed asks end it.
 pub const CHECK_EVERY: Duration = Duration::from_secs(5);
@@ -114,7 +114,7 @@ pub fn reuse(clip: &SunoClip, state: &mut State) -> Value {
     let mut values = if state.create_values.is_object() { state.create_values.clone() } else { json!({}) };
     values["description"] = json!(text(&meta.gpt_description_prompt));
     values["lyrics"] = json!(text(&meta.prompt));
-    values["title"] = json!(clip.title.as_deref().map(str::trim).unwrap_or(""));
+    values["title"] = json!(clip.own_title());
     values["style"] = json!(text(&meta.tags));
     values["exclude"] = json!(text(&meta.negative_tags));
     values["instrumental"] = json!(meta.make_instrumental == Some(true));
@@ -145,22 +145,17 @@ pub fn reuse(clip: &SunoClip, state: &mut State) -> Value {
     filled
 }
 
-/// Create: your own lyrics when the Lyrics box has words (or Mumble is ticked, or Instrumental with no
-/// description), otherwise the description, which Suno writes the words from. Checked as the desktop does, and
-/// sent to Suno once for each take.
+/// Create: from your own lyrics or from the description, as `create::create_mode` tells them apart. Checked as the
+/// desktop does, and sent to Suno once for each take.
 pub fn start(request: &Value, state: &mut State, network: &Network) -> Result<Value, Error> {
     let values = &request["values"];
     let text = |id: &str| values[id].as_str().unwrap_or("").trim().to_string();
     let ticked = |id: &str| values[id].as_bool().unwrap_or(false);
     let chosen = |id: &str| values[id].as_u64().unwrap_or(0) as usize;
-    let (words, described) = (!text("lyrics").is_empty(), !text("description").is_empty());
-    let simple = if words || ticked("mumble") || (!described && ticked("instrumental")) {
-        false
-    } else if described {
-        true
-    } else {
+    let Some(mode) = create::create_mode(!text("lyrics").is_empty(), !text("description").is_empty(), ticked("instrumental"), ticked("mumble")) else {
         return Err(Error::api(t("Describe the song, or put your own words in the Lyrics box.")));
     };
+    let simple = mode == Mode::Simple;
     let midi = if text("midi").is_empty() { None } else { Some(midi_path(&text("midi"), state).filter(|path| path.is_file()).ok_or_else(|| Error::api(tf("There's no MIDI file at {0}.", &[&text("midi")])))?) };
     if midi.is_some() && !simple {
         return Err(Error::api(t("A MIDI melody goes with a description. Empty the Lyrics box, or choose No MIDI file.")));
@@ -171,13 +166,13 @@ pub fn start(request: &Value, state: &mut State, network: &Network) -> Result<Va
     // A number that isn't one counts as the middle.
     let percent = |id: &str, suno_chooses: &str| (!ticked(suno_chooses)).then(|| text(id).parse::<f64>().unwrap_or(50.0).clamp(0.0, 100.0));
     let voice = chosen("voice");
-    let mut generate = GenerateRequest::new(&model.external_key, if simple { Mode::Simple } else { Mode::Custom });
+    let mut generate = GenerateRequest::new(&model.external_key, mode);
     // Suno sings whatever `prompt` holds, so a description goes in its own field.
-    generate.prompt = if simple || instrumental { String::new() } else { obfuscate::obfuscate_lyrics(&text("lyrics"), ObfuscationMode::from_index(chosen("obfuscate")), true) };
+    generate.prompt = if simple || instrumental { String::new() } else { obfuscate::obfuscate_lyrics(&text("lyrics"), ObfuscationMode::from_index(chosen("obfuscate"))) };
     generate.description = simple.then(|| text("description"));
     generate.title = text("title");
     // With your own lyrics the voice goes as Suno's own setting; a described song takes it as style words.
-    generate.tags = [text("style"), if simple { create::voice_tag(voice).to_string() } else { String::new() }].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
+    generate.tags = create::created_style(&text("style"), voice, mode, instrumental);
     generate.negative_tags = text("exclude");
     generate.instrumental = instrumental;
     generate.vocal_gender = if simple || instrumental { None } else { create::vocal_gender(voice) };
@@ -203,36 +198,25 @@ pub fn start(request: &Value, state: &mut State, network: &Network) -> Result<Va
     if let Some(problem) = generate.check_lengths(model.limits()) {
         return Err(Error::api(problem));
     }
+    let workspace = generate.workspace_id.clone();
+    let takes = generate.takes(chosen("takes"), chosen("vary"), model).map_err(Error::api)?;
     let takes_voice = model.takes_voice_personas();
     state.last_model = model.external_key.clone();
     state.create_values = values.clone();
-    state.create_workspace = generate.workspace_id.clone();
+    state.create_workspace = workspace;
     state.create_persona = picked;
-    let takes: usize = match chosen("takes") {
-        1 => 2,
-        2 => 3,
-        3 => 5,
-        _ => 1,
-    };
-    let send = |one: GenerateRequest| match &midi {
-        Some(path) => network.send(Command::GenerateWithMidi { request: Box::new(one), midi: path.clone(), model_takes_voice: takes_voice }),
-        None => network.send(Command::Generate { request: Box::new(one), model_takes_voice: takes_voice, job: false }),
-    };
-    if takes == 1 {
-        send(generate);
-        return Ok(say(if midi.is_some() { t("Sending the MIDI file and the song to Suno.") } else { t("Sending to Suno.") }));
+    let count = takes.len() as i64;
+    for take in takes {
+        network.send(match &midi {
+            Some(path) => Command::GenerateWithMidi { request: Box::new(take), midi: path.clone(), model_takes_voice: takes_voice },
+            None => Command::Generate { request: Box::new(take), model_takes_voice: takes_voice, job: false },
+        });
     }
-    for take in 0..takes {
-        let mut one = generate.clone();
-        let along = (15.0 + take as f64 / (takes - 1) as f64 * 70.0).round();
-        match chosen("vary") {
-            1 => one.weirdness = Some(along),
-            2 => one.style_influence = Some(along),
-            _ => {}
-        }
-        send(one);
-    }
-    Ok(say(tf("Starting {0} ({1}).", &[&plural(takes as i64, "{0} take", "{0} takes"), &plural(takes as i64 * 2, "{0} song", "{0} songs")])))
+    Ok(say(match count {
+        1 if midi.is_some() => t("Sending the MIDI file and the song to Suno."),
+        1 => t("Sending to Suno."),
+        _ => tf("Starting {0} ({1}).", &[&plural(count, "{0} take", "{0} takes"), &plural(count * 2, "{0} song", "{0} songs")]),
+    }))
 }
 
 /// A song Suno wants a captcha for before it makes it.
@@ -345,7 +329,10 @@ pub fn checked(result: Result<Vec<SunoClip>, Error>, state: &mut State) -> Vec<V
         Ok(clips) => clips,
         Err(error) => {
             log::warn!("Checking on new songs failed: {error}");
-            state.watch_failures += 1;
+            // A lost connection or a busy Suno passes; the songs are still given up on after GIVE_UP_AFTER.
+            if !error.may_pass() {
+                state.watch_failures += 1;
+            }
             if matches!(error, Error::SignInRequired(_)) || state.watch_failures >= FAILURES_IN_A_ROW {
                 state.watching.clear();
                 state.watch_failures = 0;
@@ -354,7 +341,7 @@ pub fn checked(result: Result<Vec<SunoClip>, Error>, state: &mut State) -> Vec<V
         }
     };
     state.watch_failures = 0;
-    let mut events: Vec<Value> = clips.iter().map(|clip| json!({ "event": "row", "row": song(clip, true), "said": "" })).collect();
+    let mut events: Vec<Value> = clips.iter().map(|clip| rows::changed(state, &clip.id, json!(clip), String::new())).collect();
     let finished: Vec<&SunoClip> = clips.iter().filter(|clip| clip.is_complete() || clip.has_failed()).collect();
     for clip in &finished {
         state.watching.remove(&clip.id);
@@ -529,11 +516,15 @@ mod tests {
     }
 
     #[test]
-    fn asking_stops_after_failing_five_times_in_a_row() {
+    fn asking_stops_after_suno_refuses_five_times_in_a_row_but_not_for_a_lost_connection() {
         let mut state = state();
         started(&[clip("a", "submitted")], false, &mut state);
+        for _ in 0..FAILURES_IN_A_ROW * 2 {
+            assert!(checked(Err(Error::api("The connection dropped.")), &mut state).is_empty());
+        }
+        assert_eq!(state.watching.len(), 1, "a lost connection passes");
         for _ in 0..FAILURES_IN_A_ROW {
-            assert!(checked(Err(Error::api("No.")), &mut state).is_empty());
+            assert!(checked(Err(Error::Api { message: "No.".into(), status: Some(403) }), &mut state).is_empty());
         }
         assert!(state.watching.is_empty());
     }
