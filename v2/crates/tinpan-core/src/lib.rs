@@ -1,6 +1,7 @@
 //! Everything in Tin Pan that isn't the window: Suno's API and sign-in, song files, settings and
 //! translations. No user interface here, so it can be tested on its own and used on any platform.
 
+pub mod anyaudio;
 pub mod api;
 pub mod billing;
 pub mod c2pa;

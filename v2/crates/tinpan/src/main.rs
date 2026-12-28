@@ -3,6 +3,7 @@
 #![windows_subsystem = "windows"]
 
 mod account_page;
+mod anyaudio;
 mod captcha;
 mod commands;
 mod contact;
@@ -159,6 +160,10 @@ struct App {
     live_for: Option<String>,
     live_cursor: Option<tinpan_core::lyrics::LyricsCursor>,
     live_say_none: bool,
+    /// The song whose AnyAudio form opens once the site's tags are here.
+    any_audio_wanted: Option<String>,
+    /// Uploads AnyAudio didn't take, by song, so its form opens with what was filled in.
+    any_audio_unsent: HashMap<String, net::AnyAudioUpload>,
 }
 
 thread_local! {
@@ -365,6 +370,8 @@ fn main() {
             live_for: None,
             live_cursor: None,
             live_say_none: false,
+            any_audio_wanted: None,
+            any_audio_unsent: HashMap::new(),
         };
         app.settings_show_outputs();
         if output_unusable {
@@ -555,6 +562,7 @@ impl App {
             Action::LiveLyrics => self.toggle_live_lyrics(),
             Action::AllLyricLines => self.toggle_all_lyric_lines(),
             Action::UploadSong => self.upload_song(),
+            Action::UploadToAnyAudio => self.upload_to_any_audio(),
             Action::Personas => self.personas(),
             Action::ItsStems => self.its_stems(),
             Action::Family => self.family(),
@@ -728,6 +736,8 @@ impl App {
             Response::TooFewSongs(count) => self.too_few_songs(count),
             Response::Mashup { text, form } => self.mashup_done(&text, form),
             Response::Uploaded { clip, title, details_saved } => self.song_uploaded(*clip, &title, details_saved),
+            Response::AnyAudioTags { clip, tags } => self.any_audio_form(*clip, tags),
+            Response::AnyAudioUploaded { upload, link } => self.any_audio_uploaded(*upload, link),
             Response::SayError(text) => speech::say_error(&text),
             // Another song started meanwhile isn't cut short.
             Response::ResumeSong(clip) if self.resume_at.as_ref().is_some_and(|(id, _)| *id == clip.id) => self.play(*clip),

@@ -73,7 +73,7 @@ def v2_keys():
     table = re.compile(r'\bentry\(G::\w+,\s*' + RUST_TEXT)
     picked = re.compile(r'(?:=> |submenu = Some\()' + RUST_TEXT + r'[,)]')
     # Form fields and their buttons and pickers, translated where the form shows them.
-    fields = re.compile(r'(?:\bField::(?:check|heading|choice)\(|\blabel: |\bbutton: |\bpicker_title: |\bfiles: Some\(\()' + RUST_TEXT)
+    fields = re.compile(r'(?:\bField::(?:checks?|heading|choice)\(\s*|\blabel: |\bbutton: |\bpicker_title: |\bfiles: Some\(\()' + RUST_TEXT)
     # Texts kept in tables and translated where they're shown: ("False", "Hide songs I disliked") and the like.
     pairs = re.compile(r'\((?:"[^"]*"|[A-Z_]+),\s*' + RUST_TEXT + r'\)')
     for path, text in v2_sources():
@@ -86,7 +86,7 @@ def v2_keys():
         keys += [rust_unescape(m.group(1)) for m in table.finditer(text)]
         if path.endswith(('commands.rs', 'filters.rs')):
             keys += [rust_unescape(m.group(1)) for m in picked.finditer(text)]
-        if path.endswith(('filters.rs', 'settings.rs', 'main.rs', 'downloads.rs', 'views.rs', 'discover.rs', 'editing.rs', 'uploads.rs', 'help.rs', 'personas.rs', 'listen.rs', 'voice.rs', 'marks.rs', 'song_commands.rs', 'playlists.rs')):
+        if path.endswith(('filters.rs', 'settings.rs', 'main.rs', 'downloads.rs', 'views.rs', 'discover.rs', 'editing.rs', 'uploads.rs', 'help.rs', 'personas.rs', 'listen.rs', 'voice.rs', 'marks.rs', 'song_commands.rs', 'playlists.rs', 'anyaudio.rs')):
             keys += [rust_unescape(m.group(1)) for m in fields.finditer(text)]
         if path.endswith('filters.rs'):
             keys += [rust_unescape(m.group(1)) for m in pairs.finditer(text)]
@@ -132,7 +132,7 @@ def v2_keys():
 # The words for what a form makes: the first text after the task, which can be a call (extend_task(clip)).
 MODELS_FOR = re.compile(r'\bmodels_for\((?:\w+, )?(?:"[^"]*"|\w+(?:\(\w*\))?),\s*' + RUST_TEXT)
 # A plain dialog's fields (form.rs): Field { label: "_Name", ... }, Field::check("_Public...", ...).
-DIALOG_FIELD = re.compile(r'(?:\bField::(?:check|choice)\(|\bField \{ label: |\bbutton: )' + RUST_TEXT)
+DIALOG_FIELD = re.compile(r'(?:\bField::(?:check|choice)\(|\bField \{\s*label: |\bbutton: )' + RUST_TEXT)
 # The Create window's headings, labels and buttons: heading(&panel, &s, "...") and the like.
 CREATE_FIELD = re.compile(r'\b(heading|text_box|choice|check|button|slider)\(&panel, &s, ' + RUST_TEXT)
 # Its paired buttons, ("Style _boost", App::boost_style), and each slider's "Let Suno choose" box.

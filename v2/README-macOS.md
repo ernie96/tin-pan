@@ -59,7 +59,7 @@ decides how much.
 ## Signing in
 
 Settings, Sign in, opens Suno's sign-in page in a Tin Pan window, which closes by itself once you're in.
-Your sign-in is saved in the macOS Keychain. The first time, macOS asks whether Tin Pan may use it; choose
+Your sign-in is saved in the macOS Keychain, and so is your AnyAudio API key if you set one. The first time, macOS asks whether Tin Pan may use it; choose
 Always Allow. Because Tin Pan isn't signed yet, macOS may ask again after each new version.
 
 Signing in with Google may be refused ("this browser or app may not be secure"). If it is, please report it.

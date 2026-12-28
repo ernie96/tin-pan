@@ -108,6 +108,7 @@ pub enum Action {
     // Library
     NewSong,
     UploadSong,
+    UploadToAnyAudio,
     Personas,
     CustomModels,
     LyricsMashup,
@@ -322,6 +323,7 @@ pub const COMMANDS: &[Entry] = &[
     sharing(entry(G::Song, "Make p_ublic", "Ctrl+Shift+P", A::Visibility)),
     sharing(entry(G::Song, "Stop remi_xes", "Ctrl+Shift+X", A::Remixes)),
     sharing(entry(G::Song, "Show the list of re_mixes", "", A::ShowRemixes)),
+    sharing(after_line(entry(G::Song, "Upload to _AnyAudio...", "", A::UploadToAnyAudio))),
     after_line(entry(G::Song, "Add to playli_st...", "Ctrl+P", A::AddToPlaylist)),
     entry(G::Song, "Edit title and l_yrics...", "Ctrl+T", A::Edit),
     entry(G::Song, "Co_ver picture...", "", A::CoverPicture),

@@ -51,6 +51,8 @@ pub struct SettingsPage {
     save_timed: CheckBox,
     save_details: CheckBox,
     save_cover: CheckBox,
+    set_any_audio_key: Button,
+    remove_any_audio_key: Button,
     after_download: CheckBox,
     keep_original: CheckBox,
     debuzz: CheckBox,
@@ -187,6 +189,13 @@ pub fn build(notebook: &Notebook, config: &AppConfig) -> SettingsPage {
     let save_details = b.check("Song details", audio.save_details);
     let save_cover = b.check("Cover art", audio.save_cover);
 
+    b.group("AnyAudio");
+    let any_audio_row = BoxSizer::builder(Orientation::Horizontal).build();
+    let set_any_audio_key = b.button(&any_audio_row, "Set the AnyAudio API key...", App::set_any_audio_key);
+    let remove_any_audio_key = b.button(&any_audio_row, "Remove the AnyAudio API key", App::remove_any_audio_key);
+    remove_any_audio_key.enable(!config.user.protected_any_audio_key.is_empty());
+    b.sizer.add_sizer(&any_audio_row, 0, SizerFlag::Top, 8);
+
     b.group("Clean-up (sunscreen)");
     let about = tf(
         "sunscreen {0}, by Alan Bradburne (MIT license), cleans up on this computer; nothing is uploaded. It reads MP3 and WAV, so Suno's M4A files are converted to WAV first. The result is always a 24-bit WAV, named like the download with (clean) added.",
@@ -243,6 +252,8 @@ pub fn build(notebook: &Notebook, config: &AppConfig) -> SettingsPage {
         save_timed,
         save_details,
         save_cover,
+        set_any_audio_key,
+        remove_any_audio_key,
         after_download,
         keep_original,
         debuzz,
@@ -290,6 +301,14 @@ impl SettingsPage {
             self.sign_in.set_focus();
         }
         self.sign_out.enable(signed_in);
+    }
+
+    /// Remove is only there to press while a key is saved; the focus moves to Set before it goes off.
+    pub(crate) fn show_any_audio_key(&self, saved: bool) {
+        if !saved && self.remove_any_audio_key.has_focus() {
+            self.set_any_audio_key.set_focus();
+        }
+        self.remove_any_audio_key.enable(saved);
     }
 
     /// The clean-up controls, from these options (after Use the recommended clean-up steps).

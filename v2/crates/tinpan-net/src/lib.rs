@@ -17,10 +17,11 @@ use tinpan_core::playlist::Playlist;
 use tinpan_core::{Error, clerk};
 use std::cell::Cell;
 
+mod anyaudio;
+mod convert;
 mod download;
 mod upload;
 pub mod song_source;
-mod to_m4a;
 
 /// What a voice persona will be called and say about itself, kept while Suno checks the voice.
 #[derive(Debug, Clone)]
@@ -30,6 +31,7 @@ pub struct VoiceDetails {
     pub styles: String,
 }
 
+pub use anyaudio::AnyAudioUpload;
 use download::{after_download, clean, download, download_all};
 use upload::{rendered_clip, upload_song};
 
@@ -184,6 +186,9 @@ pub enum Command {
     TimedLyrics { clip_id: String },
     /// `limits` are the plan's, checked before the file is sent.
     UploadSong { path: PathBuf, title: String, lyrics: String, limits: Option<tinpan_core::billing::UploadLimits>, premier: bool },
+    /// AnyAudio's tags, for its upload form for this song.
+    AnyAudioTags { clip: Box<SunoClip> },
+    UploadToAnyAudio { upload: Box<AnyAudioUpload>, key: tinpan_core::anyaudio::ApiKey },
     /// The saved song for Resume, when it isn't in a list here.
     ResumeSong { clip_id: String },
     /// Downloads the update and checks its signature.
@@ -364,6 +369,9 @@ pub enum Response {
     Mashup { text: String, form: FormId },
     /// `details_saved`: whether Suno took the title and lyrics too.
     Uploaded { clip: Box<SunoClip>, title: String, details_saved: bool },
+    AnyAudioTags { clip: Box<SunoClip>, tags: Result<tinpan_core::anyaudio::Tags, Error> },
+    /// `link`: where the song is on AnyAudio, or why it isn't there; then its form can be filled in again from `upload`.
+    AnyAudioUploaded { upload: Box<AnyAudioUpload>, link: Result<String, Error> },
     /// Something to say whatever the speech level, such as why a report wasn't sent.
     SayError(String),
     ResumeSong(Box<SunoClip>),
@@ -531,7 +539,7 @@ impl Network {
         self.responses.try_iter().find_map(|Answer { generation, asked, response }| {
             let independent = matches!(
                 response,
-                Response::UpdateChecked { .. } | Response::UpdateDownloaded(_) | Response::MessageChecked(_) | Response::ReportSent { .. } | Response::Cleaned { .. } | Response::WatermarkChecked { .. } | Response::WatermarkStripped { .. }
+                Response::UpdateChecked { .. } | Response::UpdateDownloaded(_) | Response::MessageChecked(_) | Response::ReportSent { .. } | Response::Cleaned { .. } | Response::WatermarkChecked { .. } | Response::WatermarkStripped { .. } | Response::AnyAudioUploaded { .. }
             );
             (independent || generation == self.generation.get()).then_some((asked, response))
         })
@@ -569,6 +577,8 @@ impl Command {
                 | Command::MakeVideo { .. }
                 | Command::DownloadUpdate { .. }
                 | Command::UploadSong { .. }
+                | Command::AnyAudioTags { .. }
+                | Command::UploadToAnyAudio { .. }
                 | Command::JoinInStudio { .. }
                 | Command::Family { .. }
                 | Command::GenerateWithMidi { .. }
@@ -1055,6 +1065,11 @@ fn run(api: &SunoApi, command: Command, report: &dyn Fn(Response)) -> Vec<Respon
             vec![Response::TimedLyrics { clip_id, words }]
         }
         Command::UploadSong { path, title, lyrics, limits, premier } => upload_song(api, path, title, lyrics, limits, premier, report),
+        Command::AnyAudioTags { clip } => vec![Response::AnyAudioTags { clip, tags: tinpan_core::anyaudio::tags() }],
+        Command::UploadToAnyAudio { upload, key } => {
+            let link = anyaudio::send(api, &key, &upload);
+            vec![Response::AnyAudioUploaded { upload, link }]
+        }
         Command::SendReport { report } => vec![match tinpan_core::report::send(&tinpan_core::update::client(), &report) {
             Ok(number) => Response::ReportSent { kind: report.kind, number },
             Err(why) => Response::SayError(why),

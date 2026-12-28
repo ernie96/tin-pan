@@ -157,6 +157,8 @@ impl Default for AudioConfig {
 pub struct UserConfig {
     /// Suno's cookies, encrypted (see secrets).
     pub protected_cookies: String,
+    /// Your AnyAudio API key, encrypted too; empty without one.
+    pub protected_any_audio_key: String,
     pub device_id: String,
     /// Set after Sign out, so the next sign-in starts with no saved browser session.
     pub clear_browser_on_next_sign_in: bool,

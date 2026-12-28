@@ -1604,11 +1604,6 @@
   "Оригінальні слова знову в полі «Текст».",
   "La letra original vuelve a estar en el cuadro Letra."
  ],
- "The original words didn't load.": [
-  "Cuvintele originale nu s-au încărcat.",
-  "Оригінальні слова не завантажилися.",
-  "La letra original no se cargó."
- ],
  "_Audio influence: how closely to follow the original, 0 to 100 (empty lets Suno choose)": [
   "Influența _audio: cât de aproape să rămână de original, de la 0 la 100 (gol: alege Suno)",
   "Вплив _аудіо: наскільки близько до оригіналу, від 0 до 100 (порожньо — вибирає Suno)",
@@ -3373,11 +3368,6 @@
   "Am încărcat {0}. E în capul bibliotecii.",
   "«{0}» надіслано. Пісня вгорі вашої бібліотеки.",
   "Se subió {0}. Está arriba en tu biblioteca."
- ],
- "Uploaded {0}, but Suno didn't save its title and lyrics. Use Edit title and lyrics to set them.": [
-  "Am încărcat {0}, dar Suno nu i-a salvat titlul și versurile. Pune-le cu Schimbă titlul și versurile.",
-  "«{0}» надіслано, але Suno не зберіг назву й текст. Додайте їх командою «Змінити назву й текст».",
-  "Se subió {0}, pero Suno no guardó el título ni la letra. Ponlos con Editar título y letra."
  ],
  "Playback": [
   "Redare",
@@ -5404,6 +5394,226 @@
   "англійська",
   "inglés"
  ],
+ "Tin Pan uploads to AnyAudio (anyaud.io) with an API key you make there. Sign in on their site, open Settings, then API, and make a key with only the audio.upload permission. Paste it here. Tin Pan keeps it encrypted on this computer and sends it only to AnyAudio.": [
+  "Tin Pan încarcă pe AnyAudio (anyaud.io) cu o cheie API pe care o creezi acolo. Conectează-te pe site-ul lor, deschide Settings, apoi API, și creează o cheie doar cu permisiunea audio.upload. Lipește-o aici. Tin Pan o păstrează criptată pe acest calculator și o trimite doar către AnyAudio.",
+  "Tin Pan надсилає на AnyAudio (anyaud.io) за допомогою ключа API, який ви створюєте там. Увійдіть на їхньому сайті, відкрийте Settings, потім API, і створіть ключ лише з дозволом audio.upload. Вставте його сюди. Tin Pan зберігає його зашифрованим на цьому комп'ютері й передає лише AnyAudio.",
+  "Tin Pan sube a AnyAudio (anyaud.io) con una clave API que creas allí. Inicia sesión en su sitio, abre Settings, luego API, y crea una clave solo con el permiso audio.upload. Pégala aquí. Tin Pan la guarda cifrada en este equipo y solo la envía a AnyAudio."
+ ],
+ "AnyAudio API key": [
+  "Cheia API AnyAudio",
+  "Ключ API AnyAudio",
+  "Clave API de AnyAudio"
+ ],
+ "That isn't an API key. Copy it from anyaud.io and paste it here.": [
+  "Aceasta nu e o cheie API. Copiaz-o de pe anyaud.io și lipește-o aici.",
+  "Це не ключ API. Скопіюйте його з anyaud.io і вставте сюди.",
+  "Eso no es una clave API. Cópiala de anyaud.io y pégala aquí."
+ ],
+ "The key couldn't be saved. Details are in the log.": [
+  "Cheia nu a putut fi salvată. Detaliile sunt în jurnal.",
+  "Не вдалося зберегти ключ. Подробиці в журналі.",
+  "No se pudo guardar la clave. Los detalles están en el registro."
+ ],
+ "AnyAudio API key saved.": [
+  "Cheia API AnyAudio a fost salvată.",
+  "Ключ API AnyAudio збережено.",
+  "Clave API de AnyAudio guardada."
+ ],
+ "AnyAudio API key removed from Tin Pan. It still works until you delete it on anyaud.io.": [
+  "Cheia API AnyAudio a fost eliminată din Tin Pan. Funcționează în continuare până o ștergi pe anyaud.io.",
+  "Ключ API AnyAudio вилучено з Tin Pan. Він діятиме, доки ви не видалите його на anyaud.io.",
+  "Se quitó de Tin Pan la clave API de AnyAudio. Sigue funcionando hasta que la borres en anyaud.io."
+ ],
+ "Uploads {0} to your AnyAudio account and copies its link. Only upload songs you have the right to share, and tick every tag that fits: AnyAudio's terms ask for honest tags. The description can use basic Markdown.": [
+  "Încarcă {0} în contul tău AnyAudio și îi copiază linkul. Încarcă doar melodii pe care ai dreptul să le distribui și bifează fiecare etichetă care se potrivește: condițiile AnyAudio cer etichete corecte. Descrierea poate folosi Markdown de bază.",
+  "Надсилає «{0}» до вашого облікового запису AnyAudio й копіює посилання. Надсилайте лише пісні, якими маєте право ділитися, і позначте кожну мітку, що підходить: умови AnyAudio вимагають чесних міток. В описі можна використовувати базовий Markdown.",
+  "Sube {0} a tu cuenta de AnyAudio y copia su enlace. Sube solo canciones que tengas derecho a compartir y marca todas las etiquetas que correspondan: los términos de AnyAudio piden etiquetas honestas. La descripción admite Markdown básico."
+ ],
+ "Upload to AnyAudio": [
+  "Încarcă pe AnyAudio",
+  "Надіслати на AnyAudio",
+  "Subir a AnyAudio"
+ ],
+ "There's no AnyAudio API key. Set one in Settings, under AnyAudio.": [
+  "Nu există o cheie API AnyAudio. Pune una în Setări, la AnyAudio.",
+  "Немає ключа API AnyAudio. Укажіть його в Налаштуваннях, у розділі AnyAudio.",
+  "No hay clave API de AnyAudio. Pon una en Configuración, en AnyAudio."
+ ],
+ "Uploading {0} to AnyAudio.": [
+  "Se încarcă {0} pe AnyAudio.",
+  "Надсилаю «{0}» на AnyAudio.",
+  "Subiendo {0} a AnyAudio."
+ ],
+ "Uploaded {0} to AnyAudio. Link copied.": [
+  "Am încărcat {0} pe AnyAudio. Link copiat.",
+  "«{0}» надіслано на AnyAudio. Посилання скопійовано.",
+  "Se subió {0} a AnyAudio. Enlace copiado."
+ ],
+ "Uploaded {0} to AnyAudio, but its link couldn't be copied. It's {1}": [
+  "Am încărcat {0} pe AnyAudio, dar linkul nu a putut fi copiat. Este {1}",
+  "«{0}» надіслано на AnyAudio, але скопіювати посилання не вдалося. Ось воно: {1}",
+  "Se subió {0} a AnyAudio, pero no se pudo copiar su enlace. Es {1}"
+ ],
+ "Anyone with the link; it isn't listed": [
+  "Oricine are linkul; nu apare în liste",
+  "Усі, хто має посилання; у списках її немає",
+  "Cualquiera con el enlace; no aparece en listas"
+ ],
+ "Everyone; it's listed on AnyAudio": [
+  "Toată lumea; apare în listele AnyAudio",
+  "Усі; вона є у списках AnyAudio",
+  "Todo el mundo; aparece en las listas de AnyAudio"
+ ],
+ "Only people signed in to AnyAudio": [
+  "Doar cei conectați la AnyAudio",
+  "Лише ті, хто ввійшов в AnyAudio",
+  "Solo quienes hayan iniciado sesión en AnyAudio"
+ ],
+ "This uses a credit": [
+  "Asta folosește un credit",
+  "Це використає кредит",
+  "Esto usa un crédito"
+ ],
+ "This spends one of your premium clip credits on AnyAudio, for a file bigger than your account can usually send. Use one for this song?": [
+  "Asta consumă unul dintre creditele tale pentru clipuri premium de pe AnyAudio, pentru un fișier mai mare decât poate trimite de obicei contul tău. Folosești unul pentru melodia asta?",
+  "Це витратить один із ваших кредитів преміум-кліпів на AnyAudio, для файлу, більшого, ніж зазвичай дозволяє ваш обліковий запис. Використати кредит для цієї пісні?",
+  "Esto gasta uno de tus créditos de clip premium en AnyAudio, para un archivo más grande de lo que tu cuenta puede enviar normalmente. ¿Usar uno para esta canción?"
+ ],
+ "Use a premium clip credit, for a bigger file": [
+  "Folosește un credit pentru clip premium, pentru un fișier mai mare",
+  "Використати кредит преміум-кліпу, для більшого файлу",
+  "Usar un crédito de clip premium, para un archivo más grande"
+ ],
+ "This uses credits every day": [
+  "Asta folosește credite în fiecare zi",
+  "Це використовує кредити щодня",
+  "Esto usa créditos cada día"
+ ],
+ "Promoting spends one of your promotion credits on AnyAudio as soon as the song is up, and one more every day until you stop it on their site or run out. Promote this song?": [
+  "Promovarea consumă unul dintre creditele tale de promovare de pe AnyAudio imediat ce melodia e încărcată și încă unul în fiecare zi, până o oprești pe site-ul lor sau rămâi fără credite. Promovezi melodia asta?",
+  "Просування витрачає один із ваших кредитів просування на AnyAudio, щойно пісню надіслано, і ще один щодня, доки ви не зупините його на їхньому сайті або кредити не закінчаться. Просувати цю пісню?",
+  "Promocionar gasta uno de tus créditos de promoción en AnyAudio en cuanto la canción está subida, y otro más cada día hasta que lo pares en su sitio o te quedes sin créditos. ¿Promocionar esta canción?"
+ ],
+ "Promote it, for a promotion credit now and one more each day": [
+  "Promoveaz-o, pentru un credit de promovare acum și încă unul în fiecare zi",
+  "Просувати її за один кредит просування зараз і ще один щодня",
+  "Promocionarla, por un crédito de promoción ahora y otro más cada día"
+ ],
+ "Comments are allowed": [
+  "Comentariile sunt permise",
+  "Коментарі дозволено",
+  "Se permiten comentarios"
+ ],
+ "Likes are allowed": [
+  "Aprecierile sunt permise",
+  "Уподобання дозволено",
+  "Se permiten los me gusta"
+ ],
+ "Everyone sees how often it was played": [
+  "Toată lumea vede de câte ori a fost redată",
+  "Усі бачать, скільки разів її відтворили",
+  "Todo el mundo ve cuántas veces se ha reproducido"
+ ],
+ "Everyone sees how often it was downloaded": [
+  "Toată lumea vede de câte ori a fost descărcată",
+  "Усі бачать, скільки разів її завантажили",
+  "Todo el mundo ve cuántas veces se ha descargado"
+ ],
+ "Warning: this may break AnyAudio's terms": [
+  "Atenție: asta poate încălca condițiile AnyAudio",
+  "Увага: це може порушити умови AnyAudio",
+  "Advertencia: esto puede incumplir los términos de AnyAudio"
+ ],
+ "Songs made with Suno are AI generated. AnyAudio's terms make you responsible for tagging your clips honestly: where a tag describes your clip, you have to use it. If you upload an AI generated song without the AI generated tag, you may be breaking those terms. AnyAudio can change or delete the clip, and can suspend or ban your account.\n\nTake the AI generated tag off anyway?": [
+  "Melodiile făcute cu Suno sunt generate cu AI. Condițiile AnyAudio te fac răspunzător de etichetarea corectă a clipurilor: dacă o etichetă îți descrie clipul, trebuie să o folosești. Dacă încarci o melodie generată cu AI fără eticheta AI generated, s-ar putea să încalci aceste condiții. AnyAudio poate modifica sau șterge clipul și îți poate suspenda sau bloca definitiv contul.\n\nScoți totuși eticheta AI generated?",
+  "Пісні, зроблені в Suno, створені ШІ. За умовами AnyAudio ви відповідаєте за чесні мітки своїх кліпів: якщо мітка описує ваш кліп, її треба поставити. Якщо надіслати створену ШІ пісню без мітки AI generated, ви можете порушити ці умови. AnyAudio може змінити або видалити кліп, а також призупинити чи заблокувати ваш обліковий запис.\n\nУсе одно зняти мітку AI generated?",
+  "Las canciones hechas con Suno están generadas con IA. Los términos de AnyAudio te hacen responsable de etiquetar tus clips con honestidad: si una etiqueta describe tu clip, tienes que usarla. Si subes una canción generada con IA sin la etiqueta AI generated, puede que estés incumpliendo esos términos. AnyAudio puede cambiar o borrar el clip, y puede suspender o bloquear tu cuenta.\n\n¿Quitar la etiqueta AI generated de todos modos?"
+ ],
+ "AnyAudio needs a title.": [
+  "AnyAudio cere un titlu.",
+  "AnyAudio потребує назви.",
+  "AnyAudio necesita un título."
+ ],
+ "AnyAudio needs a description. A few words are enough.": [
+  "AnyAudio cere o descriere. Câteva cuvinte ajung.",
+  "AnyAudio потребує опису. Досить кількох слів.",
+  "AnyAudio necesita una descripción. Bastan unas pocas palabras."
+ ],
+ "AnyAudio needs at least one tag.": [
+  "AnyAudio cere cel puțin o etichetă.",
+  "AnyAudio потребує принаймні однієї мітки.",
+  "AnyAudio necesita al menos una etiqueta."
+ ],
+ "Choose an MP3 or FLAC file that's on this computer, or leave the file empty.": [
+  "Alege un fișier MP3 sau FLAC de pe acest calculator ori lasă fișierul gol.",
+  "Виберіть файл MP3 або FLAC на цьому комп'ютері або залиште поле файлу порожнім.",
+  "Elige un archivo MP3 o FLAC que esté en este equipo, o deja el archivo vacío."
+ ],
+ "Choose an MP3 or FLAC file to send. Tin Pan can only make one from the song on Windows.": [
+  "Alege un fișier MP3 sau FLAC de trimis. Tin Pan poate face unul din melodie doar pe Windows.",
+  "Виберіть файл MP3 або FLAC для надсилання. Tin Pan може зробити його з пісні лише у Windows.",
+  "Elige un archivo MP3 o FLAC para enviar. Tin Pan solo puede crearlo a partir de la canción en Windows."
+ ],
+ "AnyAudio API _key": [
+  "_Cheia API AnyAudio",
+  "_Ключ API AnyAudio",
+  "_Clave API de AnyAudio"
+ ],
+ "Tags": [
+  "Etichete",
+  "Мітки",
+  "Etiquetas"
+ ],
+ "_Who can open it": [
+  "_Cine o poate deschide",
+  "_Хто може відкрити",
+  "_Quién puede abrirla"
+ ],
+ "On its page": [
+  "Pe pagina ei",
+  "На її сторінці",
+  "En su página"
+ ],
+ "MP3 or FLAC _file to send (empty sends the song as an MP3)": [
+  "_Fișierul MP3 sau FLAC de trimis (gol trimite melodia ca MP3)",
+  "_Файл MP3 або FLAC для надсилання (порожньо: пісня надсилається як MP3)",
+  "_Archivo MP3 o FLAC que se envía (vacío envía la canción como MP3)"
+ ],
+ "MP3 or FLAC files": [
+  "Fișiere MP3 sau FLAC",
+  "Файли MP3 або FLAC",
+  "Archivos MP3 o FLAC"
+ ],
+ "_Browse...": [
+  "Răsfo_iește...",
+  "О_гляд...",
+  "_Examinar..."
+ ],
+ "Choose the file to send to AnyAudio": [
+  "Alege fișierul de trimis pe AnyAudio",
+  "Виберіть файл для надсилання на AnyAudio",
+  "Elige el archivo que se envía a AnyAudio"
+ ],
+ "Your own _codes for it, separated by commas (optional)": [
+  "C_odurile tale pentru ea, separate prin virgule (opțional)",
+  "Ваші _коди для неї, через кому (необов'язково)",
+  "Tus propios _códigos para ella, separados por comas (opcional)"
+ ],
+ "_Publish date, like 2026-12-31 18:00 (empty is now)": [
+  "Data _publicării, ca 2026-12-31 18:00 (gol înseamnă acum)",
+  "_Дата публікації, як-от 2026-12-31 18:00 (порожньо: зараз)",
+  "Fecha de _publicación, como 2026-12-31 18:00 (vacío es ahora)"
+ ],
+ "Paid options": [
+  "Opțiuni plătite",
+  "Платні можливості",
+  "Opciones de pago"
+ ],
+ "Suno's check wasn't passed, so the rating wasn't sent. You can try again.": [
+  "Verificarea Suno nu a trecut, așa că evaluarea nu a fost trimisă. Poți încerca din nou.",
+  "Перевірку Suno не пройдено, тож оцінку не надіслано. Можна спробувати ще раз.",
+  "No se superó la verificación de Suno, así que la valoración no se envió. Puedes volver a intentarlo."
+ ],
  "Clear Up ne_xt": [
   "_Golește lista Urmează",
   "_Очистити «Далі»",
@@ -5493,6 +5703,11 @@
   "_Tempo melodie (BPM)...",
   "_Темп пісні (BPM)...",
   "_Tempo de la canción (BPM)..."
+ ],
+ "Upload to _AnyAudio...": [
+  "Încarcă pe _AnyAudio...",
+  "_Надіслати на AnyAudio...",
+  "_Subir a AnyAudio..."
  ],
  "Mark or _unmark": [
   "Marc_hează sau demarchează",
@@ -5744,15 +5959,15 @@
   "За адресою {0} немає MIDI-файлу.",
   "No hay ningún archivo MIDI en {0}."
  ],
- "Starting {0} ({1}).": [
-  "Se pornesc {0} ({1}).",
-  "Запускаю {0} ({1}).",
-  "Iniciando {0} ({1})."
- ],
  "Sending the MIDI file and the song to Suno.": [
   "Se trimit fișierul MIDI și melodia la Suno.",
   "Надсилаю MIDI-файл і пісню до Suno.",
   "Enviando el archivo MIDI y la canción a Suno."
+ ],
+ "Starting {0} ({1}).": [
+  "Se pornesc {0} ({1}).",
+  "Запускаю {0} ({1}).",
+  "Iniciando {0} ({1})."
  ],
  "MIDI files": [
   "Fișiere MIDI",
@@ -5998,11 +6213,6 @@
   "{0} are aproximativ {1} bătăi pe minut.",
   "{0} має приблизно {1} ударів на хвилину.",
   "{0} tiene aproximadamente {1} pulsaciones por minuto."
- ],
- "Suno is still working out the tempo. Try again in a minute.": [
-  "Suno încă determină tempoul. Încearcă din nou peste un minut.",
-  "Suno ще визначає темп. Спробуйте знову за хвилину.",
-  "Suno todavía está calculando el tempo. Vuelve a intentarlo en un minuto."
  ],
  "Suno couldn't determine the tempo for {0}.": [
   "Suno nu a putut determina tempoul pentru {0}.",
@@ -6319,6 +6529,11 @@
   "Меню «Бібліотека», «Надіслати пісню» (Alt+Н на вкладці «Бібліотека») надсилає аудіофайл із цього комп'ютера у ваш обліковий запис Suno, де він стає піснею, яку можна слухати, продовжувати, робити кавери й ремастери. MP3, M4A, WAV, FLAC, OGG і AAC надсилаються як є; у Windows файли WMA спершу перетворюються на M4A. Можна додати текст. Ви підтверджуєте, що маєте права, і приймаєте умови Suno щодо надсилання. Suno перевіряє кожен файл, що може тривати хвилину-дві, і може відхилити музику, захищену авторським правом. Обмеження тривалості залежать від вашого плану.",
   "Menú Biblioteca, Subir una canción (Alt+U en la pestaña Biblioteca), envía un archivo de audio de esta computadora a tu cuenta de Suno, donde se convierte en una canción que puedes escuchar, extender, versionar y remasterizar. MP3, M4A, WAV, FLAC, OGG y AAC se envían tal cual; en Windows, los archivos WMA se convierten primero a M4A. Puedes añadir la letra. Confirmas que tienes los derechos y aceptas los términos de Suno para subidas. Suno revisa cada subida, lo que puede tardar uno o dos minutos, y puede rechazar música protegida por derechos de autor. Los límites de duración son los de tu plan."
  ],
+ "Song menu, Sharing, Upload to AnyAudio sends a finished song to your account on AnyAudio (anyaud.io), a site for sharing audio, and copies its link. The first time, Tin Pan asks for an API key, which you make on their site in Settings, API; it only needs the audio.upload permission. Settings, AnyAudio sets another key or removes it.\nThe form has everything AnyAudio lets an upload set: title, description, tags, who can open it, comments, likes, what people see, your own codes, a publish date and the options that cost credits. AI generated is ticked to start with, and Tin Pan warns you if you take it off, because AnyAudio's terms ask for honest tags. On Windows the song is sent as an MP3. To send your own version, or on macOS and Linux, choose an MP3 or FLAC file. If AnyAudio doesn't take the song, opening the form again brings back what you filled in, except the options that cost credits.": [
+  "Meniul Melodie, Partajare, Încarcă pe AnyAudio trimite o melodie terminată în contul tău de pe AnyAudio (anyaud.io), un site pentru distribuit audio, și îi copiază linkul. Prima dată, Tin Pan cere o cheie API, pe care o creezi pe site-ul lor în Settings, API; îi trebuie doar permisiunea audio.upload. Setări, AnyAudio pune altă cheie sau o elimină.\nFormularul are tot ce te lasă AnyAudio să alegi la încărcare: titlu, descriere, etichete, cine o poate deschide, comentarii, aprecieri, ce vede lumea, codurile tale, data publicării și opțiunile care costă credite. AI generated e bifată de la început, iar Tin Pan te avertizează dacă o scoți, fiindcă condițiile AnyAudio cer etichete corecte. Pe Windows melodia se trimite ca MP3. Ca să trimiți versiunea ta, sau pe macOS și Linux, alege un fișier MP3 sau FLAC. Dacă AnyAudio nu primește melodia, când deschizi din nou formularul găsești ce ai completat, în afară de opțiunile care costă credite.",
+  "Меню «Пісня», «Поширення», «Надіслати на AnyAudio» надсилає готову пісню до вашого облікового запису на AnyAudio (anyaud.io), сайті для обміну аудіо, і копіює посилання. Першого разу Tin Pan просить ключ API, який ви створюєте на їхньому сайті в Settings, API; йому потрібен лише дозвіл audio.upload. У Налаштуваннях, AnyAudio, можна вказати інший ключ або вилучити його.\nФорма має все, що AnyAudio дозволяє задати: назву, опис, мітки, хто може відкрити, коментарі, уподобання, що бачать люди, ваші коди, дату публікації та можливості, які коштують кредитів. AI generated спочатку позначено, і Tin Pan попереджає, якщо ви її знімаєте, бо умови AnyAudio вимагають чесних міток. У Windows пісня надсилається як MP3. Щоб надіслати власну версію, а також у macOS і Linux, виберіть файл MP3 або FLAC. Якщо AnyAudio не прийме пісню, у знову відкритій формі буде те, що ви заповнили, крім можливостей, які коштують кредитів.",
+  "El menú Canción, Compartir, Subir a AnyAudio envía una canción terminada a tu cuenta de AnyAudio (anyaud.io), un sitio para compartir audio, y copia su enlace. La primera vez, Tin Pan pide una clave API, que creas en su sitio en Settings, API; solo necesita el permiso audio.upload. Configuración, AnyAudio pone otra clave o la quita.\nEl formulario tiene todo lo que AnyAudio deja elegir al subir: título, descripción, etiquetas, quién puede abrirla, comentarios, me gusta, lo que ve la gente, tus propios códigos, una fecha de publicación y las opciones que cuestan créditos. AI generated está marcada al principio, y Tin Pan te avisa si la quitas, porque los términos de AnyAudio piden etiquetas honestas. En Windows la canción se envía como MP3. Para enviar tu propia versión, o en macOS y Linux, elige un archivo MP3 o FLAC. Si AnyAudio no acepta la canción, al volver a abrir el formulario encuentras lo que habías rellenado, salvo las opciones que cuestan créditos."
+ ],
  "Listen for Credits and your voice": [
   "Ascultă pentru credite și vocea ta",
   "Слухати за кредити і ваш голос",
@@ -6469,6 +6684,11 @@
   "Перед першою оцінкою Suno питає про вас як слухача, щоб давати пісні, які ви можете оцінити. Це можна змінити пізніше.",
   "Antes de la primera valoración, Suno pregunta sobre ti como oyente, para darte canciones que puedas juzgar. Puedes cambiarlo más tarde."
  ],
+ "Suno needs an answer to each question, and at least one genre and one language.": [
+  "Suno are nevoie de un răspuns la fiecare întrebare și de cel puțin un gen și o limbă.",
+  "Suno потрібна відповідь на кожне запитання і хоча б один жанр і одна мова.",
+  "Suno necesita una respuesta a cada pregunta, y al menos un género y un idioma."
+ ],
  "About you as a listener": [
   "Despre tine ca ascultător",
   "Про вас як слухача",
@@ -6478,11 +6698,6 @@
   "Salvează și continuă",
   "Зберегти й продовжити",
   "Guardar y continuar"
- ],
- "Suno needs an answer to each question, and at least one genre and one language.": [
-  "Suno are nevoie de un răspuns la fiecare întrebare și de cel puțin un gen și o limbă.",
-  "Suno потрібна відповідь на кожне запитання і хоча б один жанр і одна мова.",
-  "Suno necesita una respuesta a cada pregunta, y al menos un género y un idioma."
  ],
  "This one earns {0} credit.|This one earns {0} credits.": [
   "Aceasta aduce {0} credit.|Aceasta aduce {0} credite.|Aceasta aduce {0} de credite.",
@@ -6544,20 +6759,15 @@
   "Немає позначених пісень.",
   "No hay canciones marcadas."
  ],
- "{0} doesn't take weirdness or influence numbers. Tick Let Suno choose for each, or choose another model.": [
-  "{0} nu acceptă valori de ciudățenie sau influență. Bifează Lasă Suno să aleagă la fiecare sau alege alt model.",
-  "{0} не приймає значень дивності чи впливу. Позначте «Нехай Suno вибере» для кожного або виберіть іншу модель.",
-  "{0} no admite valores de rareza ni de influencia. Marca Que Suno elija en cada uno o elige otro modelo."
- ],
- "{0} doesn't take weirdness or influence numbers. Set Vary across takes to None, or choose another model.": [
-  "{0} nu acceptă valori de ciudățenie sau influență. Pune Variază între duble pe Niciuna sau alege alt model.",
-  "{0} не приймає значень дивності чи впливу. Виберіть «Немає» у списку «Змінювати між дублями» або іншу модель.",
-  "{0} no admite valores de rareza ni de influencia. Pon Variar entre tomas en Ninguna o elige otro modelo."
- ],
  "Extend from": [
   "Extinde de la",
   "Продовжити з моменту",
   "Extender desde"
+ ],
+ "The original words didn't load.": [
+  "Cuvintele originale nu s-au încărcat.",
+  "Оригінальні слова не завантажилися.",
+  "La letra original no se cargó."
  ],
  "Add lyrics, or tick Instrumental or Mumble.": [
   "Adaugă versuri sau bifează Instrumental ori Mormăit.",
@@ -6654,6 +6864,11 @@
   "Зміни застосовуються до {0}.",
   "Los cambios se aplican a {0}."
  ],
+ "Type a prefix or styles, or choose a visibility.": [
+  "Scrie un prefix sau stiluri ori alege vizibilitatea.",
+  "Введіть префікс чи стилі або виберіть видимість.",
+  "Escribe un prefijo o estilos, o elige una visibilidad."
+ ],
  "Batch edit marked songs": [
   "Modificare în serie a melodiilor marcate",
   "Масове редагування позначених пісень",
@@ -6688,11 +6903,6 @@
   "_Prefix titlu (opțional)",
   "_Префікс назви (необов'язково)",
   "_Prefijo del título (opcional)"
- ],
- "Type a prefix or styles, or choose a visibility.": [
-  "Scrie un prefix sau stiluri ori alege vizibilitatea.",
-  "Введіть префікс чи стилі або виберіть видимість.",
-  "Escribe un prefijo o estilos, o elige una visibilidad."
  ],
  "_Append to styles (optional)": [
   "_Adaugă la stiluri (opțional)",
@@ -6819,31 +7029,6 @@
   "Замінити фрагмент",
   "Reemplazar sección"
  ],
- "Type the start and end as seconds, or minutes:seconds.": [
-  "Scrie începutul și sfârșitul în secunde sau minute:secunde.",
-  "Введіть початок і кінець у секундах або хвилинах:секундах.",
-  "Escribe el inicio y el final en segundos o minutos:segundos."
- ],
- "The end has to come after the start, inside the song.": [
-  "Sfârșitul trebuie să vină după început, în interiorul melodiei.",
-  "Кінець має бути після початку, у межах пісні.",
-  "El final tiene que ir después del inicio, dentro de la canción."
- ],
- "Suno replaces up to two minutes at a time.": [
-  "Suno înlocuiește cel mult două minute o dată.",
-  "Suno замінює до двох хвилин за раз.",
-  "Suno reemplaza hasta dos minutos cada vez."
- ],
- "Section": [
-  "Secțiune",
-  "Фрагмент",
-  "Sección"
- ],
- "{0} (Section)": [
-  "{0} (Secțiune)",
-  "{0} (Фрагмент)",
-  "{0} (Sección)"
- ],
  "Replacing a section of {0}.": [
   "Se înlocuiește o secțiune din {0}.",
   "Замінюю фрагмент «{0}».",
@@ -6969,6 +7154,11 @@
   "замінені фрагменти",
   "secciones reemplazadas"
  ],
+ "mashups": [
+  "mashup-uri",
+  "мешапи",
+  "mashups"
+ ],
  "songs built around a stem": [
   "melodii construite în jurul unui stem",
   "пісні навколо стему",
@@ -7024,10 +7214,25 @@
   "Коли список закінчиться, грати пісні, які вибирає Suno",
   "Al terminar una lista, seguir con canciones que elige Suno"
  ],
+ "AnyAudio": [
+  "AnyAudio",
+  "AnyAudio",
+  "AnyAudio"
+ ],
  "Widening amount in tenths (10 matches the rest of the track, 5 is half)": [
   "Cât se lărgește, în zecimi (10 se potrivește cu restul piesei, 5 e jumătate)",
   "Міра розширення в десятих (10 — як решта треку, 5 — половина)",
   "Cuánto ampliar, en décimas (10 iguala al resto de la pista, 5 es la mitad)"
+ ],
+ "Set the AnyAudio API key...": [
+  "Setează cheia API AnyAudio...",
+  "Указати ключ API AnyAudio...",
+  "Poner la clave API de AnyAudio..."
+ ],
+ "Remove the AnyAudio API key": [
+  "Elimină cheia API AnyAudio",
+  "Вилучити ключ API AnyAudio",
+  "Quitar la clave API de AnyAudio"
  ],
  "Automatic (system language)": [
   "Automat (limba sistemului)",
@@ -7189,6 +7394,11 @@
   "Завантаження {0} через завантаження Premier. Це займе кілька хвилин.",
   "Subiendo {0} con subida Premier. Esto tarda unos minutos."
  ],
+ "Uploaded {0}, but Suno didn't save its title and lyrics. Use Edit title and lyrics to set them.": [
+  "Am încărcat {0}, dar Suno nu i-a salvat titlul și versurile. Pune-le cu Schimbă titlul și versurile.",
+  "«{0}» надіслано, але Suno не зберіг назву й текст. Додайте їх командою «Змінити назву й текст».",
+  "Se subió {0}, pero Suno no guardó el título ni la letra. Ponlos con Editar título y letra."
+ ],
  "Upload _method": [
   "_Metodă de încărcare",
   "С_посіб завантаження",
@@ -7203,11 +7413,6 @@
   "Nu ai melodii apreciate.",
   "У вас немає вподобаних пісень.",
   "No tienes canciones que te gusten."
- ],
- "Some of your liked songs didn't load. {0}": [
-  "Unele dintre melodiile apreciate nu s-au încărcat. {0}",
-  "Деякі з ваших вподобаних пісень не завантажилися. {0}",
-  "Algunas de las canciones que te gustan no se cargaron. {0}"
  ],
  "Your listen history is empty.": [
   "Istoricul ascultărilor e gol.",
@@ -7279,6 +7484,11 @@
   "Suno перевіряє, що голос ваш. Запишіть, як ви своїм голосом кажете цю фразу, менш ніж за 15 секунд, тоді виберіть запис:\n\n{0}",
   "Suno comprueba que la voz es tuya. Grábate diciendo esta frase con tu propia voz, en menos de 15 segundos, y luego elige la grabación:\n\n{0}"
  ],
+ "Choose the recording of the phrase.": [
+  "Alege înregistrarea frazei.",
+  "Виберіть запис фрази.",
+  "Elige la grabación de la frase."
+ ],
  "Check it's your voice": [
   "Verifică dacă e vocea ta",
   "Перевірка, що голос ваш",
@@ -7289,11 +7499,6 @@
   "Перевірити",
   "Comprobar"
  ],
- "Choose the recording of the phrase.": [
-  "Alege înregistrarea frazei.",
-  "Виберіть запис фрази.",
-  "Elige la grabación de la frase."
- ],
  "Sending the phrase to Suno to check.": [
   "Se trimite fraza la Suno pentru verificare.",
   "Надсилаю фразу в Suno для перевірки.",
@@ -7303,11 +7508,6 @@
   "Înregistrarea cu tine _cântând",
   "Запис вашого _співу",
   "Grabación de ti _cantando"
- ],
- "_Browse...": [
-  "Răsfo_iește...",
-  "О_гляд...",
-  "_Examinar..."
  ],
  "Choose a recording of you singing": [
   "Alege o înregistrare cu tine cântând",
@@ -7343,6 +7543,61 @@
   "Nu e deschisă nicio altă fereastră.",
   "Інших вікон не відкрито.",
   "No hay otra ventana abierta."
+ ],
+ "Write the publish date like 2026-12-31 18:00, or leave it empty.": [
+  "Scrie data publicării ca 2026-12-31 18:00 sau las-o goală.",
+  "Напишіть дату публікації як 2026-12-31 18:00 або залиште поле порожнім.",
+  "Escribe la fecha de publicación como 2026-12-31 18:00, o déjala vacía."
+ ],
+ "AnyAudio's tags didn't load. Try again later.": [
+  "Etichetele AnyAudio nu s-au încărcat. Încearcă din nou mai târziu.",
+  "Мітки AnyAudio не завантажилися. Спробуйте пізніше.",
+  "Las etiquetas de AnyAudio no se cargaron. Inténtalo más tarde."
+ ],
+ "Tin Pan couldn't read {0}: {1}": [
+  "Tin Pan nu a putut citi {0}: {1}",
+  "Tin Pan не зміг прочитати «{0}»: {1}",
+  "Tin Pan no pudo leer {0}: {1}"
+ ],
+ "The connection to AnyAudio broke off during the upload. Look at your clips on anyaud.io before you try again: the song may be there already.": [
+  "Conexiunea cu AnyAudio s-a întrerupt în timpul încărcării. Uită-te la clipurile tale pe anyaud.io înainte să încerci din nou: melodia poate fi deja acolo.",
+  "З'єднання з AnyAudio обірвалося під час надсилання. Перш ніж пробувати знову, перегляньте свої кліпи на anyaud.io: пісня може вже бути там.",
+  "La conexión con AnyAudio se cortó durante la subida. Mira tus clips en anyaud.io antes de volver a intentarlo: puede que la canción ya esté allí."
+ ],
+ "AnyAudio took the song but didn't give its link. It's with your clips on anyaud.io.": [
+  "AnyAudio a primit melodia, dar nu i-a dat linkul. E printre clipurile tale pe anyaud.io.",
+  "AnyAudio прийняв пісню, але не дав посилання. Вона серед ваших кліпів на anyaud.io.",
+  "AnyAudio recibió la canción pero no dio su enlace. Está con tus clips en anyaud.io."
+ ],
+ "Couldn't reach AnyAudio. Check your internet connection and try again.": [
+  "Nu am putut ajunge la AnyAudio. Verifică-ți conexiunea la internet și încearcă din nou.",
+  "Не вдалося зв'язатися з AnyAudio. Перевірте підключення до інтернету й спробуйте ще раз.",
+  "No se pudo conectar con AnyAudio. Revisa tu conexión a internet y vuelve a intentarlo."
+ ],
+ "AnyAudio says: {0}": [
+  "AnyAudio spune: {0}",
+  "AnyAudio повідомляє: {0}",
+  "AnyAudio dice: {0}"
+ ],
+ "AnyAudio didn't accept your API key. Set a new one in Settings, under AnyAudio.": [
+  "AnyAudio nu ți-a acceptat cheia API. Pune una nouă în Setări, la AnyAudio.",
+  "AnyAudio не прийняв ваш ключ API. Укажіть новий у Налаштуваннях, у розділі AnyAudio.",
+  "AnyAudio no aceptó tu clave API. Pon una nueva en Configuración, en AnyAudio."
+ ],
+ "AnyAudio didn't allow the upload. The API key needs the audio.upload permission.": [
+  "AnyAudio nu a permis încărcarea. Cheia API are nevoie de permisiunea audio.upload.",
+  "AnyAudio не дозволив надсилання. Ключ API потребує дозволу audio.upload.",
+  "AnyAudio no permitió la subida. La clave API necesita el permiso audio.upload."
+ ],
+ "AnyAudio takes no more uploads from you for now. Try again later.": [
+  "AnyAudio nu mai primește încărcări de la tine deocamdată. Încearcă din nou mai târziu.",
+  "AnyAudio поки що більше не приймає від вас пісень. Спробуйте пізніше.",
+  "AnyAudio no admite más subidas tuyas por ahora. Inténtalo más tarde."
+ ],
+ "AnyAudio didn't take the song (error {0}). Try again later.": [
+  "AnyAudio nu a primit melodia (eroarea {0}). Încearcă din nou mai târziu.",
+  "AnyAudio не прийняв пісню (помилка {0}). Спробуйте пізніше.",
+  "AnyAudio no aceptó la canción (error {0}). Inténtalo más tarde."
  ],
  "Download {0} as WAV?": [
   "Descarci {0} ca WAV?",
@@ -7449,6 +7704,26 @@
   "4, найрізноманітніше",
   "4, lo más variado"
  ],
+ "Section": [
+  "Secțiune",
+  "Фрагмент",
+  "Sección"
+ ],
+ "{0} (Section)": [
+  "{0} (Secțiune)",
+  "{0} (Фрагмент)",
+  "{0} (Sección)"
+ ],
+ "{0} doesn't take weirdness or influence numbers. Tick Let Suno choose for each, or choose another model.": [
+  "{0} nu acceptă valori de ciudățenie sau influență. Bifează Lasă Suno să aleagă la fiecare sau alege alt model.",
+  "{0} не приймає значень дивності чи впливу. Позначте «Нехай Suno вибере» для кожного або виберіть іншу модель.",
+  "{0} no admite valores de rareza ni de influencia. Marca Que Suno elija en cada uno o elige otro modelo."
+ ],
+ "{0} doesn't take weirdness or influence numbers. Set Vary across takes to None, or choose another model.": [
+  "{0} nu acceptă valori de ciudățenie sau influență. Pune Variază între duble pe Niciuna sau alege alt model.",
+  "{0} не приймає значень дивності чи впливу. Виберіть «Немає» у списку «Змінювати між дублями» або іншу модель.",
+  "{0} no admite valores de rareza ni de influencia. Pon Variar entre tomas en Ninguna o elige otro modelo."
+ ],
  "Vocals": [
   "Voce",
   "Вокал",
@@ -7519,16 +7794,6 @@
   "{0} підписник|{0} підписники|{0} підписників",
   "{0} seguidor|{0} seguidores"
  ],
- "joined into a whole song": [
-  "unită într-o melodie întreagă",
-  "об’єднано в цілу пісню",
-  "unida en una canción completa"
- ],
- "mashups": [
-  "mashup-uri",
-  "мешапи",
-  "mashups"
- ],
  "cover": [
   "cover",
   "кавер",
@@ -7539,6 +7804,16 @@
   "продовження",
   "extensión"
  ],
+ "joined into a whole song": [
+  "unită într-o melodie întreagă",
+  "об’єднано в цілу пісню",
+  "unida en una canción completa"
+ ],
+ "section replaced": [
+  "secțiune înlocuită",
+  "замінено фрагмент",
+  "sección reemplazada"
+ ],
  "mashup": [
   "mashup",
   "мешап",
@@ -7548,11 +7823,6 @@
   "sample",
   "семпл",
   "sample"
- ],
- "section replaced": [
-  "secțiune înlocuită",
-  "замінено фрагмент",
-  "sección reemplazada"
  ],
  "instrumental added": [
   "instrumental adăugat",
@@ -7989,6 +8259,21 @@
   "Suno не створив проєкт Studio.",
   "Suno no creó un proyecto de Studio."
  ],
+ "Type the start and end as seconds, or minutes:seconds.": [
+  "Scrie începutul și sfârșitul în secunde sau minute:secunde.",
+  "Введіть початок і кінець у секундах або хвилинах:секундах.",
+  "Escribe el inicio y el final en segundos o minutos:segundos."
+ ],
+ "The end has to come after the start, inside the song.": [
+  "Sfârșitul trebuie să vină după început, în interiorul melodiei.",
+  "Кінець має бути після початку, у межах пісні.",
+  "El final tiene que ir después del inicio, dentro de la canción."
+ ],
+ "Suno replaces up to two minutes at a time.": [
+  "Suno înlocuiește cel mult două minute o dată.",
+  "Suno замінює до двох хвилин за раз.",
+  "Suno reemplaza hasta dos minutos cada vez."
+ ],
  "Choose an MP3, M4A, WAV, FLAC, OGG or AAC file.": [
   "Alege un fișier MP3, M4A, WAV, FLAC, OGG sau AAC.",
   "Виберіть файл MP3, M4A, WAV, FLAC, OGG або AAC.",
@@ -8048,6 +8333,11 @@
   "Suno extrage de mult timp vocea din cântecul tău. Încearcă mai târziu.",
   "Suno довго виділяє вокал із вашого співу. Спробуйте пізніше.",
   "Suno tarda en separar la voz de tu canto. Inténtalo más tarde."
+ ],
+ "Suno is still working out the tempo. Try again in a minute.": [
+  "Suno încă determină tempoul. Încearcă din nou peste un minut.",
+  "Suno ще визначає темп. Спробуйте знову за хвилину.",
+  "Suno todavía está calculando el tempo. Vuelve a intentarlo en un minuto."
  ],
  "sunscreen {0}, by Alan Bradburne (MIT license), cleans up on this phone; nothing is uploaded. The result is always a 24-bit WAV, named like the download with (clean) added.": [
   "sunscreen {0}, de Alan Bradburne (licență MIT), curăță pe acest telefon; nu se încarcă nimic. Rezultatul este mereu un WAV pe 24 de biți, numit ca descărcarea, cu (clean) adăugat.",
@@ -8149,6 +8439,16 @@
   "«Повідомити про проблему» та «Запропонувати функцію» надсилають повідомлення приватно авторові Tin Pan; обліковий запис не потрібен. Звіт про проблему може містити журнал Tin Pan, у якому немає паролів.",
   "Informar de un problema y Sugerir una función envían un mensaje privado al autor de Tin Pan; no hace falta cuenta. Un informe de problema puede incluir el registro de Tin Pan, que no tiene contraseñas."
  ],
+ "Lists you open from a menu or from a song open over the library. Close, at the top left, closes them, and on a tab it goes to your list; with VoiceOver a two-finger scrub does the same. Refresh, in More options, reads the list showing again.": [
+  "Listele pe care le deschizi dintr-un meniu sau dintr-o melodie se deschid peste bibliotecă. Închide, în stânga sus, le închide, iar pe o filă te duce la listă; cu VoiceOver, gestul de zigzag cu două degete face același lucru. Reîmprospătează, din Mai multe opțiuni, citește din nou lista afișată.",
+  "Списки, які ви відкриваєте з меню або з пісні, відкриваються поверх бібліотеки. «Закрити» вгорі ліворуч закриває їх, а на вкладці веде до вашого списку; з VoiceOver те саме робить зигзаг двома пальцями. «Оновити» в «Додаткових параметрах» знову читає показаний список.",
+  "Las listas que abres desde un menú o desde una canción se abren sobre la biblioteca. Cerrar, arriba a la izquierda, las cierra, y en una pestaña te lleva a tu lista; con VoiceOver, el gesto de zigzag con dos dedos hace lo mismo. Actualizar, en Más opciones, vuelve a leer la lista que se muestra."
+ ],
+ "Settings has the language, how much Tin Pan says, the playing song's cue, reading lyrics, Suno's picks when a list ends and the downloads. Repeat last message and Message history are in More options.": [
+  "Setări are limba, cât spune Tin Pan, semnalul melodiei care se aude, citirea versurilor, alegerile Suno când se termină o listă și descărcările. Repetă ultimul mesaj și Istoricul mesajelor sunt în Mai multe opțiuni.",
+  "У налаштуваннях є мова, скільки говорить Tin Pan, сигнал пісні, що грає, читання тексту, добірки Suno після кінця списку і завантаження. «Повторити останнє повідомлення» та «Історія повідомлень» — у «Додаткових параметрах».",
+  "Ajustes tiene el idioma, cuánto dice Tin Pan, el aviso de la canción que suena, la lectura de la letra, las selecciones de Suno cuando termina una lista y las descargas. Repetir el último mensaje e Historial de mensajes están en Más opciones."
+ ],
  "A picture from this phone": [
   "O imagine de pe acest telefon",
   "Зображення з цього телефона",
@@ -8179,31 +8479,6 @@
   "Бібліотека. Двічі торкніться пісні, щоб її відтворити; її дії — в меню дій вашого екранного читача. Кнопки нижче відтворюють, призупиняють, перемикають і перемотують. «Навігація» вгорі ліворуч веде до інших списків, «Створити» створює пісні, а «Додаткові параметри» містять решту.",
   "Biblioteca. Toca dos veces una canción para reproducirla; sus acciones están en el menú de acciones de tu lector de pantalla. Los botones de abajo reproducen, pausan, saltan y avanzan o retroceden. Navegación, arriba a la izquierda, lleva a otras listas, Crear hace canciones y Más opciones tiene el resto."
  ],
- "Lists you open from a menu or from a song open over the library. Close, at the top left, closes them, and on a tab it goes to your list; with VoiceOver a two-finger scrub does the same. Refresh, in More options, reads the list showing again.": [
-  "Listele pe care le deschizi dintr-un meniu sau dintr-o melodie se deschid peste bibliotecă. Închide, în stânga sus, le închide, iar pe o filă te duce la listă; cu VoiceOver, gestul de zigzag cu două degete face același lucru. Reîmprospătează, din Mai multe opțiuni, citește din nou lista afișată.",
-  "Списки, які ви відкриваєте з меню або з пісні, відкриваються поверх бібліотеки. «Закрити» вгорі ліворуч закриває їх, а на вкладці веде до вашого списку; з VoiceOver те саме робить зигзаг двома пальцями. «Оновити» в «Додаткових параметрах» знову читає показаний список.",
-  "Las listas que abres desde un menú o desde una canción se abren sobre la biblioteca. Cerrar, arriba a la izquierda, las cierra, y en una pestaña te lleva a tu lista; con VoiceOver, el gesto de zigzag con dos dedos hace lo mismo. Actualizar, en Más opciones, vuelve a leer la lista que se muestra."
- ],
- "Settings has the language, how much Tin Pan says, the playing song's cue, reading lyrics, Suno's picks when a list ends and the downloads. Repeat last message and Message history are in More options.": [
-  "Setări are limba, cât spune Tin Pan, semnalul melodiei care se aude, citirea versurilor, alegerile Suno când se termină o listă și descărcările. Repetă ultimul mesaj și Istoricul mesajelor sunt în Mai multe opțiuni.",
-  "У налаштуваннях є мова, скільки говорить Tin Pan, сигнал пісні, що грає, читання тексту, добірки Suno після кінця списку і завантаження. «Повторити останнє повідомлення» та «Історія повідомлень» — у «Додаткових параметрах».",
-  "Ajustes tiene el idioma, cuánto dice Tin Pan, el aviso de la canción que suena, la lectura de la letra, las selecciones de Suno cuando termina una lista y las descargas. Repetir el último mensaje e Historial de mensajes están en Más opciones."
- ],
- "A list opened over your library. Double-tap a song to play it; its actions are in your screen reader's actions menu. Close, at the top left, closes the list.": [
-  "O listă deschisă peste bibliotecă. Atinge de două ori o melodie ca s-o redai; acțiunile ei sunt în meniul de acțiuni al cititorului de ecran. Închide, în stânga sus, închide lista.",
-  "Список, відкритий поверх бібліотеки. Двічі торкніться пісні, щоб її відтворити; її дії — в меню дій вашого екранного читача. «Закрити» вгорі ліворуч закриває список.",
-  "Una lista abierta sobre tu biblioteca. Toca dos veces una canción para reproducirla; sus acciones están en el menú de acciones de tu lector de pantalla. Cerrar, arriba a la izquierda, cierra la lista."
- ],
- "Up next: the songs that play after this one. Double-tap one to play it now; Remove from Up next is in its actions. Close, at the top left, closes the list.": [
-  "Urmează: melodiile care se redau după aceasta. Atinge de două ori una ca s-o redai acum; Elimină din Urmează este în acțiunile ei. Închide, în stânga sus, închide lista.",
-  "«Далі»: пісні, що гратимуть після цієї. Двічі торкніться однієї, щоб відтворити її зараз; «Прибрати з черги» — в її діях. «Закрити» вгорі ліворуч закриває список.",
-  "A continuación: las canciones que suenan después de esta. Toca dos veces una para reproducirla ahora; Quitar de A continuación está en sus acciones. Cerrar, arriba a la izquierda, cierra la lista."
- ],
- "A form in a tab. Fill it in and send it; the tab stays open for another variation. The tabs are in the bar at the bottom, and Close tab is at the end of the form. Close, at the top left, goes to your list.": [
-  "Un formular într-o filă. Completează-l și trimite-l; fila rămâne deschisă pentru o altă variantă. Filele sunt în bara de jos, iar Închide fila este la sfârșitul formularului. Închide, în stânga sus, te duce la listă.",
-  "Форма у вкладці. Заповніть її та надішліть; вкладка лишається відкритою для ще одного варіанта. Вкладки — на панелі внизу, а «Закрити вкладку» — в кінці форми. «Закрити» вгорі ліворуч веде до вашого списку.",
-  "Un formulario en una pestaña. Rellénalo y envíalo; la pestaña sigue abierta para otra variación. Las pestañas están en la barra de abajo, y Cerrar pestaña está al final del formulario. Cerrar, arriba a la izquierda, te lleva a tu lista."
- ],
  "A list opened over your library. Double-tap a song to play it; its actions are in your screen reader's actions menu. Back closes the list.": [
   "O listă deschisă peste bibliotecă. Atinge de două ori o melodie ca s-o redai; acțiunile ei sunt în meniul de acțiuni al cititorului de ecran. Înapoi închide lista.",
   "Список, відкритий поверх бібліотеки. Двічі торкніться пісні, щоб її відтворити; її дії — в меню дій вашого екранного читача. «Назад» закриває список.",
@@ -8224,6 +8499,21 @@
   "Увійти через Google",
   "Iniciar sesión con Google"
  ],
+ "A list opened over your library. Double-tap a song to play it; its actions are in your screen reader's actions menu. Close, at the top left, closes the list.": [
+  "O listă deschisă peste bibliotecă. Atinge de două ori o melodie ca s-o redai; acțiunile ei sunt în meniul de acțiuni al cititorului de ecran. Închide, în stânga sus, închide lista.",
+  "Список, відкритий поверх бібліотеки. Двічі торкніться пісні, щоб її відтворити; її дії — в меню дій вашого екранного читача. «Закрити» вгорі ліворуч закриває список.",
+  "Una lista abierta sobre tu biblioteca. Toca dos veces una canción para reproducirla; sus acciones están en el menú de acciones de tu lector de pantalla. Cerrar, arriba a la izquierda, cierra la lista."
+ ],
+ "Up next: the songs that play after this one. Double-tap one to play it now; Remove from Up next is in its actions. Close, at the top left, closes the list.": [
+  "Urmează: melodiile care se redau după aceasta. Atinge de două ori una ca s-o redai acum; Elimină din Urmează este în acțiunile ei. Închide, în stânga sus, închide lista.",
+  "«Далі»: пісні, що гратимуть після цієї. Двічі торкніться однієї, щоб відтворити її зараз; «Прибрати з черги» — в її діях. «Закрити» вгорі ліворуч закриває список.",
+  "A continuación: las canciones que suenan después de esta. Toca dos veces una para reproducirla ahora; Quitar de A continuación está en sus acciones. Cerrar, arriba a la izquierda, cierra la lista."
+ ],
+ "A form in a tab. Fill it in and send it; the tab stays open for another variation. The tabs are in the bar at the bottom, and Close tab is at the end of the form. Close, at the top left, goes to your list.": [
+  "Un formular într-o filă. Completează-l și trimite-l; fila rămâne deschisă pentru o altă variantă. Filele sunt în bara de jos, iar Închide fila este la sfârșitul formularului. Închide, în stânga sus, te duce la listă.",
+  "Форма у вкладці. Заповніть її та надішліть; вкладка лишається відкритою для ще одного варіанта. Вкладки — на панелі внизу, а «Закрити вкладку» — в кінці форми. «Закрити» вгорі ліворуч веде до вашого списку.",
+  "Un formulario en una pestaña. Rellénalo y envíalo; la pestaña sigue abierta para otra variación. Las pestañas están en la barra de abajo, y Cerrar pestaña está al final del formulario. Cerrar, arriba a la izquierda, te lleva a tu lista."
+ ],
  "Download marked songs": [
   "Descarcă melodiile marcate",
   "Завантажити позначені пісні",
@@ -8239,20 +8529,10 @@
   "Перемістити позначені пісні до кошика",
   "Mover las canciones marcadas a la papelera"
  ],
- "Suno's check wasn't passed, so the rating wasn't sent. You can try again.": [
-  "Verificarea Suno nu a trecut, așa că evaluarea nu a fost trimisă. Poți încerca din nou.",
-  "Перевірку Suno не пройдено, тож оцінку не надіслано. Можна спробувати ще раз.",
-  "No se superó la verificación de Suno, así que la valoración no se envió. Puedes volver a intentarlo."
- ],
  "That one isn't available any more. Here's another.": [
   "Aceasta nu mai e disponibilă. Iată alta.",
   "Це завдання вже недоступне. Ось інше.",
   "Esa ya no está disponible. Aquí tienes otra."
- ],
- "Rating sent.": [
-  "Evaluarea a fost trimisă.",
-  "Оцінку надіслано.",
-  "Valoración enviada."
  ],
  "The Google sign-in didn't finish. Try again, or sign in on Suno's page.": [
   "Conectarea cu Google nu s-a încheiat. Încearcă din nou sau conectează-te pe pagina Suno.",
@@ -8339,6 +8619,11 @@
   "Чернетки тексту. {0} чернетка; виберіть її, щоб побачити, що з нею зробити.|Чернетки тексту. {0} чернетки; виберіть одну, щоб побачити, що з нею зробити.|Чернетки тексту. {0} чернеток; виберіть одну, щоб побачити, що з нею зробити.",
   "Borradores de letras. {0} borrador; elige uno para ver qué hacer con él.|Borradores de letras. {0} borradores; elige uno para ver qué hacer con él."
  ],
+ "Tin Pan couldn't make an MP3 of this song. Choose an MP3 or FLAC file in the form instead.": [
+  "Tin Pan nu a putut face un MP3 din melodia asta. Alege în formular un fișier MP3 sau FLAC.",
+  "Tin Pan не зміг зробити MP3 із цієї пісні. Натомість виберіть у формі файл MP3 або FLAC.",
+  "Tin Pan no pudo crear un MP3 de esta canción. Elige en el formulario un archivo MP3 o FLAC."
+ ],
  "You've rated as many songs as Suno takes today. Try again tomorrow.": [
   "Ai evaluat câte melodii acceptă Suno azi. Încearcă din nou mâine.",
   "Ви оцінили стільки пісень, скільки Suno приймає за день. Спробуйте завтра.",
@@ -8399,6 +8684,11 @@
   "Цієї пісні вже немає на Suno.",
   "Esa canción ya no está en Suno."
  ],
+ "Some of your liked songs didn't load. {0}": [
+  "Unele dintre melodiile apreciate nu s-au încărcat. {0}",
+  "Деякі з ваших вподобаних пісень не завантажилися. {0}",
+  "Algunas de las canciones que te gustan no se cargaron. {0}"
+ ],
  "Suno couldn't find that song. It may be private or deleted.": [
   "Suno nu a găsit melodia. Poate fi privată sau ștearsă.",
   "Suno не знайшов цю пісню. Можливо, вона приватна або видалена.",
@@ -8433,6 +8723,11 @@
   "Hook-urile tale",
   "Ваші хуки",
   "Tus hooks"
+ ],
+ "Rating sent.": [
+  "Evaluarea a fost trimisă.",
+  "Оцінку надіслано.",
+  "Valoración enviada."
  ],
  "{1} has its new cover. Suno took {0} credit.|{1} has its new cover. Suno took {0} credits.": [
   "{1} are coperta nouă. Suno a luat {0} credit.|{1} are coperta nouă. Suno a luat {0} credite.|{1} are coperta nouă. Suno a luat {0} de credite.",

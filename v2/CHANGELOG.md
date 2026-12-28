@@ -1,5 +1,17 @@
 # Tin Pan 2 changes
 
+## Unreleased
+
+- Song menu, Sharing, Upload to AnyAudio sends a finished song to your account on AnyAudio (anyaud.io) and copies its
+  link. You choose the title, description, tags, who can open it, comments, likes and the rest of what AnyAudio lets
+  an upload set.
+  - It needs an API key, which you make on their site in Settings, API. Tin Pan asks for it the first time and keeps it
+    encrypted. The Settings tab sets another one or removes it.
+  - The AI generated tag is ticked to start with. If you take it off, Tin Pan warns you that this may break AnyAudio's
+    terms, and asks before it does.
+  - On Windows the song is sent as an MP3. On macOS and Linux you choose an MP3 or FLAC file to send; that hasn't been
+    tried there yet. The phone apps don't have it.
+
 ## 2.14.2
 
 All of Tin Pan 2's code was read through for bugs, and what turned up is fixed here. No feature was added or taken out.

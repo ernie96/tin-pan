@@ -173,7 +173,7 @@ Now views in the Library tab (each playlist is one of its lists), not a page of 
 
 ## Uploading (1.x UploadService)
 
-- [x] Upload a song: MP3, M4A, WAV, FLAC, OGG and AAC as they are; WMA and other files Windows plays converted to AAC M4A with Media Foundation first (to_m4a.rs, as 1.x), then checked against the plan's lengths (upload.rs, uploads.rs).
+- [x] Upload a song: MP3, M4A, WAV, FLAC, OGG and AAC as they are; WMA and other files Windows plays converted to AAC M4A with Media Foundation first (convert.rs, as 1.x), then checked against the plan's lengths (upload.rs, uploads.rs).
   - The form asks for the title and lyrics, upload method (Normal or Premier upload via Suno Studio slicing), and to confirm your rights and Suno's terms.
   - Normal upload checks the plan's length limits and sends directly; Premier upload slices audio into 5-second parts, arranges them in Suno Studio, renders the full song via Studio export, and cleans up the part clips into trash.
   - It says when Suno is checking or rendering the upload, and puts the new song at the top.
@@ -267,3 +267,4 @@ From `CHANGELOG.md`, 2.0.2 to 2.14.1. New features only; fixes are in the change
 - [x] 2.14.0: Make from it: 12 stems, Pull out one part, Add vocals and Add instrumental (stems.rs); Replace a section, Mashup with the marked song, Sample it, Build a song around it, and Join the marked songs in Studio (sections.rs, core studio.rs).
 - [x] 2.14.0: Account, My taste (sections.rs).
 - [x] 2.14.1: Related songs, Its family tree (song_more.rs, core family.rs), and Suno's newer cover pictures (song_more.rs, core pictures.rs).
+- [x] Not released yet: Sharing, Upload to AnyAudio (anyaudio.rs in the app, tinpan-net and core; the key in secrets.rs). Tried on Windows with a real upload; not on macOS or Linux.

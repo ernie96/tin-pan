@@ -170,6 +170,12 @@ pub fn confirm_or(parent: &impl WxWidget, message: &str, caption: &str, other_la
     }
 }
 
+/// Warns about something and asks whether to do it all the same; true for Yes. No is the default button.
+pub fn warn(parent: &impl WxWidget, message: &str, caption: &str) -> bool {
+    let style = MessageDialogStyle::YesNo | MessageDialogStyle::NoDefault | MessageDialogStyle::IconWarning;
+    MessageDialog::builder(parent, message, caption).with_style(style).build().show_modal() == ID_YES
+}
+
 /// Asks a yes-or-no question; true for Yes.
 pub fn confirm(parent: &impl WxWidget, message: &str, caption: &str) -> bool {
     let dialog = MessageDialog::builder(parent, message, caption).with_style(MessageDialogStyle::YesNo | MessageDialogStyle::IconQuestion).build();

@@ -22,5 +22,5 @@ symphonia-adapter-libopus = "0.2.9"
 hound = "3.5"
 
 [target.'cfg(windows)'.dependencies]
-# Media Foundation turns files Suno doesn't take into M4A for uploading (to_m4a.rs).
+# Media Foundation makes the M4A and MP3 files that are uploaded when the song's own file isn't taken (convert.rs).
 windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage"] }

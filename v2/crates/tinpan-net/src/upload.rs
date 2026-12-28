@@ -12,14 +12,14 @@ use tinpan_core::upload::{NewUpload, PartUploadError};
 
 use super::Response;
 
-/// Uploads a song, whole or in parts (premier), and removes its work folder afterwards.
+/// Uploads a song, whole or in parts (premier).
 pub(super) fn upload_song(api: &SunoApi, path: PathBuf, title: String, lyrics: String, limits: Option<UploadLimits>, premier: bool, report: &dyn Fn(Response)) -> Vec<Response> {
-    let work = std::env::temp_dir().join("TinPanUpload").join(uuid_like());
+    let work = WorkFolder::new();
     let uploaded = if premier {
-        upload_premier(api, &path, title, &lyrics, &work, &report)
+        upload_premier(api, &path, title, &lyrics, work.path(), &report)
     } else {
         let checking = || report(Response::Progress(tf("Suno is checking {0}. This can take a minute or two.", &[&title])));
-        let ready = uploadable(&path, &work, limits);
+        let ready = uploadable(&path, work.path(), limits);
         ready.and_then(|file| api.upload_song(&tinpan_core::update::client(), &file, &title, &lyrics, &checking)).map(|made| {
             // The song is made by now. When Suno doesn't show it yet, its id and title stand in for it, and the app
             // follows it like any new song.
@@ -27,11 +27,6 @@ pub(super) fn upload_song(api: &SunoApi, path: PathBuf, title: String, lyrics: S
             (as_shown(api, known), made)
         })
     };
-    if work.exists()
-        && let Err(e) = std::fs::remove_dir_all(&work)
-    {
-        log::warn!("Couldn't remove an upload work folder: {e}");
-    }
     vec![uploaded.map(|(clip, made)| Response::Uploaded { clip: Box::new(clip), title: made.title, details_saved: made.details_saved }).unwrap_or_else(Response::Failed)]
 }
 
@@ -46,9 +41,29 @@ fn as_shown(api: &SunoApi, known: SunoClip) -> SunoClip {
     }
 }
 
-/// A folder name of its own for one upload's work.
-fn uuid_like() -> String {
-    format!("{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()))
+/// A folder of its own for one upload's work, among the temporary files. Whoever needs it makes it; it's removed when
+/// the upload is over.
+pub(super) struct WorkFolder(PathBuf);
+
+impl WorkFolder {
+    pub(super) fn new() -> Self {
+        let name = format!("{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()));
+        Self(std::env::temp_dir().join("TinPanUpload").join(name))
+    }
+
+    pub(super) fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for WorkFolder {
+    fn drop(&mut self) {
+        if self.0.exists()
+            && let Err(e) = std::fs::remove_dir_all(&self.0)
+        {
+            log::warn!("Couldn't remove an upload work folder: {e}");
+        }
+    }
 }
 
 /// The file to send, checked against the plan's lengths when Suno said them and the file's length can be read.
@@ -71,7 +86,7 @@ fn as_suno_takes_it(path: &Path, work: &Path) -> Result<PathBuf, Error> {
     std::fs::create_dir_all(work).map_err(|e| Error::Io(e.to_string()))?;
     let stem = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "upload".into());
     let target = work.join(format!("{stem}.m4a"));
-    if let Err(e) = crate::to_m4a::convert(path, &target) {
+    if let Err(e) = crate::convert::to_m4a(path, &target) {
         log::warn!("Couldn't convert {extension} to M4A: {e}");
         return Err(Error::api(if cfg!(windows) {
             t("Windows couldn't turn this file into M4A for uploading. Try an MP3, WAV or M4A file.")

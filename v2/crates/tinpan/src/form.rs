@@ -8,15 +8,41 @@ use std::rc::Rc;
 use tinpan_core::i18n::{t, tf};
 use wxdragon::prelude::*;
 
+use crate::dialogs;
+
 pub enum Value {
     Text { value: String, multiline: bool, max_len: usize },
     Choice { items: Vec<String>, selected: usize },
     Check { value: bool },
+    /// Tick boxes that belong together, with the label as their group's title.
+    Checks { boxes: Vec<Tick> },
     /// A section's title (the label), with no control.
     Heading,
     /// A folder, or a file when `files` names its kind and pattern ("MP3 or WAV songs", "*.mp3;*.wav"), typed
     /// or chosen with a button. The button's text, the picker's title and the kind are Tin Pan 1's.
     Path { value: String, files: Option<(&'static str, &'static str)>, button: &'static str, picker_title: &'static str },
+}
+
+/// One tick box of a group.
+pub struct Tick {
+    /// Shown as it is: translated already, or a site's own word for something.
+    pub label: String,
+    pub value: bool,
+    pub ask: Option<Ask>,
+}
+
+impl Tick {
+    pub fn new(label: String, value: bool) -> Self {
+        Self { label, value, ask: None }
+    }
+}
+
+/// A warning to answer before a box changes to `to`. It only changes on Yes; No is the button Enter presses.
+#[derive(Clone)]
+pub struct Ask {
+    pub to: bool,
+    pub caption: String,
+    pub question: String,
 }
 
 pub struct Field {
@@ -39,6 +65,18 @@ impl Field {
 
     pub fn check(label: &'static str, value: bool) -> Self {
         Self { label, value: Value::Check { value } }
+    }
+
+    pub fn checks(label: &'static str, boxes: Vec<Tick>) -> Self {
+        Self { label, value: Value::Checks { boxes } }
+    }
+
+    /// Whether this box of a group is ticked; false when the group hasn't got it.
+    pub fn ticked(&self, index: usize) -> bool {
+        match &self.value {
+            Value::Checks { boxes } => boxes.get(index).is_some_and(|tick| tick.value),
+            _ => false,
+        }
     }
 
     pub fn heading(label: &'static str) -> Self {
@@ -76,7 +114,26 @@ enum Control {
     Text(TextCtrl),
     Choice(Choice),
     Check(CheckBox),
+    Checks(Vec<CheckBox>),
     None,
+}
+
+/// One box of a group. While its warning is up the box stays as it was, so that's how the screen reader finds it again
+/// after No.
+fn tick_box(dialog: Dialog, panel: &ScrolledWindow, tick: &Tick) -> CheckBox {
+    let check = CheckBox::builder(panel).with_label(&tick.label.replace('&', "&&")).build();
+    check.set_value(tick.value);
+    if let Some(ask) = tick.ask.clone() {
+        check.on_toggled(move |_| {
+            if check.get_value() == ask.to {
+                check.set_value(!ask.to);
+                if dialogs::warn(&dialog, &ask.question, &ask.caption) {
+                    check.set_value(ask.to);
+                }
+            }
+        });
+    }
+    check
 }
 
 /// Shows the form until it's cancelled or `check` finds nothing wrong with it. What's wrong is said in a message,
@@ -148,6 +205,16 @@ pub fn show(parent: &impl WxWidget, title: &str, intro: &str, ok_text: &str, fie
                 sizer.add(&check, 0, SizerFlag::All, 12);
                 Control::Check(check)
             }
+            Value::Checks { boxes } => {
+                // The group's frame comes before its boxes, which is how a screen reader knows they belong to it.
+                let group = StaticBoxSizerBuilder::new_with_label(Orientation::Vertical, &panel, &t(field.label)).build();
+                let ticks: Vec<CheckBox> = boxes.iter().map(|tick| tick_box(dialog, &panel, tick)).collect();
+                for check in &ticks {
+                    group.add(check, 0, SizerFlag::All, 6);
+                }
+                sizer.add_sizer(&group, 0, SizerFlag::Expand | SizerFlag::All, 12);
+                Control::Checks(ticks)
+            }
             value => {
                 // NVDA names the control after the label made just before it; the label's "&" letter moves there.
                 let label = StaticText::builder(&panel).with_label(&wx_label(field.label)).build();
@@ -165,7 +232,7 @@ pub fn show(parent: &impl WxWidget, title: &str, intro: &str, ok_text: &str, fie
                         sizer.add(&text, 0, SizerFlag::Expand | SizerFlag::Left | SizerFlag::Right | SizerFlag::Top, 12);
                         Control::Text(text)
                     }
-                    Value::Check { .. } | Value::Heading | Value::Path { .. } => unreachable!(),
+                    Value::Check { .. } | Value::Checks { .. } | Value::Heading | Value::Path { .. } => unreachable!(),
                 }
             }
         };
@@ -184,6 +251,10 @@ pub fn show(parent: &impl WxWidget, title: &str, intro: &str, ok_text: &str, fie
                     let c = *c;
                     Some(Box::new(move || c.set_focus()))
                 }
+                Control::Checks(ticks) => ticks.first().map(|c| {
+                    let c = *c;
+                    Box::new(move || c.set_focus()) as Box<dyn Fn()>
+                }),
                 Control::None => None,
             };
         }
@@ -233,6 +304,11 @@ pub fn show(parent: &impl WxWidget, title: &str, intro: &str, ok_text: &str, fie
                 (Value::Text { value, .. } | Value::Path { value, .. }, Control::Text(c)) => *value = c.get_value(),
                 (Value::Choice { selected, .. }, Control::Choice(c)) => *selected = c.get_selection().unwrap_or(0) as usize,
                 (Value::Check { value }, Control::Check(c)) => *value = c.get_value(),
+                (Value::Checks { boxes }, Control::Checks(ticks)) => {
+                    for (tick, c) in boxes.iter_mut().zip(ticks) {
+                        tick.value = c.get_value();
+                    }
+                }
                 _ => {}
             }
         }
