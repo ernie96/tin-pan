@@ -1,4 +1,4 @@
-//! The desktop's Library menu tools that make something new without a song to start from: Make speech,
+//! The desktop's Create menu tools that make something new without a song to start from: Make speech,
 //! Make sounds, and Make a voice from your singing. Each has the desktop's fields, checks and words.
 //! Tin Pan doesn't record: the voice's two recordings are files made with any recorder, chosen on the phone.
 

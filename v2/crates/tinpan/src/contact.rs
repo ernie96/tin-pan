@@ -38,10 +38,10 @@ fn donation_links() -> Vec<Link> {
 }
 
 /// A list of links that stays open: Enter opens the selected one in the browser or email app.
-fn show_links(parent: &impl WxWidget, title: &str, intro: &str, links: &[Link]) {
+fn show_links(parent: &impl WxWidget, title: &str, intro: &str, label: &str, links: &[Link]) {
     let lines: Vec<String> = links.iter().map(|l| l.line.clone()).collect();
     let urls: Vec<String> = links.iter().map(|l| l.url.clone()).collect();
-    dialogs::show_choices(parent, title, intro, &lines, move |i| {
+    dialogs::show_choices(parent, title, intro, label, &t("Open"), &lines, move |i| {
         if !wxdragon::utils::launch_default_browser(&urls[i], BrowserLaunchFlags::Default) {
             speech::say_error(&tf("Couldn't open {0}.", &[&urls[i]]));
         }
@@ -53,7 +53,8 @@ pub fn show_contact(parent: &impl WxWidget) {
     show_links(
         parent,
         &t("Contact the author"),
-        &t("Tin Pan is made by Ernesto Melendez. Enter opens the selected address. For a problem with Tin Pan, Help, Report a problem sends it straight to Ernesto with the details needed."),
+        &t("Tin Pan is made by Ernesto Melendez. For a problem with Tin Pan, Help, Report a problem sends it straight to Ernesto with the details needed."),
+        &t("Addresses"),
         &contact_links(),
     );
 }
@@ -63,7 +64,8 @@ pub fn show_donate(parent: &impl WxWidget) {
     show_links(
         parent,
         &t("Donate"),
-        &t("Tin Pan is free. If it's useful to you, a donation helps keep it going. Enter opens the selected page in your browser."),
+        &t("Tin Pan is free. If it's useful to you, a donation helps keep it going."),
+        &t("Pages to donate on"),
         &donation_links(),
     );
 }

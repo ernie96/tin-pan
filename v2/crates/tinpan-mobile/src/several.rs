@@ -1,5 +1,5 @@
 //! Several songs at once, as the desktop does with marked songs: download them, move them to the trash,
-//! put them in a playlist, or change their titles, styles and visibility together (Batch edit). The app
+//! put them in a playlist, or change their titles, styles and visibility together. The app
 //! keeps the marks, each list its own, and sends the marked songs (`clips`) with these requests; Download
 //! all sends every song of the list.
 
@@ -58,7 +58,7 @@ pub fn asked(op: &str, request: &Value, state: &mut State) -> Result<Value, Erro
             Ok(json!({}))
         }
         _ => {
-            let songs = marked(request).map_err(|_| Error::api(t("Mark at least one song to batch edit.")))?;
+            let songs = marked(request).map_err(|_| Error::api(t("Mark at least one song first.")))?;
             let form = batch_form(&songs);
             // Kept here: a form carrying hundreds of songs would be too big for Android to open.
             state.several = songs;
@@ -106,13 +106,13 @@ fn trash(songs: Vec<SunoClip>, state: &mut State) -> Result<Value, Error> {
 fn batch_form(songs: &[SunoClip]) -> Result<Value, Error> {
     // The songs stay in `state.several` until Save.
     let fields = json!([
-        { "id": "prefix", "label": plain(t("_Title prefix (optional)")), "kind": "text", "value": "" },
-        { "id": "style", "label": plain(t("_Append to styles (optional)")), "kind": "text", "value": "" },
-        { "id": "visibility", "label": plain(t("_Visibility")), "kind": "choice", "choices": [t("Keep as is"), t("Make public"), t("Make private")], "value": 0 },
+        { "id": "prefix", "label": plain(t("Put this before each _title")), "kind": "text", "value": "" },
+        { "id": "style", "label": plain(t("_Add to each song's styles")), "kind": "text", "value": "" },
+        { "id": "visibility", "label": plain(t("_Public or private")), "kind": "choice", "choices": [t("Keep as is"), t("Make public"), t("Make private")], "value": 0 },
         { "kind": "button", "label": t("Save"), "request": { "op": "batch_edit" } },
     ]);
     let intro = tf("Changes apply to {0}.", &[&plural(songs.len() as i64, "{0} song", "{0} songs")]);
-    Ok(json!({ "event": "form", "title": t("Batch edit marked songs"), "intro": intro, "fields": fields }))
+    Ok(json!({ "event": "form", "title": t("Edit the marked songs together"), "intro": intro, "fields": fields }))
 }
 
 /// The batch edit as the desktop makes it: the prefix before each title (alone for a song with none), the
@@ -128,7 +128,7 @@ pub fn batch_edit(request: &Value, state: &mut State) -> Result<Value, Error> {
     };
     let updates = tinpan_net::batch_updates(&state.several, &prefix, &append, public);
     if updates.is_empty() {
-        return Err(Error::api(t("Type a prefix or styles, or choose a visibility.")));
+        return Err(Error::api(t("Nothing to change yet. Fill in one of the boxes, or choose public or private.")));
     }
     state.several.clear();
     state.then.push(Command::BatchEditMetadata { updates });

@@ -1,6 +1,6 @@
-name: Build 2.x
+name: Build Tin Pan
 
-# Tests and builds Tin Pan 2 whenever main changes, and keeps that build saved. A release tag's build can only
+# Tests and builds Tin Pan whenever main changes, and keeps that build saved. A release tag's build can only
 # reuse builds saved on its own tag or on main, so this is what lets release-v2.yml skip compiling wxWidgets
 # and take a few minutes instead of about 15. It also catches a broken main before a release does.
 on:

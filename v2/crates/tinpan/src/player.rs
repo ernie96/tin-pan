@@ -7,6 +7,7 @@ use std::time::Duration;
 use rodio::Source;
 use rodio::cpal::traits::{DeviceTrait, HostTrait};
 
+use crate::net::speed::{AtSpeed, NORMAL, Speed};
 use crate::song_source::SongSource;
 use crate::web_player::{Event, WebPlayer};
 
@@ -19,6 +20,10 @@ pub struct Player {
     data: Option<Vec<u8>>,
     total: Option<Duration>,
     volume: f32,
+    /// The part of the volume songs play at: less than 1 while the sleep timer fades one out.
+    fade: f32,
+    /// How fast songs play, and where the one playing here is.
+    speed: Speed,
     /// Suno's player, made the first time a song needs it, and whether the song is playing there.
     web: Option<WebPlayer>,
     on_web: bool,
@@ -68,7 +73,7 @@ impl Player {
     /// Opens `device` ("" for the default); the second value is true when it couldn't be and the default is used.
     pub fn new(volume: f32, device: &str) -> (Self, bool) {
         let (output, fell_back) = open(device);
-        (Self { output, player: None, data: None, total: None, volume: volume.clamp(0.0, 1.0), web: None, on_web: false, device: device.to_string() }, fell_back)
+        (Self { output, player: None, data: None, total: None, volume: volume.clamp(0.0, 1.0), fade: 1.0, speed: Speed::new(NORMAL), web: None, on_web: false, device: device.to_string() }, fell_back)
     }
 
     /// Moves to another output. A playing song carries on there from where it was, paused if it was.
@@ -127,8 +132,8 @@ impl Player {
         let source = SongSource::new(data.clone())?;
         self.total = source.total_duration();
         let player = rodio::Player::connect_new(output.mixer());
-        player.set_volume(self.volume);
-        player.append(source);
+        player.set_volume(self.loudness());
+        player.append(AtSpeed::new(source, self.speed.clone()));
         self.player = Some(player);
         self.data = Some(data);
         Ok(())
@@ -137,9 +142,10 @@ impl Player {
     /// Plays the song with Suno's own player; `poll_web` says when it has started, ended or failed.
     pub fn play_web(&mut self, parent: &wxdragon::prelude::Frame, clip_id: &str) {
         self.stop();
-        let (volume, device) = (self.volume, self.device.clone());
+        let (volume, device, speed) = (self.loudness(), self.device.clone(), self.speed());
         let web = self.web.get_or_insert_with(|| WebPlayer::new(parent));
         web.set_output(&device);
+        web.set_speed(speed);
         web.play(clip_id, volume);
         self.on_web = true;
     }
@@ -157,7 +163,8 @@ impl Player {
         if !self.on_web {
             return None;
         }
-        let event = self.web.as_mut()?.poll(self.volume);
+        let volume = self.loudness();
+        let event = self.web.as_mut()?.poll(volume);
         if matches!(event, Some(Event::Failed { .. })) {
             self.on_web = false;
         }
@@ -211,7 +218,7 @@ impl Player {
         if self.on_web {
             return self.web.as_ref().map_or(Duration::ZERO, WebPlayer::position);
         }
-        self.player.as_ref().map_or(Duration::ZERO, rodio::Player::get_pos)
+        if self.player.is_some() { self.speed.position() } else { Duration::ZERO }
     }
 
     pub fn total(&self) -> Option<Duration> {
@@ -228,13 +235,27 @@ impl Player {
             return self.web.as_mut().map_or(Duration::ZERO, |w| w.seek_to(at));
         }
         let Some(player) = &self.player else { return Duration::ZERO };
-        let now = player.get_pos().as_secs_f64();
+        let now = self.speed.position().as_secs_f64();
         let end = self.total.map_or(f64::MAX, |t| (t.as_secs_f64() - 0.5).max(0.0));
         let target = Duration::from_secs_f64((now + seconds).clamp(0.0, end));
         if let Err(e) = player.try_seek(target) {
             log::warn!("Couldn't seek: {e}");
         }
-        player.get_pos()
+        self.speed.position()
+    }
+
+    /// How fast songs play, in percent.
+    pub fn speed(&self) -> u32 {
+        self.speed.percent()
+    }
+
+    /// Songs play this fast from now on, in percent, at the pitch they have.
+    pub fn set_speed(&mut self, percent: u32) {
+        self.speed.set_percent(percent);
+        let percent = self.speed();
+        if let Some(web) = &mut self.web {
+            web.set_speed(percent);
+        }
     }
 
     pub fn volume(&self) -> f32 {
@@ -243,11 +264,27 @@ impl Player {
 
     pub fn set_volume(&mut self, volume: f32) {
         self.volume = volume.clamp(0.0, 1.0);
+        self.use_loudness();
+    }
+
+    /// Plays at this part of the volume, without changing the volume itself.
+    pub fn set_fade(&mut self, part: f32) {
+        if self.fade != part {
+            self.fade = part;
+            self.use_loudness();
+        }
+    }
+
+    fn loudness(&self) -> f32 {
+        self.volume * self.fade
+    }
+
+    fn use_loudness(&self) {
         if let Some(player) = &self.player {
-            player.set_volume(self.volume);
+            player.set_volume(self.loudness());
         }
         if let Some(web) = self.web.as_ref().filter(|_| self.on_web) {
-            web.set_volume(self.volume);
+            web.set_volume(self.loudness());
         }
     }
 }

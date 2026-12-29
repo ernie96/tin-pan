@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -19,6 +20,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import java.io.File
+import kotlin.math.roundToInt
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -28,8 +30,8 @@ import org.json.JSONObject
  * lock screen's controls and a headset's buttons.
  *
  * As on the desktop: songs queued in Up next play after the current one, before the list it came from
- * carries on; the song and where it was are kept for Resume; and the song's timed lyrics can be read
- * line by line as they're sung.
+ * carries on; the song and where it was are kept for Resume; the song's timed lyrics can be read
+ * line by line as they're sung; and songs can play slower or faster, or stop by themselves after a while.
  */
 object Playback {
     const val SEEK_MS = 10_000L
@@ -49,6 +51,11 @@ object Playback {
      * have all of it read.
      */
     private const val PAGES_FOR_NEXT = 3
+    /** The sleep timer's song gets quieter over its last seconds, in steps this long. */
+    private const val SLEEP_FADE_MS = 10_000L
+    private const val SLEEP_FADE_STEP_MS = 250L
+    /** The phone slept past the sleep timer's end by more than this, so nothing was playing then. */
+    private const val SLEPT_THROUGH_MS = 5_000L
 
     private lateinit var app: Application
     private var exo: ExoPlayer? = null
@@ -65,9 +72,12 @@ object Playback {
             if (field == value) return
             field = value
             playingChanged?.invoke()
+            stateChanged?.invoke()
         }
     /** The main page's song list, shown again when the playing song changes: it can say "playing" after it. */
     var playingChanged: (() -> Unit)? = null
+    /** The main page's line about the song, and its Play or Pause button: another song, or it paused or went on. */
+    var stateChanged: (() -> Unit)? = null
     private var playingRow: MainActivity.Row? = null
     private var playingFile: File? = null
     private var from: MainActivity.Screen? = null
@@ -113,7 +123,11 @@ object Playback {
                 if (playing in ids) stop()
             }
             // The rows kept here, which may be in no list on screen any more, change with their song.
-            "row" -> (queue + listOfNotNull(playingRow, wanted)).filter { it.id == event.optString("id") }.forEach { it.redraw(event.getJSONObject("change")) }
+            "row" -> {
+                (queue + listOfNotNull(playingRow, wanted)).filter { it.id == event.optString("id") }.forEach { it.redraw(event.getJSONObject("change")) }
+                // It may have a new title.
+                if (playing == event.optString("id")) stateChanged?.invoke()
+            }
             "autoplay" -> picked(event.optJSONArray("rows") ?: JSONArray())
             // The main page says why, and gives the song up. With that page gone (swiped away while a song plays on), it's
             // given up here, or the end of this song would go on waiting for it.
@@ -158,7 +172,14 @@ object Playback {
                     failures = 0
                     main.removeCallbacks(tick)
                     main.post(tick)
+                    // Its wait stands still while the phone sleeps, as it can with the song paused.
+                    sleepTick.run()
                 }
+            }
+
+            // Everything `isGoing` goes by.
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED, Player.EVENT_PLAYBACK_SUPPRESSION_REASON_CHANGED)) stateChanged?.invoke()
             }
 
             override fun onPlayerError(error: PlaybackException) = didntPlay(error)
@@ -174,7 +195,7 @@ object Playback {
      * end. After a few in a row nothing more is tried, rather than fetching a whole list that won't play.
      */
     private fun didntPlay(error: PlaybackException) {
-        android.util.Log.w("TinPan", "Playing didn't work: ${error.errorCodeName}")
+        Core.log("Playing didn't work: ${error.errorCodeName}")
         playingFile?.delete()
         failures += 1
         Core.say(Core.text("didnt_play"), "error")
@@ -236,8 +257,8 @@ object Playback {
             prepare()
             play()
         }
-        playing = id
         playingRow = row
+        playing = id
         playingFile = file
         // A song from Up next leaves the list where it was, to go on from there afterwards.
         if (!wantedQueued) {
@@ -265,7 +286,7 @@ object Playback {
         try {
             app.startService(Intent(app, PlaybackService::class.java))
         } catch (e: IllegalStateException) {
-            android.util.Log.w("TinPan", "The playback service didn't start", e)
+            Core.log("The playback service didn't start", e)
         }
     }
 
@@ -288,6 +309,11 @@ object Playback {
         if (playing == null) {
             if (!atEnd) Core.say(Core.text("nothing_playing"))
             return
+        }
+        if (atEnd && sleepAtSongEnd) {
+            sleepAtSongEnd = false
+            stop()
+            return Core.remember(text("sleep_stopped"))
         }
         queue.firstOrNull { it.canPlay }?.let { queued ->
             queue.remove(queued)
@@ -402,7 +428,7 @@ object Playback {
                     clickMade = true
                 }
         } catch (e: Exception) {
-            android.util.Log.w("TinPan", "No click sound: $e")
+            Core.log("No click sound: $e")
             null
         }
     }
@@ -427,7 +453,7 @@ object Playback {
             track.reloadStaticData()
             track.play()
         } catch (e: IllegalStateException) {
-            android.util.Log.w("TinPan", "The click didn't play: $e")
+            Core.log("The click didn't play: $e")
         }
     }
 
@@ -440,6 +466,11 @@ object Playback {
      */
     fun ratingOpened(page: Any) {
         rating = page
+        pauseAndCallOff()
+    }
+
+    /** What's playing pauses, and a song on its way won't start by itself. */
+    private fun pauseAndCallOff() {
         wanted = null
         resumeAt = null
         waitingForPicks = false
@@ -455,7 +486,7 @@ object Playback {
     fun playOrPause(): Boolean {
         val player = exo
         if (playing == null || player == null) return false
-        if (player.isPlaying) {
+        if (isGoing(player)) {
             player.pause()
             Core.say(Core.text("paused"))
         } else {
@@ -481,6 +512,8 @@ object Playback {
         resumeAt = null
         from = null
         fromAt = null
+        // The song the sleep timer waited for has no end now.
+        sleepAtSongEnd = false
         nothingPlays()
         if (said) Core.say(Core.text("stopped"))
     }
@@ -497,14 +530,83 @@ object Playback {
         exo?.clearMediaItems()
     }
 
+    /** The song playing or paused, by its title, and whether it's playing now; null for none. */
+    fun state(): Pair<String, Boolean>? {
+        val row = playingRow?.takeIf { playing != null } ?: return null
+        return titleOf(row) to (exo?.let(::isGoing) == true)
+    }
+
+    /** Whether it's playing. A moment's wait for the song's next part, as after a jump, isn't a pause. */
+    private fun isGoing(player: Player) = player.isPlaying ||
+        player.playWhenReady && player.playbackState == Player.STATE_BUFFERING && player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE
+
+    private fun titleOf(row: MainActivity.Row) = row.json.optJSONObject("clip")?.optString("title")?.ifBlank { null } ?: row.toString()
+
     /** What's playing: the song and where it is, as the desktop's F3 says it. */
     fun nowPlaying() {
         val player = exo
-        val title = player?.mediaMetadata?.title?.toString()
-        if (playing == null || player == null || title == null) return Core.say(Core.text("nothing_playing"))
+        val state = state()
+        if (player == null || state == null) return Core.say(Core.text("nothing_playing"))
+        val (title, isPlaying) = state
         val at = time(player.currentPosition)
         val place = if (player.duration > 0) text("of", at, time(player.duration)) else at
-        Core.say(text(if (player.isPlaying) "playing_at" else "paused_at", title, place))
+        val placeAndSpeed = if (speed == NORMAL_SPEED) place else text("at_speed", place, speed.toString())
+        Core.say(text(if (isPlaying) "playing_at" else "paused_at", title, placeAndSpeed))
+    }
+
+    // ── Speed and the sleep timer ───────────────────────────────────────
+
+    private const val NORMAL_SPEED = 100
+
+    /** How fast songs play, in percent, with their pitch kept. It lasts until Tin Pan closes, as on the desktop. */
+    private val speed: Int get() = exo?.let { (it.playbackParameters.speed * 100).roundToInt() } ?: NORMAL_SPEED
+
+    fun askForSpeeds(): JSONObject = JSONObject().put("op", "speeds").put("now", speed)
+
+    fun playAt(percent: Int, said: String) {
+        player().setPlaybackSpeed(percent / 100f)
+        Core.say(said)
+    }
+
+    /** When the sleep timer pauses the song, by the phone's own clock, which nobody sets; or it waits for the song's end. */
+    private var sleepAt: Long? = null
+    private var sleepAtSongEnd = false
+
+    fun askForSleepTimes(): JSONObject = JSONObject().put("op", "sleep_times").put("song_end", sleepAtSongEnd).apply {
+        sleepAt?.let { it - SystemClock.elapsedRealtime() }?.takeIf { it > 0 }?.let { put("left", (it + 999) / 1000) }
+    }
+
+    /** The sleep timer: in this many seconds, at the end of the song playing, or neither for off. */
+    fun sleep(seconds: Long, atSongEnd: Boolean, said: String) {
+        exo?.volume = 1f
+        sleepAtSongEnd = atSongEnd
+        sleepAt = if (seconds > 0) SystemClock.elapsedRealtime() + seconds * 1000 else null
+        sleepTick.run()
+        Core.say(said)
+    }
+
+    /**
+     * The song gets quieter over the sleep timer's last seconds, then pauses. Nothing is said, so as not to wake anyone;
+     * the messages have it.
+     */
+    private val sleepTick: Runnable = object : Runnable {
+        override fun run() {
+            main.removeCallbacks(this)
+            val left = (sleepAt ?: return) - SystemClock.elapsedRealtime()
+            if (left > 0) {
+                exo?.volume = (left.toFloat() / SLEEP_FADE_MS).coerceAtMost(1f)
+                main.postDelayed(this, if (left > SLEEP_FADE_MS) left - SLEEP_FADE_MS else SLEEP_FADE_STEP_MS)
+                return
+            }
+            sleepAt = null
+            // A phone call may have silenced it for now: it would go on by itself afterwards.
+            val playing = exo?.let { it.playWhenReady && it.playbackState in listOf(Player.STATE_BUFFERING, Player.STATE_READY) } == true
+            if ((wanted != null || waitingForPicks || playing) && left > -SLEPT_THROUGH_MS) {
+                pauseAndCallOff()
+                Core.remember(text("sleep_paused"))
+            }
+            exo?.volume = 1f
+        }
     }
 
     private fun time(ms: Long): String {
@@ -517,7 +619,7 @@ object Playback {
 
     /** Add to queue (last) or Play next (first). */
     fun enqueue(row: MainActivity.Row, first: Boolean) {
-        val title = row.json.getJSONObject("clip").optString("title").ifBlank { row.toString() }
+        val title = titleOf(row)
         if (!row.canPlay) return Core.say(text("cant_play_yet", title))
         queue.removeAll { it.id == row.id }
         if (first) queue.add(0, row) else queue.add(row)
@@ -529,7 +631,7 @@ object Playback {
 
     fun unqueue(row: MainActivity.Row) {
         queue.removeAll { it.id == row.id }
-        Core.say(text("removed_from_queue", row.json.getJSONObject("clip").optString("title").ifBlank { row.toString() }))
+        Core.say(text("removed_from_queue", titleOf(row)))
         fetchAhead()
     }
 
@@ -554,7 +656,7 @@ object Playback {
         val row = MainActivity.Row(saved)
         val seconds = resumeFile().getFloat(RESUME_SECONDS, 0f)
         resumeAt = row.id to (seconds * 1000).toLong()
-        Core.say(text("resuming", row.json.optJSONObject("clip")?.optString("title")?.ifBlank { null } ?: row.toString(), time((seconds * 1000).toLong())))
+        Core.say(text("resuming", titleOf(row), time((seconds * 1000).toLong())))
         play(row, null)
     }
 

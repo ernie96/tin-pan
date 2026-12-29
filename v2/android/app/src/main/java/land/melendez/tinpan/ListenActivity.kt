@@ -1,9 +1,7 @@
 package land.melendez.tinpan
 
 import android.app.Activity
-import android.graphics.Typeface
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -153,7 +151,7 @@ class ListenActivity : Activity() {
         made.addListener(object : Player.Listener {
             // It didn't play, or stopped partway: that's said, and pressing it again starts it over.
             override fun onPlayerError(error: PlaybackException) {
-                android.util.Log.w("TinPan", "Listen for Credits: song $current didn't play: ${error.errorCodeName}")
+                Core.log("Listen for Credits: song $current didn't play: ${error.errorCodeName}")
                 current = -1
                 say(Core.text("didnt_play"), "error")
             }
@@ -206,9 +204,7 @@ class ListenActivity : Activity() {
         val fieldId = View.generateViewId()
         val heading = TextView(this).apply {
             text = question.optString("label")
-            setTypeface(typeface, Typeface.BOLD)
-            setPadding(0, pad, 0, pad / 2)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) isAccessibilityHeading = true
+            asHeading(pad)
             if (question.optString("kind") != "many") labelFor = fieldId
         }
         page.addView(heading)

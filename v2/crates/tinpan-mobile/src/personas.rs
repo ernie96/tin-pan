@@ -1,4 +1,4 @@
-//! The desktop's Library menu: Personas (yours, loved or followed: their songs, source song, love, rename,
+//! The desktop's Create menu: Personas (yours, loved or followed: their songs, source song, love, rename,
 //! public or private, trash), Custom models (train one from a playlist of 6 to 100 of your songs, rename,
 //! archive) and Lyrics mashup. Each is a list, a form, or a line said.
 
@@ -46,7 +46,7 @@ pub fn asked(op: &str, request: &Value, state: &mut State) -> Result<Value, Erro
     match op {
         "personas" => {
             let rows: Vec<Value> = LISTS.iter().map(|(_, key, label)| json!({ "id": "", "text": t(label), "open": { "op": "persona_list", "list": key } })).collect();
-            return Ok(json!({ "event": "list", "title": plain(t("_Personas...")), "rows": rows }));
+            return Ok(json!({ "event": "list", "title": plain(t("_Personas")), "rows": rows }));
         }
         "persona_list" => {
             let list = LISTS.iter().find(|(_, key, _)| *key == text("list")).map_or(PersonaList::Mine, |(list, _, _)| *list);
@@ -186,7 +186,7 @@ pub fn models(pending: &[PendingModel], state: &mut State) -> Value {
     }));
     let training = t("Suno is still training it; it shows up in the model list when it's ready.");
     rows.extend(pending.iter().map(|m| json!({ "id": "", "text": tf("{0}, still training", &[&m.name]), "open": { "op": "page", "title": m.name, "text": training } })));
-    json!({ "event": "list", "title": plain(t("Custom mo_dels...")), "rows": rows, "refresh": refresh })
+    json!({ "event": "list", "title": plain(t("Custom mo_dels")), "rows": rows, "refresh": refresh })
 }
 
 /// Train a custom model: a playlist of your songs, a name and the model it starts from.

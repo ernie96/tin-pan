@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use tinpan_core::clip::SunoClip;
+use tinpan_core::downloaded::SongFile;
 use tinpan_core::i18n::{plural, t, tf};
 use tinpan_core::playlist::Playlist;
 use wxdragon::prelude::*;
@@ -29,6 +30,8 @@ pub enum ViewKey {
     Liked,
     /// The songs you played on Suno, newest first; in the Library tab, after the liked ones.
     Recent,
+    /// The songs in the download folder (downloaded.rs); in the Library tab, after the listen history.
+    Downloaded,
     Playlist(String),
     Trending,
     Following,
@@ -40,6 +43,13 @@ pub enum ViewKey {
     Queue,
     /// A list opened from a song or a creator (Similar songs and the like), until Delete closes it.
     Result(u32),
+}
+
+impl ViewKey {
+    /// Whether its songs come from the account, so there's nothing in it while signed out.
+    pub fn is_on_suno(&self) -> bool {
+        !matches!(self, Self::Downloaded | Self::Queue)
+    }
 }
 
 thread_local! {
@@ -66,6 +76,8 @@ pub struct View {
     pub creator: Option<tinpan_core::discover::CreatorPage>,
     /// Songs marked with Ctrl+Space, Shift+arrows or Ctrl+A, by id; Song commands act on them all (marks.rs).
     pub marked: HashSet<String>,
+    /// For Downloaded songs: the file each one plays from, by song id.
+    pub files: HashMap<String, SongFile>,
 }
 
 impl View {
@@ -78,8 +90,8 @@ impl View {
     }
 
     pub fn new(key: ViewKey, title: String) -> Self {
-        let with_creator = !matches!(key, ViewKey::Library | ViewKey::Playlist(_));
-        Self { key, title, songs: Vec::new(), loaded: false, with_creator, playlist: None, labels: HashMap::new(), creator: None, marked: HashSet::new() }
+        let with_creator = !matches!(key, ViewKey::Library | ViewKey::Downloaded | ViewKey::Playlist(_));
+        Self { key, title, songs: Vec::new(), loaded: false, with_creator, playlist: None, labels: HashMap::new(), creator: None, marked: HashSet::new(), files: HashMap::new() }
     }
 
     pub fn for_playlist(playlist: Playlist) -> Self {
@@ -97,6 +109,9 @@ impl View {
                     None if self.with_creator => s.spoken_with_creator(),
                     None => s.spoken_text(),
                 };
+                if self.files.get(&s.id).is_some_and(|file| file.cleaned) {
+                    label = format!("{label}, {}", t("cleaned up"));
+                }
                 if CUE.with_borrow(|(playing, says)| *says && playing.as_deref() == Some(s.id.as_str())) {
                     label = format!("{label}, {}", t("playing"));
                 }
@@ -114,6 +129,8 @@ pub struct Section {
     pub views: Vec<View>,
     pub shown: usize,
     pub selector: ListBox,
+    /// Over the songs, with the chosen list's name.
+    pub heading: StaticText,
     pub list: QuietList<String>,
 }
 
@@ -178,8 +195,9 @@ impl App {
         }
     }
 
+    /// Takes a song gone from Suno out of the lists. A downloaded one stays in Downloaded songs: its file is still there.
     pub(crate) fn remove_everywhere(&mut self, id: &str) {
-        for view in self.sections.iter_mut().flat_map(|s| s.views.iter_mut()) {
+        for view in self.sections.iter_mut().flat_map(|s| s.views.iter_mut()).filter(|v| v.key != ViewKey::Downloaded) {
             view.songs.retain(|s| s.id != id);
         }
     }
@@ -205,27 +223,23 @@ impl App {
 
     /// A view was chosen in a tab's views list. One already loaded shows at once; another loads after a
     /// moment, so arrowing past playlists doesn't fetch each one (as in Tin Pan 1).
-    pub(crate) fn view_chosen(&mut self, tab: usize, index: usize, now: bool) {
+    pub(crate) fn view_chosen(&mut self, tab: usize, index: usize) {
         let section = &mut self.sections[tab];
         if index >= section.views.len() {
             return;
         }
         section.shown = index;
         section.refresh(Select::Start);
-        if !section.view().loaded {
-            if now {
-                self.load_view(tab, true);
-            } else {
-                self.pending_view = Some(tab);
-                self.view_timer.start(400, true);
-            }
+        if section.view().needs_loading() {
+            self.pending_view = Some(tab);
+            self.view_timer.start(400, true);
         }
     }
 
     /// The moment after arrowing onto a view has passed: load it if it's still the one chosen.
     pub(crate) fn load_pending_view(&mut self) {
         if let Some(tab) = self.pending_view.take()
-            && !self.sections[tab].view().loaded
+            && self.sections[tab].view().needs_loading()
         {
             self.load_view(tab, false);
         }
@@ -233,10 +247,13 @@ impl App {
 
     /// Loads the tab's chosen view; `announce` says what came, as Enter on it does.
     pub(crate) fn load_view(&mut self, tab: usize, announce: bool) {
-        if !self.signed_in {
+        // Loaded now, so not again in a moment.
+        self.pending_view = self.pending_view.filter(|pending| *pending != tab);
+        let key = self.sections[tab].view().key.clone();
+        if key.is_on_suno() && !self.signed_in {
             return;
         }
-        match self.sections[tab].view().key.clone() {
+        match key {
             ViewKey::Library => self.load_library(),
             ViewKey::Playlist(id) => self.net.send(Command::PlaylistSongs { playlist_id: id, announce }),
             ViewKey::Liked => self.net.send(Command::LikedSongs { announce }),
@@ -245,7 +262,8 @@ impl App {
             ViewKey::Following => self.net.send(Command::Following { announce }),
             ViewKey::Explore | ViewKey::Shelf(_) => self.net.send(Command::Explore { announce }),
             ViewKey::Contests => self.net.send(Command::Contests { announce }),
-            // Made with its songs; there's nothing to load again.
+            ViewKey::Downloaded => self.load_downloaded(announce),
+            // Made with its songs.
             ViewKey::Result(_) => {}
             ViewKey::Queue => {
                 if let Some(view) = self.find_view_mut(&ViewKey::Queue) {
@@ -262,13 +280,13 @@ impl App {
     /// Enter in a views list: its songs, loaded now if they aren't yet.
     pub(crate) fn open_chosen_view(&mut self) {
         let tab = self.tab();
-        if self.sections[tab].view().loaded {
-            self.sections[tab].list.set_focus();
-            let view = self.sections[tab].view();
-            speech::say(&self.view_count_text(view));
-        } else {
+        let section = &self.sections[tab];
+        // First, so the screen reader's words for the list don't cut off what's said about it.
+        section.list.set_focus();
+        if !section.view().needs_loading() {
+            speech::say(&self.view_count_text(section.view()));
+        } else if !section.view().key.is_on_suno() || self.signed_in_or_say() {
             self.load_view(tab, true);
-            self.sections[tab].list.set_focus();
         }
     }
 
@@ -281,6 +299,7 @@ impl App {
             (ViewKey::Contests, 0) => t("Suno has no contests right now."),
             (ViewKey::Liked, 0) => t("You have no liked songs."),
             (ViewKey::Recent, 0) => t("Your listen history is empty."),
+            (ViewKey::Downloaded, 0) => t("No downloaded songs."),
             (_, 0) => tf("{0} is empty.", &[&view.title_name()]),
             (_, n) => format!("{}, {}", view.title_name(), plural(n as i64, "{0} song.", "{0} songs.")),
         }
@@ -349,6 +368,11 @@ impl App {
 }
 
 impl View {
+    /// Whether showing the list loads it: once for Suno's lists, always for the download folder.
+    pub fn needs_loading(&self) -> bool {
+        !self.loaded || self.key == ViewKey::Downloaded
+    }
+
     /// The view's name without its song count.
     pub fn title_name(&self) -> String {
         self.playlist.as_ref().map_or_else(|| self.title.clone(), Playlist::display_name)

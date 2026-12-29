@@ -18,9 +18,21 @@ dirs = "6"
 rodio = { version = "0.23.0", default-features = false }
 symphonia = { version = "0.5.5", default-features = false, features = ["isomp4", "mkv", "aac", "mp3", "wav", "pcm", "flac", "ogg", "vorbis"] }
 symphonia-adapter-libopus = "0.2.9"
-# Writes the WAV a song is decoded to for clean-up.
+# Writes the WAV a song is decoded to, for clean-up and for making an MP3.
 hound = "3.5"
+# Works out a song's key and tempo from its sound (tempo.rs).
+stratum-dsp = "2.2.0"
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+# Runs the neural networks that split a song into stems, and turns sound into the frequencies they work on (splitter).
+rten = { version = "0.28.0", default-features = false, features = ["onnx_format"] }
+rten-tensor = "0.28.0"
+rustfft = "6.4.1"
 
 [target.'cfg(windows)'.dependencies]
 # Media Foundation makes the M4A and MP3 files that are uploaded when the song's own file isn't taken (convert.rs).
 windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage"] }
+
+[target.'cfg(not(windows))'.dependencies]
+# LAME, built from source, makes those MP3 files where there's no Media Foundation (lame.rs).
+mp3lame-encoder = "0.3.0"

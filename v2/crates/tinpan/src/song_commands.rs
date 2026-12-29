@@ -4,7 +4,7 @@ use quiet_list::Select;
 use tinpan_core::clip::SunoClip;
 use tinpan_core::i18n::{t, tf};
 
-use crate::form::{Field, Value};
+use crate::form::Field;
 use crate::net::{Change, Command};
 use crate::{App, dialogs, form, marks, speech};
 
@@ -37,14 +37,9 @@ impl App {
     pub(crate) fn edit_details(&mut self) {
         self.with_song(|app, song| {
             let old_lyrics = song.lyrics().unwrap_or("").to_string();
-            let mut fields = [
-                Field { label: "_Title", value: Value::Text { value: song.title.clone().unwrap_or_default(), multiline: false, max_len: 100 } },
-                Field { label: "_Lyrics", value: Value::Text { value: old_lyrics.clone(), multiline: true, max_len: 0 } },
-            ];
+            let fields = vec![Field::line("_Title", song.title.as_deref().unwrap_or_default(), 100), Field::lines("_Lyrics", &old_lyrics, 0)];
             let title = tf("Edit {0}", &[&song.display_title()]);
-            if !form::show(&app.frame, &title, &t("Changes what Suno shows for this song. The audio stays the same."), &t("Save"), &mut fields) {
-                return;
-            }
+            let Some(fields) = form::show(&app.frame, &title, &t("Changes what Suno shows for this song. The audio stays the same."), &t("Save"), fields, form::fine) else { return };
             let new_title = Some(fields[0].text()).filter(|t| *t != song.title.clone().unwrap_or_default());
             let new_lyrics = Some(fields[1].text()).filter(|l| *l != old_lyrics);
             if new_title.is_some() || new_lyrics.is_some() {
@@ -172,7 +167,7 @@ impl App {
         if text.trim().is_empty() {
             speech::say(&t("This song has no lyrics."));
         } else {
-            dialogs::show_document(&self.frame, &tf("Lyrics: {0}", &[&clip.display_title()]), text);
+            dialogs::show_document(&self.frame, &clip.display_title(), &t("Lyrics"), text);
         }
     }
 }

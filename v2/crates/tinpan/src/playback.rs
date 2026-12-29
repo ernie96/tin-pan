@@ -2,9 +2,12 @@
 
 use tinpan_core::Error;
 use tinpan_core::clip::{SunoClip, format_time};
+use tinpan_core::downloaded::only_a_file;
 use tinpan_core::i18n::{t, tf};
 
 use crate::net::Command;
+use crate::net::speed::NORMAL;
+use crate::sleep_timer::SleepTimer;
 use crate::views::ViewKey;
 use crate::{App, discover, signin, speech, web_player};
 
@@ -58,6 +61,19 @@ impl App {
         self.pages_for_next = 0;
         self.autoplay_pending = false;
         self.wanted = Some(clip.id.clone());
+        if let Some(path) = self.file_to_play(&clip) {
+            self.play_file(clip, &path);
+            return;
+        }
+        if only_a_file(&clip) {
+            self.wanted = None;
+            speech::say_error(&tf("{0} isn't in the download folder any more.", &[&clip.display_title()]));
+            return;
+        }
+        if !self.signed_in_or_say() {
+            self.wanted = None;
+            return;
+        }
         // Settings can have every song play through Suno's own player.
         if !self.config.current.audio.play_directly {
             self.play_on_web(clip);
@@ -131,9 +147,10 @@ impl App {
 
     /// Fetches the next playable song in the playing view while this one plays, so it starts at once. One Suno is
     /// still making waits for its turn: it may be finished by then.
-    fn fetch_next_ahead(&mut self) {
+    pub(crate) fn fetch_next_ahead(&mut self) {
         let Some(next) = self.next_song().filter(SunoClip::is_complete) else { return };
-        if self.kept.iter().any(|(id, _)| *id == next.id) || !self.fetching_ahead.insert(next.id.clone()) {
+        // Nothing to fetch for one that plays from its file.
+        if !self.signed_in || self.file_to_play(&next).is_some() || self.kept.iter().any(|(id, _)| *id == next.id) || !self.fetching_ahead.insert(next.id.clone()) {
             return;
         }
         self.net.send(Command::FetchSong { clip: Box::new(next), ahead: true });
@@ -148,15 +165,27 @@ impl App {
     }
 
     pub(crate) fn stop(&mut self) {
+        if self.stop_playing() {
+            speech::say(&t("Stopped."));
+        }
+    }
+
+    /// Stops without a word; whether there was anything to stop.
+    pub(crate) fn stop_playing(&mut self) -> bool {
         // A song still on its way, here or in Suno's player, or the next one being looked for, is called off too, so
         // it can't start later.
         let pending = self.wanted.take().is_some() | self.web_song.take().is_some() | self.waiting_for_next.take().is_some() | std::mem::take(&mut self.autoplay_pending);
         self.pages_for_next = 0;
-        if self.playing.take().is_some() || pending {
+        let stopped = self.playing.take().is_some() || pending;
+        if stopped {
             self.player.stop();
             self.show_playing_cue();
-            speech::say(&t("Stopped."));
+            // The song the sleep timer waited for has no end now.
+            if self.sleep_timer == Some(SleepTimer::SongEnd) {
+                self.sleep_timer = None;
+            }
         }
+        stopped
     }
 
     /// Where F7 and F9 start from: the playing song (or the one on its way) in its view, or the selected song in
@@ -195,7 +224,8 @@ impl App {
         self.pages_for_next = 0;
         if direction > 0 && ended && self.next_song().is_none() {
             if self.config.current.audio.autoplay
-                && let Some(seed) = &self.playing
+                && self.signed_in
+                && let Some(seed) = self.playing.as_ref().filter(|song| !only_a_file(song))
             {
                 self.autoplay_pending = true;
                 self.net.send(Command::Autoplay { seed_id: seed.id.clone() });
@@ -239,7 +269,8 @@ impl App {
         });
     }
 
-    /// The song couldn't be fetched to play here: Suno's own player tries, unless the sign-in is the problem.
+    /// The song couldn't be fetched to play here: it plays from its file if it was downloaded, or Suno's own player
+    /// tries, unless the sign-in is the problem.
     pub(crate) fn song_failed(&mut self, clip: SunoClip, error: Error) {
         if self.wanted.as_deref() != Some(clip.id.as_str()) {
             return;
@@ -249,8 +280,10 @@ impl App {
             self.sign_in_ended();
             return;
         }
-        log::warn!("Fetching {} to play didn't work ({error}); using Suno's player", clip.id);
-        self.play_on_web(clip);
+        log::warn!("Fetching {} to play didn't work ({error})", clip.id);
+        if !self.play_download_instead(&clip) {
+            self.play_on_web(clip);
+        }
     }
 
     /// Plays the song through Suno's own player, off screen; it's said once it starts.
@@ -288,7 +321,9 @@ impl App {
             }
             web_player::Event::Failed { no_button } => {
                 self.wanted = None;
-                self.web_song = None;
+                if self.web_song.take().is_some_and(|clip| self.play_download_instead(&clip)) {
+                    return;
+                }
                 speech::say_error(&if no_button {
                     t("Suno's player didn't offer this song. It may be private to another account, or still being made.")
                 } else {
@@ -300,7 +335,8 @@ impl App {
 
     pub(crate) fn check_song_ended(&mut self) {
         self.poll_web_player();
-        if self.playing.is_some() && self.wanted.is_none() && !self.player.is_loaded() && self.waiting_for_next.is_none() && !self.autoplay_pending {
+        let ended = self.playing.is_some() && self.wanted.is_none() && !self.player.is_loaded() && self.waiting_for_next.is_none() && !self.autoplay_pending;
+        if ended && !self.sleeps_after_song() {
             self.step_on(1, true);
         }
     }
@@ -332,12 +368,28 @@ impl App {
         }
     }
 
+    /// To this place in the song, from 0 at its start to 1 at its end (a click on the line under the tabs).
+    pub(crate) fn seek_to_part(&mut self, part: f64) {
+        if let Some(total) = self.player.total() {
+            self.seek(total.as_secs_f64() * part - self.player.position().as_secs_f64());
+        }
+    }
+
     pub(crate) fn change_volume(&mut self, delta: f32) {
         self.player.set_volume(self.player.volume() + delta);
         self.config.current.audio.default_volume = self.player.volume();
-        self.volume.set_value((self.player.volume() * 100.0).round() as i32);
+        self.strip.volume.set_value((self.player.volume() * 100.0).round() as i32);
         self.save_settings();
         speech::say(&tf("Volume {0:0}.", &[&(self.player.volume() * 100.0).round()]));
+    }
+
+    /// Plays songs this fast from now on, in percent of their own speed. Lasts until Tin Pan closes.
+    pub(crate) fn set_playback_speed(&mut self, percent: u32) {
+        self.player.set_speed(percent);
+        speech::say(&match self.player.speed() {
+            NORMAL => t("Normal speed."),
+            percent => tf("Speed {0}%.", &[&percent]),
+        });
     }
 
     pub(crate) fn now_playing(&self) {
@@ -345,11 +397,7 @@ impl App {
             speech::say_error(&t("Nothing playing."));
             return;
         };
-        let at = format_time(self.player.position().as_secs_f64());
-        let place = match self.player.total() {
-            Some(total) => tf("{0} of {1}", &[&at, &format_time(total.as_secs_f64())]),
-            None => at,
-        };
+        let place = self.place_in_song();
         let line = if self.player.is_paused() { "Paused: {0}, {1}." } else { "Playing: {0}, {1}." };
         speech::say_error(&tf(line, &[&clip.display_title(), &place]));
     }

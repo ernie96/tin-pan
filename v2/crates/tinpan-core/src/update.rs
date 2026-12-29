@@ -1,7 +1,7 @@
 //! Updates from GitHub Releases, the same way Tin Pan 1 does them, so Tin Pan 1 can update to 2.0 and 2.0
 //! keeps updating itself: the latest release's version tag against ours, one asset (TinPan.exe on Windows)
-//! with an Ed25519 ".sig" made with the same key and message, and a helper that swaps the exe once Tin Pan
-//! has closed and starts it again. From ship-shape: a mark on the relaunched app so it can come to the front.
+//! with an Ed25519 ".sig" made with the same key and message, and a helper that swaps the exe (the AppImage on
+//! Linux, Tin Pan.app on a Mac) once Tin Pan has closed and starts it again. From ship-shape: a mark on the relaunched app so it can come to the front.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -354,6 +354,48 @@ pub fn appimage_script(pid: u32, new_appimage: &Path, current_appimage: &Path) -
     format!("sleep 1; while kill -0 {pid} 2>/dev/null; do sleep 0.2; done; chmod +x {new_q}; mv -f {new_q} {cur_q} || echo failed > {note_q}; {RELAUNCH_ENV}=1 nohup {cur_q} >/dev/null 2>&1 &")
 }
 
+/// The Tin Pan.app this program runs from, if it's in one that can be replaced: macOS runs an app opened straight from
+/// the Downloads folder from a hidden copy, which can't.
+pub fn mac_app(exe: &Path) -> Option<PathBuf> {
+    let app = exe.ancestors().nth(3).filter(|app| app.extension().is_some_and(|e| e == "app"))?;
+    (!app.components().any(|c| c.as_os_str() == "AppTranslocation")).then(|| app.to_path_buf())
+}
+
+/// The Mac helper: wait for Tin Pan to exit, copy the new Tin Pan.app from the disk image to next to the old one, and
+/// swap them. If any of it fails the old one stays or is put back, and a note says so, as with the other helpers. Then
+/// Tin Pan opens again, which puts it in front.
+pub fn mac_script(pid: u32, image: &Path, app: &Path) -> String {
+    mac_script_with_note(pid, image, app, &failure_note())
+}
+
+fn mac_script_with_note(pid: u32, image: &Path, app: &Path, note: &Path) -> String {
+    let quoted = |path: &Path| sh_quote(&path.display().to_string());
+    let beside = |name: &str| quoted(&app.with_file_name(name));
+    format!("pid={pid}\nimage={}\napp={}\nnote={}\nnew={}\nold={}\n{MAC_SWAP}", quoted(image), quoted(app), quoted(note), beside(".Tin Pan.new.app"), beside(".Tin Pan.old.app"))
+}
+
+const MAC_SWAP: &str = r#"
+disk=$(mktemp -d)
+while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
+swap() {
+    rm -rf "$new" "$old"
+    hdiutil attach -quiet -nobrowse -readonly -mountpoint "$disk" "$image" || return 1
+    ditto "$disk/Tin Pan.app" "$new" && [ -x "$new/Contents/MacOS/tinpan" ]
+    copied=$?
+    hdiutil detach -quiet "$disk" || hdiutil detach -quiet "$disk" -force
+    [ "$copied" = 0 ] || return 1
+    # Its signature was checked, so macOS needn't ask about it as it does about something from the internet.
+    xattr -dr com.apple.quarantine "$new" 2>/dev/null
+    mv "$app" "$old" || return 1
+    mv "$new" "$app" || { mv "$old" "$app"; return 1; }
+}
+swap || echo failed > "$note"
+rm -rf "$new" "$image"
+[ ! -e "$app" ] || rm -rf "$old"
+rmdir "$disk"
+open "$app"
+"#;
+
 /// At startup: removes the previous exe an update left, and says once (true) if the last update couldn't be installed.
 pub fn tidy_after_update() -> bool {
     if let Ok(exe) = std::env::current_exe() {
@@ -444,6 +486,127 @@ mod tests {
         assert!(script.starts_with("sleep 1; while kill -0 7 2>/dev/null"));
         assert!(script.contains("mv -f '/c/new.AppImage' '/a/TinPan.AppImage' || echo failed > "));
         assert!(script.ends_with("; TINPAN_RELAUNCHED=1 nohup '/a/TinPan.AppImage' >/dev/null 2>&1 &"));
+    }
+
+    #[test]
+    fn a_mac_app_is_found_unless_macos_runs_a_hidden_copy_of_it() {
+        let app = |exe: &str| mac_app(Path::new(exe));
+        assert_eq!(app("/Applications/Tin Pan.app/Contents/MacOS/tinpan"), Some("/Applications/Tin Pan.app".into()));
+        assert_eq!(app("/private/var/folders/x/AppTranslocation/1-2/d/Tin Pan.app/Contents/MacOS/tinpan"), None);
+        assert_eq!(app("/home/me/v2/target/release/tinpan"), None);
+        assert_eq!(app("tinpan"), None);
+    }
+
+    /// Runs the Mac helper in a folder of its own. On a Mac with the real disk image tools; elsewhere with stand-ins
+    /// for them, where the "disk image" is a folder. `open` is always a stand-in, which writes down what it opened.
+    #[cfg(unix)]
+    mod mac {
+        use super::super::*;
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::Command;
+
+        const STAND_INS: [(&str, &str); 3] = [
+            ("hdiutil", r#"case $1 in attach) [ -d "$7" ] || exit 1; cp -R "$7/." "$6";; detach) rm -rf "$3"; mkdir "$3";; esac"#),
+            ("ditto", r#"cp -R "$1" "$2""#),
+            ("xattr", ":"),
+        ];
+
+        fn program(path: &Path, text: &str) {
+            std::fs::write(path, text).unwrap();
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+
+        fn app(path: &Path, version: &str) {
+            std::fs::create_dir_all(path.join("Contents/MacOS")).unwrap();
+            program(&path.join("Contents/MacOS/tinpan"), version);
+        }
+
+        struct Mac {
+            dir: PathBuf,
+            app: PathBuf,
+            image: PathBuf,
+        }
+
+        impl Mac {
+            /// A Mac with version 1 of Tin Pan in a folder, and no disk image yet.
+            fn new() -> Self {
+                let dir = std::env::temp_dir().join(format!("tinpan mac's {}", uuid::Uuid::new_v4()));
+                let mac = Self { app: dir.join("Applications/Tin Pan.app"), image: dir.join("TinPan.dmg"), dir };
+                app(&mac.app, "1");
+                std::fs::create_dir(mac.dir.join("bin")).unwrap();
+                mac.stand_in("open", r#"echo "$1" >> "${0%/*}/../opened""#);
+                if !cfg!(target_os = "macos") {
+                    STAND_INS.iter().for_each(|(name, script)| mac.stand_in(name, script));
+                }
+                mac
+            }
+
+            fn stand_in(&self, name: &str, script: &str) {
+                program(&self.dir.join("bin").join(name), &format!("#!/bin/sh\n{script}\n"));
+            }
+
+            /// A disk image with version 2 of an app called this in it.
+            fn with_image_of(self, name: &str) -> Self {
+                let files = if cfg!(target_os = "macos") { self.dir.join("image") } else { self.image.clone() };
+                app(&files.join(name), "2");
+                if cfg!(target_os = "macos") {
+                    let made = Command::new("hdiutil").args(["create", "-quiet", "-volname", "Tin Pan", "-srcfolder"]).arg(&files).arg(&self.image).status().unwrap();
+                    assert!(made.success(), "the disk image was made");
+                }
+                self
+            }
+
+            /// Runs the helper: the version there after it, and whether it left the note.
+            fn update(&self) -> (String, bool) {
+                let note = self.dir.join("note");
+                // The Tin Pan it waits for: a process that ends in a moment.
+                let mut closing = Command::new("sleep").arg("0.3").spawn().unwrap();
+                let pid = closing.id();
+                let ended = std::thread::spawn(move || closing.wait());
+                let path = format!("{}:{}", self.dir.join("bin").display(), std::env::var("PATH").unwrap());
+                Command::new("sh").arg("-c").arg(mac_script_with_note(pid, &self.image, &self.app, &note)).env("PATH", path).status().unwrap();
+                ended.join().unwrap().unwrap();
+                let opened = std::fs::read_to_string(self.dir.join("opened")).unwrap();
+                assert_eq!(opened.trim_end(), self.app.display().to_string(), "Tin Pan opens again, once");
+                let left: Vec<String> = std::fs::read_dir(self.dir.join("Applications")).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+                assert_eq!(left, ["Tin Pan.app"], "nothing else is left next to it");
+                assert!(!self.image.exists(), "nor the download");
+                (std::fs::read_to_string(self.app.join("Contents/MacOS/tinpan")).unwrap(), note.exists())
+            }
+        }
+
+        impl Drop for Mac {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.dir);
+            }
+        }
+
+        #[test]
+        fn the_helper_puts_the_new_app_in_the_old_ones_place() {
+            assert_eq!(Mac::new().with_image_of("Tin Pan.app").update(), ("2".into(), false));
+        }
+
+        #[test]
+        fn leftovers_of_an_update_that_was_cut_short_dont_matter() {
+            let mac = Mac::new().with_image_of("Tin Pan.app");
+            app(&mac.dir.join("Applications/.Tin Pan.new.app"), "half");
+            app(&mac.dir.join("Applications/.Tin Pan.old.app"), "0");
+            assert_eq!(mac.update(), ("2".into(), false));
+        }
+
+        #[test]
+        fn a_disk_image_that_doesnt_open_or_has_no_tin_pan_leaves_the_old_app() {
+            assert_eq!(Mac::new().update(), ("1".into(), true));
+            assert_eq!(Mac::new().with_image_of("Other.app").update(), ("1".into(), true));
+        }
+
+        #[test]
+        fn a_swap_that_fails_puts_the_old_app_back() {
+            let mac = Mac::new().with_image_of("Tin Pan.app");
+            // An mv that won't put the new one in place.
+            mac.stand_in("mv", r#"case $1 in *.new.app) exit 1;; esac; exec /bin/mv "$@""#);
+            assert_eq!(mac.update(), ("1".into(), true));
+        }
     }
 
     #[test]

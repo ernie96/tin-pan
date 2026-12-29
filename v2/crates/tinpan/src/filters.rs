@@ -34,9 +34,7 @@ pub fn edit(parent: &impl WxWidget, library: &mut LibraryConfig, workspaces: &[W
     fields.push(Field::choice("_Order", SORTS.iter().map(|(_, l)| t(l)).collect(), SORTS.iter().position(|(id, _)| Some(*id) == library.sort.as_deref()).unwrap_or(0)));
 
     let intro = t("Suno applies these filters itself, so paging and search follow them. Each one shows those songs, shows only them, or hides them.");
-    if !form::show(parent, &t("Library filters"), &intro, &t("Apply"), &mut fields) {
-        return false;
-    }
+    let Some(fields) = form::show(parent, &t("Library filters"), &intro, &t("Apply"), fields, form::fine) else { return false };
 
     let chosen = &spaces[fields[0].selected()];
     library.workspace_id = chosen.id.clone();

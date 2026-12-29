@@ -23,6 +23,7 @@ use tinpan_core::i18n::{self, plural, t, tf};
 use tinpan_core::playlist::Playlist;
 use tinpan_net::{AccountText, Change, Command, CoverSource, FormId, Network, Response};
 
+mod any_audio;
 mod cleaning;
 mod exploring;
 mod filters;
@@ -65,8 +66,8 @@ struct Asked {
 }
 
 impl Asked {
-    /// Requests that never bring a list; the first ones hold a sign-in, the others come often.
-    const NO_LIST: [&'static str; 7] = ["start", "sign_in", "oauth_finish", "row", "play", "fetch_ahead", "timed_lyrics"];
+    /// Requests that never bring a list; the first ones hold a sign-in or a key, the others come often.
+    const NO_LIST: [&'static str; 9] = ["start", "log", "sign_in", "oauth_finish", "any_audio_key", "row", "play", "fetch_ahead", "timed_lyrics"];
     /// More than anyone waits for at once.
     const KEPT: usize = 50;
 
@@ -147,7 +148,7 @@ struct State {
     refresh_models: bool,
     /// Explore's shelves as last read, each opened as a list of its own.
     shelves: Vec<tinpan_core::discover::ExploreShelf>,
-    /// The marked songs a question or the Batch edit form is about, until its answer.
+    /// The marked songs a question or the form to edit them together is about, until its answer.
     several: Vec<SunoClip>,
     /// The Library filters form is waiting for the workspaces.
     filters_asked: bool,
@@ -190,6 +191,7 @@ struct State {
     seen_message: i64,
     update_checking: bool,
     startup_checked: bool,
+    any_audio: any_audio::AnyAudio,
 }
 
 impl State {
@@ -247,6 +249,7 @@ impl State {
             seen_message: 0,
             update_checking: false,
             startup_checked: false,
+            any_audio: any_audio::AnyAudio::default(),
         }
     }
 
@@ -387,6 +390,7 @@ fn answer_to(request: &Value, state: &mut State, network: &Network) -> Result<Va
             state.files_dir = PathBuf::from(text("files_dir"));
             state.cleanup = cleaning::config(request, &state.files_dir);
             updating::kept(request, state);
+            any_audio::start(text("any_audio_key"), state);
             if !text("library_filters").is_empty() {
                 state.library = filters::kept(text("library_filters"));
             }
@@ -410,8 +414,15 @@ fn answer_to(request: &Value, state: &mut State, network: &Network) -> Result<Va
             (state.system, state.download_format, state.log_path, state.extras) = (system, format, log_path, extras);
             (state.cleanup, state.files_dir, state.cleaning_ids, state.clean_jobs) = (old.cleanup, old.files_dir, old.cleaning_ids, old.clean_jobs);
             (state.skipped_version, state.seen_message, state.update_checking, state.startup_checked) = (old.skipped_version, old.seen_message, old.update_checking, old.startup_checked);
+            // AnyAudio is another site: its key and uploads don't go with Suno's sign-in.
+            state.any_audio = old.any_audio;
             // Suno ended the sign-in: the app has said why, and shows itself signed out.
             return Ok(if flag("ended") { json!({}) } else { json!({ "event": "signed_out", "said": t("Signed out.") }) });
+        }
+        // What went wrong in the app's own code, for problem reports.
+        "log" => {
+            log::warn!("{}", text("line"));
+            return Ok(json!({}));
         }
         // One of the app's rows, with the change a "row" event brought made to it.
         "row" => return rows::redrawn(&request["row"], &request["change"]).ok_or_else(|| Error::api("The request has no song.")),
@@ -537,7 +548,10 @@ fn answer_to(request: &Value, state: &mut State, network: &Network) -> Result<Va
         "batch_edit" => return several::batch_edit(request, state),
         op if exploring::OPS.contains(&op) => return exploring::asked(op, request, state),
         "playback_menu" => return Ok(playing::menu(cfg!(target_os = "ios"))),
+        "speeds" => return Ok(playing::speeds(request["now"].as_u64())),
+        "sleep_times" => return Ok(playing::sleep_times(request["left"].as_u64(), flag("song_end"))),
         op if personas::OPS.contains(&op) => return personas::asked(op, request, state),
+        op if any_audio::OPS.contains(&op) => return any_audio::asked(op, request, state),
         op if listening::OPS.contains(&op) => return listening::asked(op, request, state),
         op if helping::OPS.contains(&op) => return helping::asked(op, request, state),
         op if tools::OPS.contains(&op) => return tools::asked(op, request, state),
@@ -612,6 +626,8 @@ fn answer_to(request: &Value, state: &mut State, network: &Network) -> Result<Va
                 },
                 "copy_link" => return Ok(json!({ "event": "copy", "text": clip.web_link(), "said": t("Link copied.") })),
                 "share_link" => network.send(Command::ShareLink { clip_id: id }),
+                "any_audio_form" => return any_audio::wanted(clip, state),
+                "any_audio_upload" => return any_audio::upload(request, clip, state),
                 "public" => {
                     network.send(Command::Change { clip_id: id, change: Change::Public(flag("public")) });
                     remember(clip);
@@ -863,6 +879,8 @@ fn event(response: Response, state: &mut State) -> Option<Value> {
         Response::UpdateChecked { result, manual } => return updating::checked(result, manual, state),
         Response::MessageChecked(result) => return updating::message(result, state),
         Response::DownloadFailed { clip, format, error, offer, .. } => return saving::failed(*clip, &format, &error, offer, state),
+        Response::AnyAudioTags { clip, tags } => return any_audio::tags_read(&clip, tags, state),
+        Response::AnyAudioUploaded { upload, link } => any_audio::uploaded(*upload, link, state),
         Response::Uploaded { clip, title, details_saved } => uploading::uploaded(&clip, &title, details_saved, state),
         // The library is read again with the changes, as on the desktop.
         Response::BatchMetadataEdited { updated } if updated > 0 => json!({ "event": "reload_library", "said": tf("Updated {0}.", &[&plural(updated as i64, "{0} song", "{0} songs")]) }),
@@ -912,7 +930,7 @@ fn event(response: Response, state: &mut State) -> Option<Value> {
         Response::Credits { clip, sources, count, capped } => exploring::credits(&clip, &sources, count, capped),
         Response::CreatorPlaylists(page) => exploring::creator_playlists(&page),
         Response::Comments { clip, comments } => exploring::comments(&clip, &comments),
-        Response::BpmDetected { title, bpm } => exploring::tempo(&title, bpm),
+        Response::TempoAndKey { title, found } => say(found.line(&title)),
         Response::ShowRemixes { clip_id, show } => exploring::remixes_shown(&clip_id, show, state),
         Response::Lyrics { text, .. } if text.trim().is_empty() => say(t("This song has no lyrics.")),
         Response::Lyrics { clip, text } => page(tf("Lyrics: {0}", &[&clip.display_title()]), text),
@@ -1002,26 +1020,25 @@ fn song(clip: &SunoClip, mine: bool) -> Value {
     })
 }
 
-/// What can be done with a song besides playing it, in the desktop menus' order and words.
+/// What can be done with a song besides playing it, in the desktop's words. A screen reader goes through them one by
+/// one, so what's done most comes first: liking, playing next, reading about it, making from it and downloading;
+/// then sharing it, and changing or removing it.
 fn actions(clip: &SunoClip, mine: bool) -> Vec<Value> {
     let action = |label: &str, request: Value| json!({ "label": plain(t(label)), "request": request });
     let mut actions = vec![
         if clip.is_liked { action("Remove your like", json!({ "op": "react" })) } else { action("Like it", json!({ "op": "react", "reaction": "LIKE" })) },
         if clip.is_disliked() { action("Remove d_islike", json!({ "op": "react" })) } else { action("D_islike", json!({ "op": "react", "reaction": "DISLIKE" })) },
-        action("_Lyrics", json!({ "op": "lyrics" })),
-        action("_Details", json!({ "op": "details" })),
-        action("Song in_formation", json!({ "op": "information" })),
         // Up next is the app's own, as the player is.
-        action("Add to _queue", json!({ "op": "queue_add" })),
         action("Play ne_xt", json!({ "op": "queue_next" })),
-        // Similar songs, the creator's, covers, the original, stems, credits and tempo, as the desktop's
+        action("Add to _queue", json!({ "op": "queue_add" })),
+        action("_Lyrics", json!({ "op": "lyrics" })),
+        action("_Details, with the lyrics", json!({ "op": "details" })),
+        action("Song in_formation", json!({ "op": "information" })),
+        action("_Comments", json!({ "op": "comments_list" })),
+        // Similar songs, the creator's, the original, covers, the family tree and credits, as the desktop's
         // submenu: one action, so a row keeps fewer than a screen reader's actions menu can hold.
         action("Related so_ngs", json!({ "op": "related" })),
-        action("_Comments", json!({ "op": "comments_list" })),
     ];
-    actions.push(action("Copy l_ink", json!({ "op": "copy_link" })));
-    actions.push(action("Copy Suno share lin_k", json!({ "op": "share_link" })));
-    actions.push(action("Add to playli_st...", json!({ "op": "pick_playlist" })));
     // Extend, Cover, Remaster and the rest, as a list to pick from. `marks`: the app sends the list's marked
     // songs with it, for Mashup with the marked song.
     let mut make_from = action("_Make from it", json!({ "op": "make_from" }));
@@ -1032,19 +1049,23 @@ fn actions(clip: &SunoClip, mine: bool) -> Vec<Value> {
     if clip.video_url.as_deref().is_some_and(|url| !url.is_empty()) {
         actions.push(action("Download _video", json!({ "op": "download", "format": "mp4" })));
     }
+    actions.push(action("Add to playli_st...", json!({ "op": "pick_playlist" })));
+    actions.push(action("Copy l_ink", json!({ "op": "copy_link" })));
+    actions.push(action("Copy Suno share lin_k", json!({ "op": "share_link" })));
+    actions.push(action("Upload to _AnyAudio...", json!({ "op": "any_audio_form" })));
     if mine && clip.is_trashed == Some(true) {
         actions.push(action("Restore from tr_ash", json!({ "op": "restore" })));
         let mut delete = action("Delete fo_rever...", json!({ "op": "delete_forever" }));
         delete["confirm"] = json!({ "text": tf("Delete \"{0}\" for good? This can't be undone.", &[&clip.display_title()]), "ok": t("Delete forever") });
         actions.push(delete);
     } else if mine {
-        actions.push(action("Edit title and l_yrics...", json!({ "op": "edit_form" })));
-        actions.push(action("Co_ver picture...", json!({ "op": "cover_picture" })));
+        actions.push(if clip.is_public { action("Make p_rivate", json!({ "op": "public", "public": false })) } else { action("Make p_ublic", json!({ "op": "public", "public": true })) });
         let can_remix = clip.metadata.as_ref().and_then(|m| m.can_remix) != Some(false);
         actions.push(if can_remix { action("Stop remi_xes", json!({ "op": "remix_allowed", "allowed": false })) } else { action("Allow remi_xes", json!({ "op": "remix_allowed", "allowed": true })) });
         let listed = clip.metadata.as_ref().and_then(|m| m.show_remix) == Some(true);
         actions.push(action(if listed { "Hide the list of re_mixes" } else { "Show the list of re_mixes" }, json!({ "op": "show_remixes" })));
-        actions.push(if clip.is_public { action("Make p_rivate", json!({ "op": "public", "public": false })) } else { action("Make p_ublic", json!({ "op": "public", "public": true })) });
+        actions.push(action("Edit title and l_yrics...", json!({ "op": "edit_form" })));
+        actions.push(action("Co_ver picture...", json!({ "op": "cover_picture" })));
         // Asked about first, as on the desktop.
         let mut trash = action("Move to tr_ash", json!({ "op": "trash" }));
         trash["confirm"] = json!({ "text": tf("Move {0} to your Suno trash?", &[&clip.display_title()]), "ok": t("Move to trash") });
@@ -1119,13 +1140,13 @@ fn plain(text: String) -> String {
     text.replace('_', "").trim_end_matches("...").to_string()
 }
 
-/// The app's menu: each entry's text and the request it sends; `ask` is a line to type first, which
-/// goes in the request under `field`.
+/// The app's three menus, each in its own order: every entry's text and the request it sends; `ask` is a line to type
+/// first, which goes in the request under `field`.
 fn menu() -> Value {
     let entry = |label: &str, request: Value| json!({ "label": plain(t(label)), "request": request });
     let mut search = entry("_Search Suno...", json!({ "op": "search_suno" }));
     search["ask"] = json!({ "field": "term", "title": t("Search Suno"), "ok": t("Search") });
-    let mut new_playlist = entry("New pla_ylist...", json!({ "op": "new_playlist" }));
+    let mut new_playlist = entry("_New playlist...", json!({ "op": "new_playlist" }));
     new_playlist["ask"] = json!({ "field": "name", "title": t("New playlist"), "ok": t("Make playlist") });
     let mut search_library = entry("Search your songs", json!({ "op": "library_search" }));
     search_library["ask"] = json!({ "field": "term", "title": t("Search your songs"), "ok": t("Search") });
@@ -1141,7 +1162,7 @@ fn menu() -> Value {
         entry
     };
     let mut styles = entry("_Browse community styles...", json!({ "op": "search_styles" }));
-    styles["ask"] = json!({ "field": "term", "title": t("Browse community styles"), "intro": t("Search styles for (e.g. rock, synthwave):"), "label": plain(t("_Search for")), "ok": t("Search") });
+    styles["ask"] = json!({ "field": "term", "title": t("Community styles"), "intro": t("Finds styles other people on Suno use, for a word such as rock or synthwave."), "label": plain(t("_Search for")), "ok": t("Search") });
     // On a downloaded song's file, chosen on the phone: downloads have left Tin Pan's folders.
     let watermark = |label: &str, op: &str| {
         let mut entry = entry(label, json!({ "op": op }));
@@ -1153,85 +1174,95 @@ fn menu() -> Value {
     voice["pick"] = json!({ "field": "path", "mime": "audio/*" });
     let mut upload = entry("_Upload a song...", json!({ "op": "upload_form" }));
     upload["pick"] = json!({ "field": "path", "mime": "audio/*", "name": "name" });
-    let mut entries = json!([
-        entry("Create a song", json!({ "op": "create_form" })),
-        entry("Playback", json!({ "op": "playback_menu" })),
-        upload,
-        with(entry("Download _all...", json!({ "op": "download_many" })), "list"),
-        watermark("_Check Suno watermark...", "check_watermark"),
-        watermark("_Strip Suno watermark...", "strip_watermark"),
-        watermark("Clean up download (remove ha_ze)", "clean_picked"),
-        entry("Mark the _whole list", json!({ "op": "mark_all" })),
-        with(entry("Download marked songs", json!({ "op": "download_many", "marked": true })), "marks"),
-        with(entry("Add marked songs to a playlist", json!({ "op": "playlist_marked" })), "marks"),
-        with(entry("_Batch edit marked songs...", json!({ "op": "batch_edit_form" })), "marks"),
-        with(entry("Move marked songs to trash", json!({ "op": "trash_marked" })), "marks"),
-        with(entry("Join the marked songs in Studio...", json!({ "op": "join_studio_form" })), "marks"),
-        entry("Cl_ear marks", json!({ "op": "clear_marks" })),
+    // Navigation, at the top left: your own songs and lists, Suno's, and finding something. The app puts Library first.
+    let places = vec![
         search_library,
         entry("Library filters", json!({ "op": "filters_form" })),
         entry("Playlists", json!({ "op": "playlists" })),
-        entry("_Personas...", json!({ "op": "personas" })),
-        voice,
+        entry("Listen _history", json!({ "op": "history" })),
+        entry("Songs in the _trash", json!({ "op": "trash_list" })),
+        entry("Playl_ists in the trash", json!({ "op": "trashed_playlists" })),
+        entry("_Trending", json!({ "op": "trending" })),
+        entry("From people I _follow", json!({ "op": "following" })),
+        entry("_Explore", json!({ "op": "explore" })),
+        entry("_Contests", json!({ "op": "contests" })),
+        entry("_Your hooks", json!({ "op": "hooks" })),
+        entry("Hooks you li_ked", json!({ "op": "hooks", "liked": true })),
+        search,
+        asking(entry("Find a c_reator...", json!({ "op": "find_creator" })), "handle", "Find a creator", "Find"),
+        asking(entry("Open a Suno _link...", json!({ "op": "open_link" })), "link", "Open a Suno link", "Open"),
+        entry("_Notifications", json!({ "op": "notifications" })),
+    ];
+    // Make: the desktop's Create menu, then what's done to a song's file.
+    let make = vec![
+        entry("Create a song", json!({ "op": "create_form" })),
+        upload,
         entry("Make spee_ch...", json!({ "op": "speech_form" })),
         entry("Ma_ke sounds...", json!({ "op": "sounds_form" })),
-        entry("Custom mo_dels...", json!({ "op": "custom_models" })),
         entry("Lyrics mas_hup...", json!({ "op": "mashup_form" })),
+        entry("_Personas", json!({ "op": "personas" })),
+        voice,
+        entry("Custom mo_dels", json!({ "op": "custom_models" })),
         styles,
+        new_playlist,
+        watermark("Clean up download (remove ha_ze)", "clean_picked"),
+        watermark("_Check Suno watermark", "check_watermark"),
+        watermark("_Strip Suno watermark", "strip_watermark"),
+    ];
+    // More options, in sections: Playback, the marked songs, the whole list, the account, Settings and Help. The app
+    // adds Refresh and Sign out.
+    let more = vec![
+        entry("Playback", json!({ "op": "playback_menu" })),
+    ];
+    let marks = vec![
+        entry("Mark the _whole list", json!({ "op": "mark_all" })),
+        entry("Cl_ear marks", json!({ "op": "clear_marks" })),
+        with(entry("Download marked songs", json!({ "op": "download_many", "marked": true })), "marks"),
+        with(entry("Add marked songs to a playlist", json!({ "op": "playlist_marked" })), "marks"),
+        with(entry("Edit the marked songs _together...", json!({ "op": "batch_edit_form" })), "marks"),
+        with(entry("_Join the marked songs in Studio...", json!({ "op": "join_studio_form" })), "marks"),
+        with(entry("Move marked songs to trash", json!({ "op": "trash_marked" })), "marks"),
+    ];
+    let whole_list = vec![
+        with(entry("Download _all...", json!({ "op": "download_many" })), "list"),
         // `marks_or_list`: the marked songs, or the whole list when none are marked.
         with(entry("_Export catalog to CSV...", json!({ "op": "export" })), "marks_or_list"),
         with(entry("Export catalog to _JSON...", json!({ "op": "export", "json": true })), "marks_or_list"),
-        new_playlist,
-        entry("Songs in the _trash", json!({ "op": "trash_list" })),
-        entry("Playl_ists in the trash...", json!({ "op": "trashed_playlists" })),
-        entry("Trending", json!({ "op": "trending" })),
-        entry("From people I _follow...", json!({ "op": "following" })),
-        entry("_Explore...", json!({ "op": "explore" })),
-        entry("_Contests...", json!({ "op": "contests" })),
-        asking(entry("Find a c_reator...", json!({ "op": "find_creator" })), "handle", "Find a creator", "Find"),
-        asking(entry("Open a Suno _link...", json!({ "op": "open_link" })), "link", "Open a Suno link", "Open"),
-        search,
-        entry("Listen _history...", json!({ "op": "history" })),
-        entry("_Your hooks...", json!({ "op": "hooks" })),
-        entry("Hooks you li_ked...", json!({ "op": "hooks", "liked": true })),
+    ];
+    let account = vec![
         entry("_Credits left", json!({ "op": "account", "say": "credits" })),
         entry("_Plan and downloads", json!({ "op": "account", "say": "plan" })),
         entry("My _taste", json!({ "op": "my_taste" })),
-        entry("_Notifications", json!({ "op": "notifications" })),
-        entry("Listen for Credits", json!({ "op": "listen_start" })),
+        entry("_Listen for credits...", json!({ "op": "listen_start" })),
         entry("Listen for credits _stats", json!({ "op": "listen_stats" })),
+    ];
+    let help = vec![
         // The app sends its settings with this one.
         entry("Settings", json!({ "op": "settings_form" })),
-        entry("Report a _problem...", json!({ "op": "report_form", "kind": "bug" })),
-        entry("Suggest a _feature...", json!({ "op": "report_form", "kind": "feature" })),
-        entry("_Contact the author...", json!({ "op": "contact" })),
-        entry("_Donate...", json!({ "op": "donate" })),
         // Said for the screen showing, as the desktop's F1; the app knows which screen that is.
         entry("_Help for here", json!({ "op": "help_here" })),
         entry("Tin Pan help", json!({ "op": "help" })),
-        entry("Check for _updates", json!({ "op": "check_updates" })),
         // Repeat and the history are the app's own, as what's said is.
         entry("_Repeat last message", json!({ "op": "repeat" })),
         entry("_Message history", json!({ "op": "message_history" })),
+        entry("Report a _problem...", json!({ "op": "report_form", "kind": "bug" })),
+        entry("Suggest a _feature...", json!({ "op": "report_form", "kind": "feature" })),
+        entry("_Contact the author", json!({ "op": "contact" })),
+        entry("_Donate", json!({ "op": "donate" })),
+        entry("Check for _updates", json!({ "op": "check_updates" })),
         entry("_Licenses and notices", json!({ "op": "licenses" })),
         entry("About Tin Pa_n", json!({ "op": "about" })),
-    ]);
-    // The app's three menus: places to go (Navigation, top left), making songs and the tools (Make), and the
-    // rest (More options): the list's songs, Playback, the account, Settings and Help.
-    for entry in entries.as_array_mut().into_iter().flatten() {
-        entry["group"] = json!(menu_group(entry["request"]["op"].as_str().unwrap_or("")));
+    ];
+    let sections = [("places", places), ("make", make), ("more", more), ("more", marks), ("more", whole_list), ("more", account), ("more", help)];
+    let mut entries = Vec::new();
+    for (section, (group, of_section)) in sections.into_iter().enumerate() {
+        for mut entry in of_section {
+            entry["group"] = json!(group);
+            entry["section"] = json!(section);
+            entries.push(entry);
+        }
     }
-    entries
-}
-
-fn menu_group(op: &str) -> &'static str {
-    match op {
-        "library_search" | "filters_form" | "playlists" | "personas" | "trash_list" | "trashed_playlists" | "trending" | "following" | "explore"
-        | "contests" | "find_creator" | "open_link" | "search_suno" | "history" | "hooks" | "notifications" => "places",
-        "create_form" | "upload_form" | "voice_form" | "speech_form" | "sounds_form" | "custom_models" | "mashup_form" | "search_styles"
-        | "new_playlist" | "check_watermark" | "strip_watermark" | "clean_picked" => "make",
-        _ => "more",
-    }
+    Value::Array(entries)
 }
 
 /// The texts on the app's own controls, translated.
@@ -1247,7 +1278,7 @@ fn texts() -> Value {
         "not_signed_in": t("Not signed in."),
         "refresh": plain(t("_Refresh")),
         "play": plain(t("_Play")),
-        "play_or_pause": t("Play or pause"),
+        "pause": t("Pause"),
         "stop": t("Stop"),
         "previous": plain(t("Pre_vious song")),
         "next": plain(t("_Next song")),
@@ -1290,6 +1321,9 @@ fn texts() -> Value {
     }
     // Here, not above: that list is as long as the json! macro allows.
     texts["sign_in_google"] = json!(t("Sign in with Google"));
+    // The app keeps the AnyAudio key itself, so it's the one that says when it couldn't.
+    texts["key_not_saved"] = json!(t("The key couldn't be saved. Details are in the log."));
+    texts["still_copying"] = json!(t("The chosen file is still being copied. Try again in a moment."));
     // An iPhone has no Back button.
     if cfg!(target_os = "ios") {
         texts["help_list"] = json!(t("A list opened over your library. Double-tap a song to play it; its actions are in your screen reader's actions menu. Close, at the top left, closes the list."));
@@ -1350,6 +1384,7 @@ mod tests {
         let trending = asked.keep(&json!({ "op": "trending" }));
         let following = asked.keep(&json!({ "op": "following" }));
         assert_eq!(asked.keep(&json!({ "op": "sign_in", "cookies": [] })), 0, "a sign-in isn't kept");
+        assert_eq!(asked.keep(&json!({ "op": "any_audio_key", "key": "k" })), 0, "nor is a key");
         assert_eq!(asked.keep(&json!({ "op": "voice_singing", "values": { "name": "Me" } })), 0, "a form's request isn't one to send again");
         let named = |asked: &Asked, number: u64, mut event: Value| {
             asked.name(number, &mut event);
@@ -1393,6 +1428,8 @@ mod tests {
         assert!(ask(json!({ "op": "nothing", "clip": rain() }))["error"].is_string());
         assert!(ask(json!({ "op": "react" }))["error"].is_string());
         assert!(ask(json!({ "op": "play" }))["error"].is_string());
+        // A line for the log is taken as it is, before anything else has started too.
+        assert_eq!(ask(json!({ "op": "log", "line": "a file {0} wasn't copied: 100%" })), json!({}));
     }
 
     #[test]
@@ -1444,6 +1481,7 @@ mod tests {
     #[test]
     fn a_fetched_song_is_written_where_the_app_plays_it_from() {
         let mut state = state();
+        state.song_dir = std::env::temp_dir().join(format!("tinpan-mobile-fetched-{}", std::process::id()));
         let event = event(Response::Song { clip: Box::new(rain()), data: vec![1, 2, 3], ahead: false }, &mut state).unwrap();
         assert_eq!(event["event"], "song");
         assert_eq!(event["id"], "abc");

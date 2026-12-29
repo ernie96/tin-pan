@@ -137,16 +137,17 @@ pub fn report_sent(kind: &str, number: i64) -> Value {
 }
 
 /// The phone's help: what the desktop's guide covers, in a phone's terms, each part translated on its own.
-const HELP: [&str; 10] = [
-    "The main page is your library. Double-tap a song to play it. The buttons below the list play or pause, go to the previous or next song, go back or forward 10 seconds, and stop. Songs go on playing with the screen off, and the lock screen and a headset's buttons work too.",
-    "Each song has actions: in your screen reader's actions menu, or by double-tapping and holding. They include Like, Download, Lyrics, Add to queue, Related songs, Comments and Make from it, which extends, covers, remasters or changes a song. Mark or unmark marks songs, so the marked songs entries in More options act on them all.",
-    "There are three menus. Navigation, the button at the top left, goes to your library, playlists, the trash, personas, Explore, contests, searching and the rest of Suno. Make has Create a song, uploading and the other ways of making songs and sounds. More options, at the top right, has Playback, Download all, the marked songs, your account, Settings and this help.",
+const HELP: [&str; 11] = [
+    "The main page is your library. Double-tap a song to play it. Below the list is the song that's playing, which says how far it is when you double-tap it, and the buttons to play or pause, go to the previous or next song, go back or forward 10 seconds, and stop. Songs go on playing with the screen off, and the lock screen and a headset's buttons work too.",
+    "Each song has actions: in your screen reader's actions menu, or by double-tapping and holding. They include Like, Play next, Lyrics, Comments, Related songs, Download and Make from it, which extends, covers, remasters or changes a song. Mark or unmark marks songs, so the marked songs entries in More options act on them all.",
+    "There are three menus. Navigation, the button at the top left, goes to your library, playlists, listen history and the trash, then to Trending, Explore, contests and hooks, and to searching Suno. Make has Create a song, uploading and the other ways of making songs and sounds, your personas and custom models, and cleaning up a song's file. More options, at the top right, has Playback, the marked songs, Download all, your account, Settings and this help.",
     "Create a song, and what you make from a song, open as tabs in a bar at the bottom of the screen, next to your list. A tab stays open after you send it, so you can change it and make another variation. Close tab, at the end of its form or in the tab's actions, closes it. Songs you make go to the top of your library, and you hear when they're ready.",
-    "Create a song is one form, with Create at the end. With the Lyrics box empty, Suno writes the words from the description; with words in the Lyrics box, the song uses them. Write lyrics and Rewrite my lyrics now put their result straight into the Lyrics box, and Back to my words puts back what was there. A MIDI file, chosen under the description, gives Suno a melody to follow. Variety, Song length, Mumble and Use my taste are there too, as in the desktop's Create window.",
+    "Create a song is one form, with Create at the end. Its parts are under headings: Lyrics, Style, Model and voice, and More options. With the Lyrics box empty, Suno writes the words from the description; with words in the Lyrics box, the song uses them. Write lyrics and Rewrite my lyrics now put their result straight into the Lyrics box, and Back to my words puts back what was there. A MIDI file, chosen under More options, gives Suno a melody to follow. Variety, Song length, Mumble and Use my taste are there too, as in the desktop's Create window.",
     "Make from it can also split a song into 12 stems, pull out one part, add vocals or an instrumental, replace a section, sample a part, build a song around a stem, and make a mashup with a song you marked. Join the marked songs in Studio, in More options, joins the marked songs into one new song. My taste, in More options, reads out Suno's summary of your taste.",
     "Lists you open from a menu or from a song open over the library; Back closes them, and Back on a tab goes to your list. Refresh, in More options, reads the list showing again.",
-    "Playback, in More options, says what's playing, jumps 10 percent at a time, resumes the last song where you left it, shows Up next, turns on reading lyrics as they're sung, and chooses the audio output.",
+    "Playback, in More options, says what's playing, jumps 10 percent at a time, resumes the last song where you left it, shows Up next, sets the playback speed and the sleep timer, turns on reading lyrics as they're sung, and chooses the audio output. A song keeps its pitch at any speed, and the speed lasts until Tin Pan closes. The sleep timer pauses the music after the time you pick, getting quieter over the last 10 seconds, or stops it when the song ends. Nothing is said when it does; Message history has it.",
     "Settings has the language, how much Tin Pan says, the playing song's cue, reading lyrics, Suno's picks when a list ends, the audio output and the downloads. Repeat last message and Message history are in More options.",
+    "Upload to AnyAudio, in a song's actions, sends a finished song to your account on AnyAudio (anyaud.io), a site for sharing audio, and copies its link. The first time, Tin Pan asks for an API key, which you make on their site; Settings, under AnyAudio, sets another one or removes it. The song is sent as an MP3, or you choose an MP3 or FLAC file. AI generated is ticked to start with, and Tin Pan warns you if you take it off, because AnyAudio's terms ask for honest tags. If AnyAudio doesn't take the song, opening the form again brings back what you filled in, except the options that cost credits.",
     "Report a problem and Suggest a feature send a message privately to Tin Pan's author; no account is needed. A problem report can include Tin Pan's log, which has no passwords.",
 ];
 
@@ -232,45 +233,46 @@ fn output_choices(current: &Value, second: bool) -> (Vec<Option<String>>, Vec<St
     (names, lines, at)
 }
 
-/// The settings as the app keeps them, each with the desktop's words.
+/// The settings as the app keeps them, each with the desktop's words, under headings named and ordered as the
+/// desktop's categories.
 fn settings_form(current: &Value) -> Value {
     let language = current["language"].as_str().unwrap_or("");
     let names: Vec<String> = LANGUAGES.iter().map(|(_, own, english)| if t(english) == *own { own.to_string() } else { format!("{own} ({})", t(english)) }).collect();
     let format = current["download_format"].as_str().unwrap_or("mp3");
     let check = |id: &str, label: &str| json!({ "id": id, "label": plain(t(label)), "kind": "check", "value": current[id] == true });
     let mut fields = vec![
-        json!({ "kind": "heading", "label": t("Language") }),
+        json!({ "kind": "heading", "label": t("General") }),
         json!({ "id": "language", "label": plain(t("Language (changes the next time Tin Pan starts)")), "kind": "choice", "choices": names, "value": LANGUAGES.iter().position(|(code, _, _)| *code == language).unwrap_or(0) }),
+        json!({ "id": crate::updating::AT_START, "label": plain(t("Check for new versions when Tin Pan starts")), "kind": "check", "value": current[crate::updating::AT_START] != false }),
         json!({ "kind": "heading", "label": t("Speech") }),
         json!({ "id": "speech_level", "label": plain(t("Tin Pan speaks")), "kind": "choice", "choices": SPEECH_LEVELS.iter().map(|(_, l)| t(l)).collect::<Vec<_>>(), "value": SPEECH_LEVELS.iter().position(|(key, _)| current["speech_level"] == *key).unwrap_or(0) }),
         json!({ "id": "playing_cue", "label": plain(t("When a list reaches the playing song")), "kind": "choice", "choices": CUES.iter().map(|(_, l)| t(l)).collect::<Vec<_>>(), "value": CUES.iter().position(|(key, _)| current["playing_cue"] == *key).unwrap_or(0) }),
         // The desktop's words, without its keys: the phone has none.
         check("live_lyrics", "Live lyrics: read each line aloud as it is sung"),
         check("all_lyric_lines", "Live lyrics: also read hums, \"ooh\"s and backing vocals Suno didn't time"),
-        check("autoplay", "When a list ends, keep playing songs Suno picks"),
+        json!({ "kind": "heading", "label": t("Playback") }),
     ];
     if chooses_outputs(current) {
         let (_, main_lines, main_at) = output_choices(current, false);
         let (_, second_lines, second_at) = output_choices(current, true);
         fields.extend([
-            json!({ "kind": "heading", "label": t("Audio output") }),
             json!({ "id": "output_device", "label": plain(t("Output device")), "kind": "choice", "choices": main_lines, "value": main_at }),
             // The desktop's is "for Ctrl+Shift+F12"; the phone switches from the Playback menu.
             json!({ "id": "second_output_device", "label": plain(t("Se_cond audio output...")).trim_end_matches('.'), "kind": "choice", "choices": second_lines, "value": second_at }),
         ]);
     }
     fields.extend([
-        json!({ "kind": "heading", "label": t("Updates") }),
-        json!({ "id": crate::updating::AT_START, "label": plain(t("Check for new versions when Tin Pan starts")), "kind": "check", "value": current[crate::updating::AT_START] != false }),
+        check("autoplay", "When a list ends, keep playing songs Suno picks"),
         json!({ "kind": "heading", "label": t("Downloads") }),
         json!({ "id": "download_format", "label": plain(t("Download format for Download all and the marked songs (WAV needs Pro or Premier)")), "kind": "choice", "choices": FORMATS.iter().map(|(_, l)| plain(t(l))).collect::<Vec<_>>(), "value": FORMATS.iter().position(|(f, _)| *f == format).unwrap_or(0) }),
-        json!({ "kind": "heading", "label": t("Also save next to each download:") }),
+        json!({ "kind": "heading", "label": t("Also save next to each download") }),
         check("save_lyrics", "Lyrics as text"),
         check("save_timed_lyrics", "Timed lyrics (LRC)"),
         check("save_details", "Song details"),
         check("save_cover", "Cover art"),
     ]);
     fields.extend(crate::cleaning::fields(current));
+    fields.extend(crate::any_audio::settings_fields());
     fields.push(json!({ "kind": "button", "label": t("Save"), "request": { "op": "settings", "current": current } }));
     json!({ "event": "form", "title": t("Settings"), "fields": fields })
 }
@@ -372,6 +374,7 @@ mod tests {
         for group in ["places", "make", "more"] {
             assert!(groups.contains(&group), "{group} has entries");
         }
+        assert!(entries.as_array().unwrap().iter().all(|e| !e["label"].as_str().unwrap().contains(['_', '.'])), "no access-key marks or dots");
         let group_of = |op: &str| entries.as_array().unwrap().iter().find(|e| e["request"]["op"] == op).unwrap()["group"].clone();
         assert_eq!((group_of("create_form"), group_of("playlists"), group_of("settings_form")), (json!("make"), json!("places"), json!("more")));
     }

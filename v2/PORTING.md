@@ -36,12 +36,13 @@ Built from Tin Pan 1's code itself (every `[RelayCommand]`, every Suno call in `
 
 ## The main window
 
-- [x] Tabs, changed from 1.x on purpose: they are Suno's sections, and each has a L_ists box on the left (your songs, each playlist; Trending) with the chosen list's songs on the right (pages.rs, views.rs). Ctrl+1 Library, Ctrl+2 Discover, Ctrl+4 Account, Ctrl+5 Settings.
+- [x] Tabs, changed from 1.x on purpose: they are Suno's sections, and each has a L_ists box on the left (your songs, each playlist; Trending) with the chosen list's songs on the right (pages.rs, views.rs). Ctrl+1 Library, Ctrl+2 Discover, Ctrl+3 Trending in the Discover tab, Ctrl+4 Account, Ctrl+5 Settings.
   - A song carries on through the list it started from, whichever tab is shown.
   - A list arrowed onto loads after a moment; Enter loads it now and says its count.
   - Escape in the songs goes to the lists; Escape in the lists goes to the tab headers.
 - [x] Menu bar from one command table (commands.rs). It's always shown: unlike 1.x's WPF menu, a native one is never in the Tab order. As in 1.x its menus have no Alt letters (Alt or F10 opens it), so the pages' Alt letters work as in 1.x.
-- [x] Menu groups: Library, Song, Discover, Playback, View (Library, Discover, Account, Settings, Next window), Account and Help.
+- [x] Menu groups: Library, Create, Song, Discover, Playback, View (Library, Discover, Account, Settings, Next window), Account and Help. Changed from 1.x on purpose after 2.15.0: what makes something new has its own Create menu, playlist commands are a submenu of Library, and Song has Change the audio, Break into parts and Marked songs beside 1.x's submenus. No key changed.
+- [x] Under every tab: the playing song, how far in it is, Previous, Play or Pause, Stop, Next and the volume (strip.rs). A status bar has the list's count, the songs being made and the credits left. Neither speaks by itself.
 - [x] Escape steps back one level: from songs to the lists, from the lists to the tab headers.
 - [x] F6 and Shift+F6 between all of Tin Pan's open windows: the main one, Create and the forms that stay open; F1 in a form says so; closing a form goes back to the main window.
 - [x] Title: "Tin Pan - your name" once signed in ("Tin Pan - signed in" when Suno gives no name).
@@ -52,11 +53,11 @@ Built from Tin Pan 1's code itself (every `[RelayCommand]`, every Suno call in `
 ## Library page (1.x LibraryPanelView)
 
 - [x] Page layout, as 1.x's, with Tab going search box, lists, song list, volume.
-  - "_Songs" heading;
+  - "_Songs" heading, naming the list when it isn't your songs;
   - buttons, Alt letters only and not Tab stops: _New song..., _Upload..., _Refresh, _Filters..., Download a_ll...;
   - "Searc_h" box with Search and Clear search buttons;
   - the L_ists box and the song list side by side;
-  - Previous, Play or pause, Stop, Next, and the _Volume slider (kept in step with F11 and F12).
+  - the strip under the tabs, with the _Volume slider kept in step with F11 and F12.
 - [x] Song list, 100 a page, more at the end; not re-read when it changes.
 - [x] The playing-song cue: a click when you arrow onto the playing song (on the song's own output), or "playing" after its name, both, or off (Settings; live.rs).
 - [x] Search: Enter searches, Escape clears, Ctrl+F from anywhere.
@@ -93,9 +94,9 @@ Built from Tin Pan 1's code itself (every `[RelayCommand]`, every Suno call in `
 - [x] Download video: the song's video address, or "Suno gave no file address for this song." when it has none, as in 1.x.
 - [x] Make from it: Extend... (Ctrl+E), Cover... (Ctrl+Shift+C) and Remaster... (Ctrl+Shift+M), each in a form that stays open (tool_form.rs, making.rs), with only the models that can do the task, persona checks, Style boost and Style ideas into the form's box, and for Cover the song's own words, Rewrite the lyrics now and Back to the original words.
   - Weirdness, style influence and Cover's audio influence are sliders with "Let Suno choose"; Remaster's five fine controls are sliders that start at Suno's own values, which aren't sent.
-- [x] Use as inspiration..., Get whole song (Ctrl+J), Stems (Ctrl+Shift+S), Change speed..., Reverse..., Crop..., Fade in or out..., Make a video, Make a persona... (editing.rs). Speed and the fades are sliders.
+- [x] Use as inspiration..., Get whole song (Ctrl+J), Make a video, Make a persona... under Make from it; Change speed..., Reverse..., Crop..., Fade in or out... under Change the audio; Stems (Ctrl+Shift+S) under Break into parts (editing.rs). Speed and the fades are sliders.
 - [x] The Cover and Remaster menu texts with the free ones left, and Remaster saying it needs Pro or Premier.
-- [x] Related songs: Similar songs (Ctrl+M), Creator's songs (Ctrl+U), Covers and remixes (Ctrl+Shift+O), Original song (Ctrl+O), Its stems open as lists in the Discover tab; Credits and remix count (Enter opens a credited song); Creator's playlists (open, like or save; song_more.rs).
+- [x] Related songs: Similar songs (Ctrl+M), Creator's songs (Ctrl+U), Covers and remixes (Ctrl+Shift+O), Original song (Ctrl+O) open as lists, as does Its stems so far under Break into parts, in the Discover tab; Credits and remix count (Enter opens a credited song); Creator's playlists (open, like or save; song_more.rs).
 - [x] Comments: Show comments (Ctrl+K), Write a comment (Ctrl+Shift+K).
 - [x] Sharing: Copy link, Copy Suno share link, Make public or private, Allow or stop remixes, Show or hide the list of remixes.
 - [x] Edit title and lyrics (Ctrl+T).
@@ -104,12 +105,11 @@ Built from Tin Pan 1's code itself (every `[RelayCommand]`, every Suno call in `
 - [x] Move to trash or restore (Delete), Delete forever (Shift+Delete).
 - [x] The song windows (similar songs, a creator's songs, Explore shelves) are lists in the Discover tab instead, with the main keys, and songs carry on through them (1.10.1's queue). Delete in the lists closes one.
 
-## Library menu
+## Library and Create menus (1.x's Library menu)
 
-- [x] New song... (Ctrl+N, the Create window).
-- [x] Refresh (F5), Search (Ctrl+F), Filters..., Download all..., Exit.
-- [x] Upload a song... (Alt+U).
-- [x] Personas... (yours, loved, followed: songs made with it, its source song, love, rename and describe, public or private, trash), Custom models... (train from a playlist of 6 to 100 finished songs, with a base model; rename; archive; those still training), Lyrics mashup... (a form that stays open).
+- [x] Library: Search (Ctrl+F), Filters..., Refresh (F5), Listen history, Playlists (a submenu), Download all..., the catalog exports, Exit.
+- [x] Create: New song... (Ctrl+N, the Create window), Upload a song... (Alt+U), and the rest below.
+- [x] Personas (yours, loved, followed: songs made with it, its source song, love, rename and describe, public or private, trash), Custom models (train from a playlist of 6 to 100 finished songs, with a base model; rename; archive; those still training), Lyrics mashup... (a form that stays open).
 
 ## Create window (1.x CreateWindow, CreateView, SunoPanelViewModel)
 
@@ -124,7 +124,7 @@ Built from Tin Pan 1's code itself (every `[RelayCommand]`, every Suno call in `
 
 Now views in the Library tab (each playlist is one of its lists), not a page of its own.
 - [x] Lists and songs: Enter opens a playlist, and on a song plays and carries on through the playlist; Space pauses; Delete removes a song or trashes a playlist (asks first); Ctrl+Up and Ctrl+Down move a song.
-- [x] New playlist..., Rename playlist... (name and description), Delete playlist... in the Library menu; Remove from playlist, Move up and Move down first in a playlist song's Applications key menu.
+- [x] New playlist..., Rename playlist... (name and description), Delete playlist... in the Library menu under Playlists; Remove from playlist, Move up and Move down first in a playlist song's Applications key menu.
 - [x] Cover picture; Make an album (draft or published); the lists box's own Applications key menu (Open, New playlist, Rename, Cover picture, Make an album, Delete, About this creator, Refresh), as 1.x's Playlists tab menu.
 
 ## Trending page and Discover menu
@@ -144,7 +144,7 @@ Now views in the Library tab (each playlist is one of its lists), not a page of 
 
 ## Settings tab (1.x SettingsPanelView)
 
-- [x] A tab (Ctrl+5), saved as each setting changes (settings_page.rs). The old Settings window is in the graveyard.
+- [x] A tab (Ctrl+5), saved as each setting changes (settings_page.rs). The old Settings window is in the graveyard. The settings are in categories, chosen in a list on the left: Suno account, General, Speech, Playback, Downloads, Clean-up, AnyAudio.
 - [x] Suno account: status, Sign in, Sign out.
 - [x] Language (takes effect at the next start).
 - [x] Speech: how much Tin Pan says (Everything; what I ask for and errors; only errors). Errors are always said.
@@ -152,7 +152,7 @@ Now views in the Library tab (each playlist is one of its lists), not a page of 
 - [x] Audio output: output, quick switch output, and the "Play songs in Tin Pan itself" check box (with it off, every song goes through Suno's player, as under Playing).
 - [x] Updates: check at startup.
 - [x] Downloads: folder (Browse), format, extra files.
-- [x] Clean-up: all of sunscreen's steps, with sliders for its values (the widening amount in tenths), the reference song, and Use the recommended clean-up steps.
+- [x] Clean-up: all of sunscreen's steps, with sliders for its values (the widening amount in percent; it was tenths up to 2.15.0), the reference song, and Use the recommended clean-up steps.
 
 ## Help menu
 
@@ -268,3 +268,13 @@ From `CHANGELOG.md`, 2.0.2 to 2.14.1. New features only; fixes are in the change
 - [x] 2.14.0: Account, My taste (sections.rs).
 - [x] 2.14.1: Related songs, Its family tree (song_more.rs, core family.rs), and Suno's newer cover pictures (song_more.rs, core pictures.rs).
 - [x] 2.15.0: Sharing, Upload to AnyAudio (anyaudio.rs in the app, tinpan-net and core; the key in secrets.rs). Tried on Windows with a real upload; not on macOS or Linux.
+- [x] 3.0.0: every window laid out by one set of builders (layout.rs): a label over each control, groups in titled frames, windows as big as what's in them, spacing that follows the display's scale; lists you choose from say in their button what choosing does (dialogs.rs). The app's icon (packaging/icon, build.rs).
+- [~] 3.0.0: the phone apps show the playing or paused song under the list, put headings in long forms, and have the desktop's menu order. Tried in the Android emulator; the iPhone's part hasn't been run.
+- [~] 3.0.0: Upload to AnyAudio makes the song's MP3 with LAME where Windows' encoder isn't there (tinpan-net lame.rs), and is in the phone apps (tinpan-mobile any_audio.rs; the key in Secrets.kt and Secrets.swift). The MP3 is tested on Linux; no real upload tried from macOS, Linux or a phone.
+- [x] 3.0.0: Library, Downloaded songs, played from their files (downloaded.rs, core downloaded.rs), and a song Suno doesn't give plays from its downloaded file. Not in the phone apps: they show no lists while signed out, and the phone's own player has the files.
+- [x] 3.0.0: Playback menu, Playback speed, Shift+F11 and Shift+F12, keeping the pitch (tinpan-net speed.rs, playback.rs; the phone's own player on Android and iPhone). The sound has been measured, not listened to; Suno's own player was checked on suno.com with a public song.
+- [x] 3.0.0: Playback menu, Sleep timer (sleep_timer.rs, core sleep.rs; Playback.kt and Playback.swift on the phones).
+- [x] 3.0.0: dark colors on Windows, following Windows or chosen in Settings, General (colours.rs).
+- [~] 3.0.0: updating itself on a Mac (updates.rs, core update.rs `mac_script`). The script that swaps the app is tested on Linux with stand-ins for the Mac's own tools, and with the real ones in the Mac build's tests; not tried as a whole on a Mac.
+- [x] 3.0.0: Song menu, Break into parts, Stems on this computer (tinpan stems_here.rs, tinpan-net stems.rs and splitter/, core fetch.rs). rten runs the models, which are fetched once, checked by SHA-256 and kept in the models folder beside the logs. Tried on public Suno songs, where two unrelated models gave nearly the same vocals. Desktop only.
+- [x] 3.0.0: Find the tempo and key replaces Find the tempo (BPM), on the phones too (tinpan-net tempo.rs). Suno's tempo comes first: on 20 public songs it was nearer the tempo asked for than the one worked out here.

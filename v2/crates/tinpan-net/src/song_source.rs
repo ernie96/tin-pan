@@ -102,6 +102,16 @@ impl SongSource {
         Ok(source)
     }
 
+    /// Whether these seconds of sound, all that came out, are the whole song: a damaged bit is skipped, as when it plays,
+    /// but a song that broke off is not the whole song.
+    pub fn check_whole(&self, seconds: f64) -> Result<(), String> {
+        let expected = self.total.map_or(0.0, |total| total.as_secs_f64());
+        match &self.decode_error {
+            Some(error) if seconds + 1.0 < expected => Err(format!("the song breaks off: {error}")),
+            _ => Ok(()),
+        }
+    }
+
     /// Decodes the next packet of the song's track; false at the end or on an error it can't get past.
     fn refill(&mut self) -> bool {
         loop {
@@ -221,9 +231,14 @@ pub fn length_of(path: &std::path::Path) -> Option<Option<f64>> {
 
 /// Decodes a song file to a 24-bit WAV, for sunscreen, which reads only MP3 and WAV.
 pub fn decode_to_wav(input: &std::path::Path, output: &std::path::Path) -> Result<(), String> {
-    let source = SongSource::new(std::fs::read(input).map_err(|e| e.to_string())?)?;
+    save_as_wav(std::fs::read(input).map_err(|e| e.to_string())?, 24, output)
+}
+
+/// Decodes a song to a WAV file of `bits` a sample, without holding all of its sound in memory.
+pub fn save_as_wav(data: Vec<u8>, bits: u16, output: &std::path::Path) -> Result<(), String> {
+    let source = SongSource::new(data)?;
     let file = std::fs::File::create(output).map_err(|e| e.to_string())?;
-    write_wav(source, 24, std::io::BufWriter::new(file))
+    write_wav(source, bits, std::io::BufWriter::new(file))
 }
 
 /// A song as a 16-bit WAV in memory, for a player that doesn't take Suno's files.
@@ -282,11 +297,7 @@ impl DecodedSong {
         if total_frames == 0 {
             return Err("The audio file has no frames.".into());
         }
-        // A damaged bit is skipped, as when it plays; a song that broke off is not the whole song.
-        let expected = source.total.map_or(0.0, |total| total.as_secs_f64());
-        if let Some(error) = source.decode_error.filter(|_| total_frames as f64 / f64::from(sample_rate) + 1.0 < expected) {
-            return Err(format!("the song breaks off: {error}"));
-        }
+        source.check_whole(total_frames as f64 / f64::from(sample_rate))?;
         Ok(Self { samples, channels, sample_rate, total_frames })
     }
 

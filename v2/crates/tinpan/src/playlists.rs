@@ -6,7 +6,7 @@ use tinpan_core::clip::SunoClip;
 use tinpan_core::i18n::{plural, t, tf};
 use tinpan_core::playlist::Playlist;
 
-use crate::form::{self, Field, Value};
+use crate::form::{self, Field};
 use crate::net::Command;
 use crate::song_more::pick_picture;
 use crate::views::{LIBRARY, View, ViewKey};
@@ -64,19 +64,17 @@ impl App {
     }
 
     pub(crate) fn new_playlist(&mut self) {
-        let mut fields = [form::Field { label: "_Name", value: form::Value::Text { value: String::new(), multiline: false, max_len: PLAYLIST_NAME_MAX } }];
-        if form::show(&self.frame, &t("New playlist"), "", &t("Make playlist"), &mut fields) && !fields[0].text().is_empty() {
+        let fields = vec![Field::line("_Name", "", PLAYLIST_NAME_MAX)];
+        if let Some(fields) = form::show(&self.frame, &t("New playlist"), "", &t("Make playlist"), fields, form::needs(0, t("Give the playlist a name."))) {
             self.net.send(Command::NewPlaylist { name: fields[0].text() });
         }
     }
 
     pub(crate) fn rename_playlist(&mut self) {
         let Some(p) = self.chosen_playlist() else { return speech::say(&t("Choose a playlist first.")) };
-        let mut fields = [
-            form::Field { label: "_Name", value: form::Value::Text { value: p.name.clone(), multiline: false, max_len: PLAYLIST_NAME_MAX } },
-            form::Field { label: "_Description", value: form::Value::Text { value: p.description.clone(), multiline: true, max_len: 0 } },
-        ];
-        if form::show(&self.frame, &tf("Rename {0}", &[&p.display_name()]), "", &t("Save"), &mut fields) && !fields[0].text().is_empty() {
+        let fields = vec![Field::line("_Name", &p.name, PLAYLIST_NAME_MAX), Field::lines("_Description", &p.description, 0)];
+        let named = form::needs(0, t("Give the playlist a name."));
+        if let Some(fields) = form::show(&self.frame, &tf("Rename {0}", &[&p.display_name()]), "", &t("Save"), fields, named) {
             self.net.send(Command::RenamePlaylist { playlist_id: p.id, name: fields[0].text(), description: fields[1].text() });
         }
     }
@@ -96,15 +94,13 @@ impl App {
             let playlists: Vec<Playlist> = app.sections[LIBRARY].views.iter().filter_map(|v| v.playlist.clone()).collect();
             let mut choices = vec![t("New playlist")];
             choices.extend(playlists.iter().map(Playlist::spoken_text));
-            let mut fields = [
-                form::Field::choice("_Playlist", choices, usize::from(!playlists.is_empty())),
-                form::Field { label: "Name for a _new playlist", value: form::Value::Text { value: String::new(), multiline: false, max_len: PLAYLIST_NAME_MAX } },
+            let fields = vec![
+                Field::choice("_Playlist", choices, usize::from(!playlists.is_empty())),
+                Field::line("Name for a _new playlist", "", PLAYLIST_NAME_MAX).used_when(0, |playlist| playlist == 0),
             ];
             let title = tf("Add {0} to a playlist", &[&crate::marks::songs_text(&songs)]);
-            let named = |fields: &[form::Field]| if fields[0].selected() == 0 && fields[1].text().is_empty() { Err(t("Give the new playlist a name.")) } else { Ok(()) };
-            if !form::show_checked(&app.frame, &title, &t("Pick a playlist, or New playlist and give it a name."), &t("Add"), &mut fields, named) {
-                return;
-            }
+            let named = |fields: &[Field]| if fields[0].selected() == 0 && fields[1].text().is_empty() { Err((1, t("Give the new playlist a name."))) } else { Ok(()) };
+            let Some(fields) = form::show(&app.frame, &title, "", &t("Add"), fields, named) else { return };
             let target = fields[0].selected().checked_sub(1).and_then(|i| playlists.get(i)).cloned();
             let new_name = fields[1].text();
             app.net.send(Command::AddToPlaylist { playlist: target, new_name, clip_ids: songs.into_iter().map(|s| s.id).collect() });
@@ -183,16 +179,15 @@ impl App {
     /// An album from the playlist's songs: made as a draft, then published if you choose.
     pub(crate) fn make_album(&mut self) {
         let Some(p) = self.sections[LIBRARY].view().playlist.clone() else { return speech::say(&t("Choose a playlist first.")) };
-        let mut fields = [
-            Field { label: "_Name", value: Value::Text { value: p.name.clone(), multiline: false, max_len: 80 } },
-            Field { label: "_Description", value: Value::Text { value: p.description.clone(), multiline: true, max_len: 0 } },
+        let fields = vec![
+            Field::line("_Name", &p.name, 80),
+            Field::lines("_Description", &p.description, 0),
             Field::choice("_Kind", ALBUM_KINDS.iter().map(|(_, l)| t(l)).collect(), 0),
             Field::check("_Publish it now (otherwise it stays a draft on Suno)", false),
         ];
         let intro = t("Makes an album on Suno with this playlist's songs. Your plan has to allow albums.");
-        if !form::show(&self.frame, &tf("Make an album from {0}", &[&p.display_name()]), &intro, &t("Make album"), &mut fields) || fields[0].text().is_empty() {
-            return;
-        }
+        let named = form::needs(0, t("Give the album a name."));
+        let Some(fields) = form::show(&self.frame, &tf("Make an album from {0}", &[&p.display_name()]), &intro, &t("Make album"), fields, named) else { return };
         let kind = ALBUM_KINDS[fields[2].selected()].0.to_string();
         self.net.send(Command::MakeAlbum { playlist_id: p.id, name: fields[0].text(), description: fields[1].text(), kind, publish: fields[3].checked() });
     }

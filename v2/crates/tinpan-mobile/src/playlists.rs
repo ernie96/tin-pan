@@ -134,8 +134,8 @@ fn song_in(clip: &SunoClip, playlist_id: &str, mine: bool) -> Value {
     let action = |label: &str, request: Value| json!({ "label": plain(t(label)), "request": request, LIST_ONLY: true });
     if let Some(actions) = row["actions"].as_array_mut() {
         actions.push(action("Remove from playlist", json!({ "op": "remove_from", "playlist": playlist_id })));
-        actions.push(action("Move _up", json!({ "op": "move_in", "playlist": playlist_id, "by": -1 })));
-        actions.push(action("Move do_wn", json!({ "op": "move_in", "playlist": playlist_id, "by": 1 })));
+        actions.push(action("Move up", json!({ "op": "move_in", "playlist": playlist_id, "by": -1 })));
+        actions.push(action("Move down", json!({ "op": "move_in", "playlist": playlist_id, "by": 1 })));
     }
     row
 }

@@ -111,7 +111,7 @@ impl App {
     pub(crate) fn choose_output(&mut self) {
         let current = self.main_output();
         let (names, lines, _) = choices(false, Some(&current), true);
-        let Some(i) = dialogs::pick(&self.frame, &t("Audio output. Enter plays songs there."), &lines) else { return };
+        let Some(i) = dialogs::pick(&self.frame, &t("Audio output"), &t("Play songs on"), &t("Choose"), &lines) else { return };
         let name = names[i].clone().unwrap_or_default();
         self.set_main_output(name.clone());
         self.settings_show_outputs();
@@ -122,7 +122,7 @@ impl App {
     pub(crate) fn choose_second_output(&mut self) {
         let current = self.second_output();
         let (names, lines, _) = choices(true, current.as_deref(), true);
-        let Some(i) = dialogs::pick(&self.frame, &t("Second audio output, for Ctrl+Shift+F12. Enter chooses it."), &lines) else { return };
+        let Some(i) = dialogs::pick(&self.frame, &t("Second audio output"), &t("Ctrl+Shift+F12 switches to and from"), &t("Choose"), &lines) else { return };
         let name = names[i].clone();
         self.set_second_output(name.clone());
         self.settings_show_outputs();

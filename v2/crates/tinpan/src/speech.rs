@@ -62,6 +62,11 @@ pub fn say_quietly(text: &str) {
     announce(text, Priority::Medium, LEVEL.get() == 0);
 }
 
+/// Puts something in the message history, for Ctrl+R and Ctrl+Shift+R, without saying it.
+pub fn note(text: &str) {
+    announce(text, Priority::Medium, false);
+}
+
 /// Whether a Tin Pan window is the one in front (true when that can't be told), so an update offer doesn't
 /// pop up behind the program the user is working in.
 pub fn tin_pan_in_front() -> bool {
@@ -108,6 +113,11 @@ fn announce(text: &str, priority: Priority, speak_it: bool) {
 }
 
 fn speak(text: &str, priority: Priority) {
+    // Nothing is said while windows are only being looked at.
+    #[cfg(debug_assertions)]
+    if crate::gallery::scene().is_some() {
+        return;
+    }
     #[cfg(all(any(windows, target_os = "macos", target_os = "linux"), feature = "background-speech"))]
     if !background::tin_pan_in_front() {
         background::speak(text, priority == Priority::High);

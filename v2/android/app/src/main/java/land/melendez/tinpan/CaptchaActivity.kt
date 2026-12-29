@@ -120,7 +120,7 @@ class CaptchaActivity : Activity() {
                 when {
                     result.isNotEmpty() && !result.startsWith("ERR:") -> end(result)
                     result.startsWith("ERR:") || waited > (if (shown) SHOWN_SOLVE_MS else HIDDEN_SOLVE_MS) -> {
-                        android.util.Log.w("TinPan", "Suno's captcha failed (${if (shown) "shown" else "unseen"}): $result")
+                        Core.log("Suno's captcha failed (${if (shown) "shown" else "unseen"}): $result")
                         notPassed()
                     }
                 }

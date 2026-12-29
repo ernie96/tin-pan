@@ -6,7 +6,13 @@ import android.app.Application
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.os.Build
 import android.os.Bundle
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
@@ -71,6 +77,8 @@ class MainActivity : Activity() {
     private lateinit var signInButton: Button
     private lateinit var list: ListView
     private lateinit var playback: View
+    private lateinit var nowPlaying: TextView
+    private lateinit var playPause: Button
 
     private var signedIn = false
     private var userName = ""
@@ -169,6 +177,8 @@ class MainActivity : Activity() {
                 say(event.optString("said"))
             }
             "say" -> if (inFront || !event.optBoolean("now_only")) say(event.optString("said"))
+            // Core has kept or forgotten it.
+            "any_audio_key" -> say(event.optString("said"))
             // Core has kept them; what's said is whether the language waits for the next start.
             "settings_saved" -> {
                 // The playing song's cue and the outputs may have changed.
@@ -234,6 +244,7 @@ class MainActivity : Activity() {
         application.registerActivityLifecycleCallbacks(pages)
         Core.listen(heard)
         Playback.playingChanged = ::playingChanged
+        Playback.stateChanged = ::showPlayer
         // Now that what comes can be shown: the message about Tin Pan, and the quiet update check (once a run).
         Core.send(JSONObject().put("op", "startup_checks").put("check_updates", Core.checksUpdates()))
         val cookies = Secrets.load()
@@ -285,6 +296,7 @@ class MainActivity : Activity() {
         application.unregisterActivityLifecycleCallbacks(pages)
         for (tab in tabs) tab.form.close()
         Playback.playingChanged = null
+        Playback.stateChanged = null
         // What's playing goes on without this page, but can't ask it for the library's next page any more.
         screens.firstOrNull()?.more = null
         super.onDestroy()
@@ -333,12 +345,37 @@ class MainActivity : Activity() {
             this.text = Core.text(text)
             setOnClickListener { action() }
         }
+        // As tall as the tallest one, whose words may take two lines.
         fun row(vararg buttons: Button) = LinearLayout(this).apply {
-            for (button in buttons) addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            for (button in buttons) addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         }
+        // The song, and whether it's playing; pressed, it says where the song is. Its changes are said already
+        // ("Paused."), so it isn't read by itself.
+        nowPlaying = TextView(this).apply {
+            // As the list's rows look, in bold.
+            val look = TypedValue().also { theme.resolveAttribute(android.R.attr.textAppearanceListItem, it, true) }
+            setTextAppearance(look.resourceId)
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER_VERTICAL
+            minHeight = pad * 3
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(pad / 2, 0, pad / 2, 0)
+            setOnClickListener { Playback.nowPlaying() }
+            // It looks like a row, but a screen reader calls it the button it is.
+            accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.className = Button::class.java.name
+                }
+            }
+        }
+        playPause = button("play") { playOrPause() }
         playback = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(row(button("previous") { Playback.previous() }, button("play_or_pause") { playOrPause() }, button("next") { Playback.next(atEnd = false) }))
+            setPadding(pad / 2, 0, pad / 2, 0)
+            addView(nowPlaying)
+            addView(row(button("previous") { Playback.previous() }, playPause, button("next") { Playback.next(atEnd = false) }))
             addView(row(button("back") { Playback.seekBy(-Playback.SEEK_MS) }, button("stop") { Playback.stop(said = true) }, button("forward") { Playback.seekBy(Playback.SEEK_MS) }))
         }
         // The list, or the tab chosen in the bar at the bottom, takes the space between the line said and the player.
@@ -366,6 +403,18 @@ class MainActivity : Activity() {
             setHomeAsUpIndicator(android.R.drawable.ic_menu_sort_by_size)
             setHomeActionContentDescription(Core.text("navigation"))
         }
+        showPlayer()
+    }
+
+    /** The line about the song, and what the button under it does now. */
+    private fun showPlayer() {
+        val (title, isPlaying) = Playback.state() ?: Pair(null, false)
+        // It's there with nothing playing too: coming and going, it would move the list a screen reader is in.
+        val line = title?.let { Core.text(if (isPlaying) "playing_song" else "paused_song").replace("{0}", it) } ?: Core.text("nothing_playing")
+        val does = Core.text(if (isPlaying) "pause" else "play")
+        // Set only when they change: a screen reader may be on them.
+        if (nowPlaying.text.toString() != line) nowPlaying.text = line
+        if (playPause.text.toString() != does) playPause.text = does
     }
 
     // ── Tabs ────────────────────────────────────────────────────────────
@@ -384,6 +433,8 @@ class MainActivity : Activity() {
         override fun sent() {}
         // A file chosen from the tab's form (Create's MIDI melody), kept in the app's own folder.
         override fun pick(mime: String, folder: String, done: (String) -> Unit) = tabPicker.start(mime, folder, done)
+
+        override val copying: Boolean get() = tabPicker.copying
     }
 
     private val tabPicker = FolderPick(this, PICK_INTO_FOLDER) { text, level -> say(text, level) }
@@ -445,8 +496,15 @@ class MainActivity : Activity() {
         if (listButton.parent == null) tabBar.addView(listButton, 0)
         val listName = screens.lastOrNull()?.title ?: Core.text("library")
         if (listButton.text.toString() != listName) listButton.text = listName
-        listButton.isSelected = current == null
-        for (tab in tabs) tab.button.isSelected = current === tab
+        mark(listButton, chosen = current == null)
+        for (tab in tabs) mark(tab.button, chosen = current === tab)
+    }
+
+    /** The chosen tab's name is bold and underlined; a screen reader says it's selected. */
+    private fun mark(button: Button, chosen: Boolean) {
+        button.isSelected = chosen
+        button.setTypeface(null, if (chosen) Typeface.BOLD else Typeface.NORMAL)
+        button.paintFlags = if (chosen) button.paintFlags or Paint.UNDERLINE_TEXT_FLAG else button.paintFlags and Paint.UNDERLINE_TEXT_FLAG.inv()
     }
 
     private fun tabButton(label: String, tab: Tab?) = Button(this).apply {
@@ -794,7 +852,8 @@ class MainActivity : Activity() {
             !signedIn -> Secrets.load()?.let(::signIn)
             screens.lastOrNull()?.isQueue == true -> openQueue(replace = true)
             screens.size == 1 || request == null -> reloadLibrary()
-            else -> open(request)
+            // A list of what the player is set to is asked for with what that is now.
+            else -> if (!playerAsked(request)) open(request)
         }
     }
 
@@ -929,6 +988,10 @@ class MainActivity : Activity() {
                 Playback.clearQueue()
                 if (screens.lastOrNull()?.isQueue == true) openQueue(replace = true)
             }
+            "speeds" -> open(Playback.askForSpeeds())
+            "speed" -> Playback.playAt(request.optInt("percent"), request.optString("said"))
+            "sleep_times" -> open(Playback.askForSleepTimes())
+            "sleep" -> Playback.sleep(request.optLong("seconds"), request.optBoolean("song_end"), request.optString("said"))
             "live_lyrics" -> Playback.toggleLiveLyrics()
             "all_lyric_lines" -> Playback.toggleAllLines()
             "output" -> Outputs.chooseMain(this)
@@ -980,10 +1043,12 @@ class MainActivity : Activity() {
         // What Tin Pan's own code offers for More options: the list's songs, Playback, the account, Settings, Help.
         for (i in 0 until Core.menu.length()) {
             val entry = Core.menu.getJSONObject(i)
-            if (entry.optString("group") == "more") menu.add(MENU_FROM_CORE, CORE_IDS + i, Menu.NONE, entry.optString("label"))
+            // Each section is a group, with a line between them.
+            if (entry.optString("group") == "more") menu.add(MENU_SECTIONS + entry.optInt("section"), CORE_IDS + i, Menu.NONE, entry.optString("label"))
         }
-        menu.add(Menu.NONE, MENU_REFRESH, Menu.NONE, Core.text("refresh"))
-        menu.add(Menu.NONE, MENU_ACCOUNT, Menu.NONE, "")
+        menu.add(MENU_APP, MENU_REFRESH, Menu.NONE, Core.text("refresh"))
+        menu.add(MENU_APP, MENU_ACCOUNT, Menu.NONE, "")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) menu.setGroupDividerEnabled(true)
         return true
     }
 
@@ -1026,7 +1091,7 @@ class MainActivity : Activity() {
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when {
-            item.groupId == MENU_FROM_CORE -> choose(Core.menu.getJSONObject(item.itemId - CORE_IDS))
+            item.groupId >= MENU_SECTIONS -> choose(Core.menu.getJSONObject(item.itemId - CORE_IDS))
             item.itemId == android.R.id.home -> if (signedIn) showMenu("places")
             item.itemId == MENU_MAKE -> showMenu("make")
             item.itemId == MENU_REFRESH -> refresh()
@@ -1054,7 +1119,7 @@ class MainActivity : Activity() {
                 (contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException("No output for $uri")).use { out -> file.inputStream().use { it.copyTo(out) } }
                 true
             } catch (e: Exception) {
-                android.util.Log.w("TinPan", "The file wasn't saved", e)
+                Core.log("The file wasn't saved", e)
                 false
             } finally {
                 file.delete()
@@ -1100,7 +1165,7 @@ class MainActivity : Activity() {
                 contentResolver.openInputStream(uri)?.use { from -> copy.outputStream().use { from.copyTo(it) } } != null
             } catch (e: Exception) {
                 // A provider may refuse with more than an IOException (a grant taken back): said, not a crash.
-                android.util.Log.w("TinPan", "The chosen file wasn't copied", e)
+                Core.log("The chosen file wasn't copied", e)
                 false
             }
             runOnUiThread {
@@ -1115,7 +1180,7 @@ class MainActivity : Activity() {
             if (found.moveToFirst()) found.getString(0).orEmpty() else ""
         }.orEmpty()
     } catch (e: Exception) {
-        android.util.Log.w("TinPan", "The chosen file's name wasn't read", e)
+        Core.log("The chosen file's name wasn't read", e)
         ""
     }
 
@@ -1159,7 +1224,9 @@ class MainActivity : Activity() {
         const val MENU_REFRESH = 1
         const val MENU_ACCOUNT = 2
         const val MENU_MAKE = 3
-        const val MENU_FROM_CORE = 1
+        /** The groups of the menu's entries: the app's own, and Tin Pan's own code's, a group for each section. */
+        const val MENU_APP = 1
+        const val MENU_SECTIONS = 10
         /** Tin Pan's own entries are numbered from here, clear of the app's items, so findItem finds the right one. */
         const val CORE_IDS = 1000
         const val LOAD_MORE_BEFORE_END = 5
@@ -1167,12 +1234,6 @@ class MainActivity : Activity() {
         const val SAVE_FILE = 2
         const val PICK_INTO_FOLDER = 3
         const val DAY_MS = 24 * 60 * 60 * 1000L
-        /** A chosen file's extension from its kind, when its name has none. */
-        val EXTENSIONS = mapOf(
-            "image/png" to "png", "image/webp" to "webp", "image/jpeg" to "jpg",
-            "audio/mpeg" to "mp3", "audio/mp4" to "m4a", "audio/x-m4a" to "m4a", "audio/wav" to "wav", "audio/x-wav" to "wav",
-            "audio/flac" to "flac", "audio/x-flac" to "flac", "audio/ogg" to "ogg", "audio/aac" to "aac",
-        )
         /** A screen reader's custom actions need ids of their own; a row has at most this many. */
         val ACTION_IDS = intArrayOf(
             R.id.action_0, R.id.action_1, R.id.action_2, R.id.action_3, R.id.action_4, R.id.action_5, R.id.action_6, R.id.action_7,

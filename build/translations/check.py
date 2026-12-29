@@ -58,6 +58,9 @@ def rust_unescape(s):
 
 def v2_sources():
     for path in glob.glob(os.path.join(V2, '**', '*.rs'), recursive=True):
+        # The made-up songs and answers for pictures of the windows, in debug builds only.
+        if path.endswith('gallery.rs'):
+            continue
         text = open(path, encoding='utf-8').read()
         # Tests check English on purpose; their texts aren't the app's.
         yield path, re.split(r'#\[cfg\((?:all\()?test', text)[0]
@@ -71,9 +74,7 @@ def v2_keys():
     calls = re.compile(r'\b(?:t|tf|wx_label)\(\s*&?' + RUST_TEXT)
     plural = re.compile(r'\bplural\([^,]+,\s*' + RUST_TEXT + r',\s*' + RUST_TEXT)
     table = re.compile(r'\bentry\(G::\w+,\s*' + RUST_TEXT)
-    picked = re.compile(r'(?:=> |submenu = Some\()' + RUST_TEXT + r'[,)]')
-    # Form fields and their buttons and pickers, translated where the form shows them.
-    fields = re.compile(r'(?:\bField::(?:checks?|heading|choice)\(\s*|\blabel: |\bbutton: |\bpicker_title: |\bfiles: Some\(\()' + RUST_TEXT)
+    picked = re.compile(r'=> ' + RUST_TEXT + r'[,)]')
     # Texts kept in tables and translated where they're shown: ("False", "Hide songs I disliked") and the like.
     pairs = re.compile(r'\((?:"[^"]*"|[A-Z_]+),\s*' + RUST_TEXT + r'\)')
     for path, text in v2_sources():
@@ -83,23 +84,24 @@ def v2_keys():
             keys.append(rust_unescape(m.group(1)))
             said.add(keys[-1])
         keys += [rust_unescape(m.group(1)) + '|' + rust_unescape(m.group(2)) for m in plural.finditer(text)]
-        keys += [rust_unescape(m.group(1)) for m in table.finditer(text)]
         if path.endswith(('commands.rs', 'filters.rs')):
             keys += [rust_unescape(m.group(1)) for m in picked.finditer(text)]
-        if path.endswith(('filters.rs', 'settings.rs', 'main.rs', 'downloads.rs', 'views.rs', 'discover.rs', 'editing.rs', 'uploads.rs', 'help.rs', 'personas.rs', 'listen.rs', 'voice.rs', 'marks.rs', 'song_commands.rs', 'playlists.rs', 'anyaudio.rs')):
-            keys += [rust_unescape(m.group(1)) for m in fields.finditer(text)]
         if path.endswith('filters.rs'):
             keys += [rust_unescape(m.group(1)) for m in pairs.finditer(text)]
         if path.endswith('listen.rs'):
             # Listen for Credits' profile choices, ("ai_hobbyist", "I make songs with AI as a hobby") and the like.
             keys += [rust_unescape(m.group(1)) for m in re.finditer(r'\("[a-z_]+",\s*' + RUST_TEXT + r'\)', text)]
-        if path.endswith('create_window.rs'):
-            keys += [rust_unescape(m.group(2)) for m in CREATE_FIELD.finditer(text)]
-            keys += [rust_unescape(m.group(1)) for m in CREATE_PAIR.finditer(text)]
+        if os.path.join(V2, 'tinpan', 'src') in path:
+            keys += [rust_unescape(m.group(1)) for r in (table, SUBMENU, PAGE_FIELD, BUTTON_TEXT, DIALOG_FIELD, THIRD_BUTTON, PATH_FIELD, SHOWN_LIST_TEXT, ACTION_BUTTON) for m in r.finditer(text)]
+            keys += [rust_unescape(m.group(1)) for names in SHOWN_LIST.findall(text) for m in re.finditer(RUST_TEXT, names)]
+            for m in WORD_PAIRS.finditer(text):
+                keys.append(rust_unescape(m.group(2) or m.group(1)))
         if os.sep + 'tinpan-mobile' + os.sep in path:
-            # The phone's own helpers, translated where they're shown: check("live_lyrics", "Live lyrics: ..."),
-            # entry("Download marked songs", json!(...)), and the help parts in helping.rs's HELP and IPHONE_HELP lists.
-            keys += [rust_unescape(m.group(1)) for m in re.finditer(r'\bcheck\(\s*"[^"]*",\s*' + RUST_TEXT, text)]
+            # The phone's own helpers, translated where they're shown: heading("Lyrics"), text("title", "_Title", ...),
+            # check("live_lyrics", "Live lyrics: ..."), entry("Download marked songs", json!(...)), and the help parts
+            # in helping.rs's HELP and IPHONE_HELP lists.
+            keys += [rust_unescape(m.group(1)) for m in re.finditer(r'\bheading\(\s*' + RUST_TEXT, text)]
+            keys += [rust_unescape(m.group(1)) for m in re.finditer(r'\b(?:text|lines|check|choice)\(\s*"[^"]*",\s*' + RUST_TEXT, text)]
             keys += [rust_unescape(m.group(1)) for m in re.finditer(r'\bentry\(\s*' + RUST_TEXT + r'\s*,', text)]
             for help_list in re.findall(r'\bconst (?:IPHONE_)?HELP\b.*?\n\];', text, flags=re.S):
                 keys += [rust_unescape(m.group(1)) for m in re.finditer(RUST_TEXT, help_list)]
@@ -110,20 +112,11 @@ def v2_keys():
             # Split from Mix's parts: ("Drums", "Drum Kit", "Drums"), the last shown in Pull out one part.
             groups_table = text.split('pub const STEM_GROUPS', 1)[1].split('];', 1)[0]
             keys += [rust_unescape(m.group(1)) for m in re.finditer(r'\("[^"]*",\s*"[^"]*",\s*' + RUST_TEXT + r'\)', groups_table)]
-        if path.endswith(('making.rs', 'editing.rs', 'personas.rs', 'extras.rs', 'stems.rs', 'sections.rs')):
-            keys += [rust_unescape(m.group(1)) for m in TOOL_FIELD.finditer(text)]
-            keys += [rust_unescape(m.group(2)) for m in TOOL_SLIDER_BOX.finditer(text)]
-            keys += [rust_unescape(m.group(1)) for m in WORD_PAIRS.finditer(text)]
-        if path.endswith('help.rs'):
+        if path.endswith(os.path.join('tinpan', 'src', 'help.rs')):
             # The full key guide: every text in full_guide(), each translated where it's shown.
             guide = text.split('pub fn full_guide', 1)[1].split(r'.join("\n\n")', 1)[0]
             keys += [rust_unescape(m.group(1)) for m in re.finditer(RUST_TEXT, guide) if m.group(1) not in ('\\n',)]
             keys += [rust_unescape(m.group(1)) for m in re.finditer(r'\bconst (?:ATTRIBUTION|DEDICATION): &str = ' + RUST_TEXT, text)]
-        if path.endswith('settings_page.rs'):
-            keys += [rust_unescape(m.group(1)) for r in (SETTINGS_FIELD, SETTINGS_BUTTON, SETTINGS_ACTION) for m in r.finditer(text)]
-            for m in WORD_PAIRS.finditer(text):
-                keys.append(rust_unescape(m.group(2) or m.group(1)))
-            keys += [rust_unescape(m.group(2)) for m in CREATE_SLIDER_BOX.finditer(text)]
     # The tables also hold Suno's own values ("gen_stem"), which aren't said: a single word in small letters is
     # one of those, unless it's translated where it stands.
     return [k for k in keys if k in said or (re.search('[a-z]', k) and not re.fullmatch(r'[a-z_]+', k))]
@@ -131,73 +124,95 @@ def v2_keys():
 
 # The words for what a form makes: the first text after the task, which can be a call (extend_task(clip)).
 MODELS_FOR = re.compile(r'\bmodels_for\((?:\w+, )?(?:"[^"]*"|\w+(?:\(\w*\))?),\s*' + RUST_TEXT)
-# A plain dialog's fields (form.rs): Field { label: "_Name", ... }, Field::check("_Public...", ...).
-DIALOG_FIELD = re.compile(r'(?:\bField::(?:check|choice)\(|\bField \{\s*label: |\bbutton: )' + RUST_TEXT)
-# The Create window's headings, labels and buttons: heading(&panel, &s, "...") and the like.
-CREATE_FIELD = re.compile(r'\b(heading|text_box|choice|check|button|slider)\(&panel, &s, ' + RUST_TEXT)
-# Its paired buttons, ("Style _boost", App::boost_style), and each slider's "Let Suno choose" box.
-# The forms that stay open (making.rs): form.text("_Title", ...) and the like, and each slider's second text.
-TOOL_FIELD = re.compile(r'\bform\.(?:text|time|choice|check|slider|plain_slider|ranged_slider|button)\(\s*' + RUST_TEXT)
-TOOL_SLIDER_BOX = re.compile(r'\bform\.slider\(\s*' + RUST_TEXT + r',\s*' + RUST_TEXT)
-# The Settings tab (settings_page.rs): b.check("...") and the like, its row buttons and its account buttons.
-SETTINGS_FIELD = re.compile(r'\bb\.(?:group|label|check|choice|slider)\(\s*' + RUST_TEXT)
-SETTINGS_BUTTON = re.compile(r'\bb\.button\(&\w+,\s*' + RUST_TEXT)
-SETTINGS_ACTION = re.compile(r'\(' + RUST_TEXT + r',\s*Action::')
+# A field, group or button on a page or a form (layout.rs), translated where it's made: form.text("_Title", ...),
+# general.saved_check("...", ...), form.group("Lyrics"), a.label("...").
+PAGE_FIELD = re.compile(r'\.(?:text|time|choice|check|slider|plain_slider|number|button|group|label|text_and_button|saved_check|saved_choice|saved_number)\(\s*' + RUST_TEXT)
+# The second text of a slider (its Let Suno choose box) and of a box with a button beside it, and the other pages'
+# buttons and lines: button(&panel, "...", ...), status_line(&account, "...", ...).
+BUTTON_TEXT = re.compile(r'(?:\.slider\(\s*"(?:[^"\\]|\\.)*",\s*|\.text_and_button\(\s*"(?:[^"\\]|\\.)*",[^,]*,\s*|\b(?:button|status_line)\(&\w+,\s*)' + RUST_TEXT)
+# A plain dialog's fields (form.rs): Field::line("_Name", ...), Field::check("_Public...", ...).
+DIALOG_FIELD = re.compile(r'(?:\bField::(?:line|lines|new|choice|check|checks)\(\s*|\bbutton: )' + RUST_TEXT)
+# The third button of a question: confirm_or(frame, message, caption, "_Donate", ...).
+THIRD_BUTTON = re.compile(r'\bconfirm_or\([^"]*' + RUST_TEXT)
+PATH_FIELD = re.compile(r'(?:\bpicker_title: |\bfiles: Some\(\()' + RUST_TEXT)
+# Buttons made from a list: [("Sign in", Action::SignIn), ...], [("Style _boost", App::boost_style), ...].
+ACTION_BUTTON = re.compile(r'\(' + RUST_TEXT + r',\s*(?:Action|App)::')
+# A submenu's name in the command table: inside("Pla_ylists", ...).
+SUBMENU = re.compile(r'\binside\(' + RUST_TEXT)
+# Lists of names, and texts said in more than one place, translated where they're shown.
+SHOWN_LIST = re.compile(r'\bconst (?:CATEGORIES|COVER_SOURCES): [^=]*= \[(.*?)\];', re.S)
+SHOWN_LIST_TEXT = re.compile(r'\bconst NOT_HERE\w*: &str = ' + RUST_TEXT)
 # Tables of (key, words) pairs whose words are shown: SPEECH_LEVELS, STRENGTHS, PROFILES, LANGUAGES' English names.
-WORD_PAIRS = re.compile(r'\("[A-Za-z]*",\s*' + RUST_TEXT + r'(?:,\s*' + RUST_TEXT + r')?\)')
-CREATE_PAIR = re.compile(r'\(' + RUST_TEXT + r', App::')
-CREATE_SLIDER_BOX = re.compile(r'\bslider\(&panel, &s, ' + RUST_TEXT + r', ' + RUST_TEXT)
+WORD_PAIRS = re.compile(r'\((?:"[A-Za-z]*"|PersonaList::\w+),\s*' + RUST_TEXT + r'(?:,\s*' + RUST_TEXT + r')?\)')
 
 
 def v2_command_groups():
-    """Tin Pan 2's menus, from its command table, the way commands.rs builds them."""
-    text = open(os.path.join(V2, 'tinpan', 'src', 'commands.rs'), encoding='utf-8').read()
+    """Tin Pan 2's menus, from its command table, the way commands.rs builds them, and its pages and forms."""
+    source = os.path.join(V2, 'tinpan', 'src')
+    text = open(os.path.join(source, 'commands.rs'), encoding='utf-8').read()
     groups = {}
-    # A table line wraps its entry in its submenu's function (sharing(...), download(...)), in any order with after_line(...).
-    submenus = {'sharing': 'S_haring', 'download': 'D_ownload', 'related': 'Related so_ngs', 'comments': '_Comments', 'make': '_Make from it'}
     for line in text.splitlines():
         m = re.search(r'\bentry\(G::(\w+),\s*' + RUST_TEXT, line)
         if not m:
             continue
         group, label = m.group(1), rust_unescape(m.group(2))
-        sub = next((name for call, name in submenus.items() if call + '(' in line[:m.start()]), None)
+        # A table line wraps its entry in its submenu, inside("S_haring", ...), in any order with after_line(...).
+        sub = SUBMENU.search(line)
         if sub:
+            sub = rust_unescape(sub.group(1))
             groups.setdefault(f'Tin Pan 2 menu {group}, {sub}', []).append(label)
             parent = groups.setdefault(f'Tin Pan 2 menu {group}', [])
             if sub not in parent:
                 parent.append(sub)
         else:
             groups.setdefault(f'Tin Pan 2 menu {group}', []).append(label)
+    # The menu bar itself has no access keys of its own.
     swaps = {'Li_ke': 'Remove li_ke', 'D_islike': 'Remove d_islike', 'Move to tr_ash': 'Restore from tr_ash',
-             'Make p_ublic': 'Make p_rivate', 'Stop remi_xes': 'Allow remi_xes',
+             'Make p_ublic': 'Make p_rivate', 'Stop remi_xes': 'Allow remi_xes', 'Show the list of re_mixes': 'Hide the list of re_mixes',
              'Not interes_ted: fewer like this': 'Suggest songs like this a_gain'}
     for name in [g for g in groups if g.startswith('Tin Pan 2 menu Song')]:
         groups[name + ' (the other labels)'] = [swaps.get(l, l) for l in groups[name]]
-    create = open(os.path.join(V2, 'tinpan', 'src', 'create_window.rs'), encoding='utf-8').read()
-    groups['Tin Pan 2 Create window'] = [rust_unescape(m.group(2)) for m in CREATE_FIELD.finditer(create) if m.group(1) != 'heading']
-    groups['Tin Pan 2 Create window'] += [rust_unescape(m.group(1)) for m in CREATE_PAIR.finditer(create)]
+
+    def labels(regexes, chunk):
+        return [rust_unescape(m.group(1)) for r in regexes for m in r.finditer(chunk)]
+
+    # The Library and Discover pages: their buttons and lists, with the volume that's under every page.
+    pages = open(os.path.join(source, 'pages.rs'), encoding='utf-8').read()
+    strip = open(os.path.join(source, 'strip.rs'), encoding='utf-8').read()
+    page_label = re.compile(r'\b(?:wx_label|button|command_button)\((?:&\w+, )?(?:&t\()?' + RUST_TEXT)
+    everywhere = labels([page_label], strip)
+    lists = labels([page_label], pages.split('fn views_and_songs', 1)[1].split('\n}', 1)[0])
+    library, discover = pages.split('// ── Library', 1)[1].split('// ── Discover', 1)
+    for name, chunk in (('Library', library), ('Discover', discover.split('notebook.add_page', 1)[0])):
+        groups[f'Tin Pan 2 {name} tab'] = labels([page_label, ACTION_BUTTON], chunk) + lists + everywhere
+    fields = [PAGE_FIELD, BUTTON_TEXT, ACTION_BUTTON]
+    create = open(os.path.join(source, 'create_window.rs'), encoding='utf-8').read()
+    groups['Tin Pan 2 Create window'] = labels([*fields, page_label], create)
     # Each form that stays open, and each dialog, is one function; the fields other functions add are its too.
     functions = {}
     for path, text in v2_sources():
-        if os.path.join(V2, 'tinpan', 'src') in path:
+        if source in path:
             for chunk in re.split(r'^ *(?:pub(?:\(crate\))? )?fn (?=\w)', text, flags=re.M)[1:]:
                 name = re.match(r'\w+', chunk).group()
                 functions[f'{name} ({os.path.basename(path)})'] = chunk
-    added = {name: [rust_unescape(m.group(1)) for m in TOOL_FIELD.finditer(next(c for n, c in functions.items() if n.startswith(name + ' (')))]
-             for name in ('form_style_buttons', 'form_workspace')}
+    added = {name: labels(fields, next(c for n, c in functions.items() if n.startswith(name + ' ('))) for name in ('form_style', 'form_workspace')}
     for name, chunk in functions.items():
+        if name.endswith(('(pages.rs)', '(settings_page.rs)', '(create_window.rs)', '(layout.rs)', '(form.rs)', '(strip.rs)')):
+            continue
         # A field worded one way on Windows and another elsewhere (Report a problem's log) is one field.
         chunk = re.sub(r'(cfg!\(windows\) \{[^{}]*\}) else \{[^{}]*\}', r'\1', chunk)
-        for kind, fields in (('form', TOOL_FIELD), ('dialog', DIALOG_FIELD)):
-            labels = [rust_unescape(m.group(1)) for m in fields.finditer(chunk)]
-            if kind == 'form' and labels:
-                labels += [label for helper, more in added.items() if helper + '(' in chunk for label in more]
-            if len(labels) > 1:
-                groups[f'Tin Pan 2 {kind} {name}'] = labels
-    page = open(os.path.join(V2, 'tinpan', 'src', 'settings_page.rs'), encoding='utf-8').read()
-    groups['Tin Pan 2 Settings tab'] = [rust_unescape(m.group(1)) for r in (SETTINGS_FIELD, SETTINGS_BUTTON, SETTINGS_ACTION) for m in r.finditer(page) if '_' in m.group(1)]
-    account = open(os.path.join(V2, 'tinpan', 'src', 'account_page.rs'), encoding='utf-8').read()
-    groups['Tin Pan 2 Account tab'] = [rust_unescape(m.group(1)) for m in re.finditer(r'wx_label\(' + RUST_TEXT, account)]
+        for kind, shapes in (('form', fields), ('dialog', [DIALOG_FIELD])):
+            found = labels(shapes, chunk)
+            if kind == 'form' and found:
+                found += [label for helper, more in added.items() if helper + '(' in chunk for label in more]
+            if len(found) > 1:
+                groups[f'Tin Pan 2 {kind} {name}'] = found
+    page = open(os.path.join(source, 'settings_page.rs'), encoding='utf-8').read()
+    groups['Tin Pan 2 Settings tab'] = labels(fields, page) + everywhere
+    updates = open(os.path.join(source, 'updates.rs'), encoding='utf-8').read()
+    groups['Tin Pan 2 update window'] = ['_Yes', '_No'] + labels([THIRD_BUTTON], updates)
+    account = open(os.path.join(source, 'account_page.rs'), encoding='utf-8').read()
+    groups['Tin Pan 2 Account tab'] = labels([page_label], account) + everywhere
     return groups
 
 

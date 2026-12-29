@@ -8,26 +8,30 @@ use tinpan_core::Error;
 use tinpan_core::cleanup;
 use tinpan_core::clip::SunoClip;
 use tinpan_core::config::CleanupConfig;
+use tinpan_core::downloaded::{SONG_FILES, only_a_file, original_of};
 use tinpan_core::drm;
 use tinpan_core::files;
 use tinpan_core::i18n::{plural, t, tf};
 
 use crate::net::{Command, Extras};
+use crate::views::ViewKey;
 use crate::{App, dialogs, speech};
 
-/// The download folder: the one in Settings, or "Suno" in the Music folder, made if it isn't there.
-pub fn folder(chosen: &str) -> Result<PathBuf, String> {
-    let dir = if chosen.trim().is_empty() {
+/// The download folder: the one in Settings, or "Suno" in the Music folder.
+pub fn folder_path(chosen: &str) -> PathBuf {
+    if chosen.trim().is_empty() {
         dirs::audio_dir().or_else(|| dirs::home_dir().map(|h| h.join("Music"))).unwrap_or_default().join("Suno")
     } else {
         PathBuf::from(chosen.trim())
-    };
+    }
+}
+
+/// The download folder, made if it isn't there.
+fn folder(chosen: &str) -> Result<PathBuf, String> {
+    let dir = folder_path(chosen);
     std::fs::create_dir_all(&dir).map_err(|_| t("Can't use the download folder. Check it in Settings."))?;
     Ok(dir)
 }
-
-/// The types a downloaded song's file can have.
-const SONG_FILES: [&str; 6] = ["m4a", "mp3", "wav", "flac", "ogg", "webm"];
 
 /// Where a song is saved in this format: the free file's own type for "mp3" (an M4A, usually), keeping
 /// a file that's already there under the other type, as Tin Pan 1 does.
@@ -52,6 +56,10 @@ enum Cleanup {
     FromSettings,
     Never,
 }
+
+/// Said when a command needs the song's downloaded file and it isn't there.
+const NOT_HERE: &str = "{0} isn't downloaded yet. Download it first.";
+const NOT_HERE_TO_CLEAN: &str = "{0} isn't downloaded yet. Download it first, or use Download, which offers to clean it up.";
 
 impl App {
     /// Download (Ctrl+D): the format chosen in Settings, asking every time whether to clean it up; on the
@@ -96,7 +104,7 @@ impl App {
     }
 
     /// The download folder, or None after saying why it can't be used.
-    fn download_folder(&self) -> Option<PathBuf> {
+    pub(crate) fn download_folder(&self) -> Option<PathBuf> {
         match folder(&self.config.current.audio.download_dir) {
             Ok(dir) => Some(dir),
             Err(message) => {
@@ -106,12 +114,20 @@ impl App {
         }
     }
 
-    /// The song's file in the download folder, or None after saying it isn't downloaded yet.
-    fn downloaded_file(&self, clip: &SunoClip) -> Option<PathBuf> {
-        let dir = self.download_folder()?;
-        let downloaded = SONG_FILES.iter().map(|e| dir.join(files::for_song(clip.title.as_deref(), &clip.id, e))).find(|p| p.exists());
+    /// The song's file in the download folder, if it has been downloaded.
+    pub(crate) fn download_of(&self, clip: &SunoClip) -> Option<PathBuf> {
+        let dir = folder_path(&self.config.current.audio.download_dir);
+        let named = SONG_FILES.iter().map(|e| dir.join(files::for_song(clip.title.as_deref(), &clip.id, e))).find(|p| p.exists());
+        // Its title may have changed since.
+        named.or_else(|| original_of(&dir, &clip.id))
+    }
+
+    /// The song's file in the download folder. When there isn't one, `missing` with its title is said.
+    fn downloaded_file(&self, clip: &SunoClip, missing: &str) -> Option<PathBuf> {
+        self.download_folder()?;
+        let downloaded = self.download_of(clip);
         if downloaded.is_none() {
-            speech::say_error(&tf("{0} isn't downloaded yet. Download it first, or use Download, which offers to clean it up.", &[&clip.display_title()]));
+            speech::say_error(&tf(missing, &[&clip.display_title()]));
         }
         downloaded
     }
@@ -124,31 +140,34 @@ impl App {
 
     /// Clean up download (Ctrl+Shift+H): a song already in the download folder.
     pub(crate) fn clean_up_download(&mut self) {
-        self.with_song(|app, clip| {
-            let Some(path) = app.downloaded_file(&clip) else { return };
+        self.with_song_here(|app, clip| {
+            let Some(path) = app.downloaded_file(&clip, NOT_HERE_TO_CLEAN) else { return };
             app.clean_up(&clip, path);
         });
     }
 
     pub(crate) fn cleaned(&mut self, title: &str, result: Result<PathBuf, tinpan_core::Error>) {
         match result {
-            Ok(_) => speech::say_quietly(&tf("Cleaned up {0}.", &[&title])),
+            Ok(_) => {
+                speech::say_quietly(&tf("Cleaned up {0}.", &[&title]));
+                self.downloads_changed();
+            }
             Err(e) => speech::say_error(&e.to_string()),
         }
     }
 
     /// Check Suno watermark: inspects downloaded audio for C2PA credentials.
     pub(crate) fn check_watermark(&mut self) {
-        self.with_song(|app, clip| {
-            let Some(path) = app.downloaded_file(&clip) else { return };
+        self.with_song_here(|app, clip| {
+            let Some(path) = app.downloaded_file(&clip, NOT_HERE) else { return };
             app.net.send(Command::CheckWatermark { path });
         });
     }
 
     /// Strip Suno watermark: losslessly removes C2PA metadata from downloaded audio.
     pub(crate) fn strip_watermark(&mut self) {
-        self.with_song(|app, clip| {
-            let Some(path) = app.downloaded_file(&clip) else { return };
+        self.with_song_here(|app, clip| {
+            let Some(path) = app.downloaded_file(&clip, NOT_HERE) else { return };
             app.net.send(Command::StripWatermark { title: clip.display_title(), path });
         });
     }
@@ -161,8 +180,8 @@ impl App {
             format = "mp3".into();
         }
         let Some(dir) = self.download_folder() else { return };
-        let todo: Vec<SunoClip> = self.shown().songs.iter().filter(|c| c.is_complete()).cloned().collect();
-        if todo.is_empty() {
+        let todo: Vec<SunoClip> = self.shown().songs.iter().filter(|c| c.is_complete() && !only_a_file(c)).cloned().collect();
+        if todo.is_empty() && self.shown().key != ViewKey::Downloaded {
             return speech::say(&t("No finished songs in this list."));
         }
         self.download_songs(&todo, format, dir, &t("Download all"), &t("Every song in this list is already downloaded."));
@@ -172,8 +191,8 @@ impl App {
     /// Download all does it (the free direct download, skipping songs already in the folder).
     fn download_marked(&mut self, format: &str) {
         let Some(dir) = self.download_folder() else { return };
-        let todo: Vec<SunoClip> = self.shown().marked_songs().into_iter().filter(SunoClip::is_complete).collect();
-        if todo.is_empty() {
+        let todo: Vec<SunoClip> = self.shown().marked_on_suno().into_iter().filter(SunoClip::is_complete).collect();
+        if todo.is_empty() && self.shown().key != ViewKey::Downloaded {
             return speech::say(&t("None of the marked songs are finished."));
         }
         let ids: Vec<String> = todo.iter().map(|c| c.id.clone()).collect();
@@ -187,6 +206,9 @@ impl App {
         let missing: Vec<(SunoClip, PathBuf)> = todo.iter().map(|c| (c.clone(), target(c, &format, &dir))).filter(|(_, path)| !path.exists()).collect();
         if missing.is_empty() {
             speech::say(already);
+            return false;
+        }
+        if !self.signed_in_or_say() {
             return false;
         }
         let mut question = tf(
@@ -209,6 +231,7 @@ impl App {
             said += &t("Each one is cleaned up after it downloads.");
         }
         speech::say(&said);
+        self.remember_downloads(missing.iter().map(|(song, _)| song));
         let extras = self.extras();
         self.net.send(Command::DownloadAll { songs: missing, format, dir, extras, clean: self.clean_options(clean) });
         true
@@ -251,6 +274,7 @@ impl App {
             };
             let doing = if format == "wav" { tf("Asking Suno for a WAV of {0}.", &[&clip.display_title()]) } else { tf("Downloading {0}.", &[&clip.display_title()]) };
             speech::say(&(note.clone() + &doing));
+            app.remember_downloads([&clip]);
             let extras = app.extras();
             let clean = app.clean_options(clean);
             app.net.send(Command::Download { clip: Box::new(clip), format: format.to_string(), path, extras, clean });
@@ -270,6 +294,7 @@ impl App {
             self.net.send(Command::Account { say: None });
         }
         speech::say_quietly(&tf("Saved {0}.", &[&clip.display_title()]));
+        self.downloads_changed();
     }
 
     /// The free file was refused: offers Suno's own download, saying what it costs, as Tin Pan 1 does.
@@ -301,18 +326,12 @@ impl App {
         self.net.send(Command::DownloadThroughSuno { clip: Box::new(clip), format, path, extras, studio, clean });
     }
 
-    pub(crate) fn detect_bpm(&mut self) {
-        self.with_song(|app, song| {
-            app.net.send(Command::DetectBpm { clip_id: song.id.clone(), title: song.display_title() });
+    /// Find the tempo and key: from the downloaded file when there is one, which works signed out too.
+    pub(crate) fn tempo_and_key(&mut self) {
+        self.with_song_to_hear(|app, clip, file| {
+            speech::say_quietly(&tf("Listening for the tempo and key of {0}.", &[&clip.display_title()]));
+            app.net.send(Command::TempoAndKey { clip: Box::new(clip), file });
         });
-    }
-
-    /// The tempo Suno found for a song, or that it found none.
-    pub(crate) fn bpm_detected(&mut self, title: &str, bpm: Option<u32>) {
-        match bpm {
-            Some(val) => speech::say(&tf("{0} is about {1} beats per minute.", &[&title, &val.to_string()])),
-            None => speech::say(&tf("Suno couldn't determine the tempo for {0}.", &[&title])),
-        }
     }
 
     /// What Suno's checker says about a downloaded file's watermark.

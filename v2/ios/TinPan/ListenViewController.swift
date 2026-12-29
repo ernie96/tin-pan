@@ -61,7 +61,10 @@ final class ListenViewController: UIViewController {
             page.leadingAnchor.constraint(equalTo: scroller.frameLayoutGuide.leadingAnchor, constant: 16),
             page.trailingAnchor.constraint(equalTo: scroller.frameLayoutGuide.trailingAnchor, constant: -16),
         ])
-        let whole = UIStackView(arrangedSubviews: [status, scroller])
+        let said = UIStackView(arrangedSubviews: [status])
+        said.isLayoutMarginsRelativeArrangement = true
+        said.layoutMargins = UIEdgeInsets(top: 4, left: 16, bottom: 4, right: 16)
+        let whole = UIStackView(arrangedSubviews: [said, scroller])
         whole.axis = .vertical
         whole.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(whole)

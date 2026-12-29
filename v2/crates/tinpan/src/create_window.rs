@@ -8,9 +8,11 @@ use tinpan_core::create::{self, GenerateRequest, LyricsDraft, Mode, Persona, Sun
 use tinpan_core::i18n::{plural, t, tf};
 use wxdragon::prelude::*;
 
-use crate::form::wx_label;
+use crate::form::{self, Field, wx_label};
+use crate::layout::{Sheet, SunoSlider, box_lines};
 use crate::net::{Command, FormId};
-use crate::{App, dialogs, form, speech, with_app};
+use crate::tool_form::wrong;
+use crate::{App, dialogs, speech, with_app};
 
 /// The Create window's own number among the forms; the others count from 1 (App::box_for_answer).
 const CREATE: FormId = 0;
@@ -29,10 +31,8 @@ pub struct CreateWindow {
     mumble: CheckBox,
     style: TextCtrl,
     exclude: TextCtrl,
-    weirdness: Slider,
-    suno_weirdness: CheckBox,
-    influence: Slider,
-    suno_influence: CheckBox,
+    weirdness: SunoSlider,
+    influence: SunoSlider,
     variety: Choice,
     my_taste: CheckBox,
     taste_lyrics: CheckBox,
@@ -48,67 +48,6 @@ pub struct CreateWindow {
     workspace: Choice,
 }
 
-/// A 0 to 100 slider and, after it, "Let Suno choose", ticked to start. Moving the slider unticks it, so the
-/// number is sent; ticking it again leaves the choice to Suno. The screen reader says the slider's number.
-fn slider(parent: &ScrolledWindow, sizer: &BoxSizer, label: &str, suno_chooses: &str) -> (Slider, CheckBox) {
-    let label = StaticText::builder(parent).with_label(&wx_label(label)).build();
-    sizer.add(&label, 0, SizerFlag::Left | SizerFlag::Right | SizerFlag::Top, 10);
-    let slider = Slider::builder(parent).with_value(50).with_min_value(0).with_max_value(100).with_size(Size::new(300, -1)).build();
-    let let_suno = CheckBox::builder(parent).with_label(&t(suno_chooses)).build();
-    let_suno.set_value(true);
-    slider.on_slider(move |_| let_suno.set_value(false));
-    let row = BoxSizer::builder(Orientation::Horizontal).build();
-    row.add(&slider, 0, SizerFlag::AlignCenterVertical, 0);
-    row.add(&let_suno, 0, SizerFlag::AlignCenterVertical | SizerFlag::Left, 12);
-    sizer.add_sizer(&row, 0, SizerFlag::Left | SizerFlag::Right | SizerFlag::Top, 6);
-    (slider, let_suno)
-}
-
-/// Two buttons side by side.
-fn buttons(parent: &ScrolledWindow, sizer: &BoxSizer, first: (&str, fn(&mut App)), second: (&str, fn(&mut App))) {
-    let row = BoxSizer::builder(Orientation::Horizontal).build();
-    for (label, run) in [first, second] {
-        let button = Button::builder(parent).with_label(&wx_label(label)).build();
-        button.on_click(move |_| with_app(run));
-        row.add(&button, 0, SizerFlag::Right, 10);
-    }
-    sizer.add_sizer(&row, 0, SizerFlag::Left | SizerFlag::Top, 6);
-}
-
-/// A label and its box; NVDA names the box after the label made just before it.
-fn text_box(parent: &ScrolledWindow, sizer: &BoxSizer, label: &str, lines: i32, read_only: bool) -> TextCtrl {
-    let label = StaticText::builder(parent).with_label(&wx_label(label)).build();
-    sizer.add(&label, 0, SizerFlag::Left | SizerFlag::Right | SizerFlag::Top, 10);
-    let mut style = if lines > 1 { TextCtrlStyle::MultiLine } else { TextCtrlStyle::Default };
-    if read_only {
-        style |= TextCtrlStyle::ReadOnly;
-    }
-    let text = TextCtrl::builder(parent).with_style(style).with_size(Size::new(-1, if lines > 1 { 22 * lines } else { -1 })).build();
-    sizer.add(&text, 0, SizerFlag::Expand | SizerFlag::Left | SizerFlag::Right | SizerFlag::Top, 6);
-    text
-}
-
-fn choice(parent: &ScrolledWindow, sizer: &BoxSizer, label: &str, items: Vec<String>) -> Choice {
-    let label = StaticText::builder(parent).with_label(&wx_label(label)).build();
-    sizer.add(&label, 0, SizerFlag::Left | SizerFlag::Right | SizerFlag::Top, 10);
-    let choice = Choice::builder(parent).with_choices(items).build();
-    choice.set_selection(0);
-    sizer.add(&choice, 0, SizerFlag::Left | SizerFlag::Right | SizerFlag::Top, 6);
-    choice
-}
-
-fn check(parent: &ScrolledWindow, sizer: &BoxSizer, label: &str) -> CheckBox {
-    let check = CheckBox::builder(parent).with_label(&wx_label(label)).build();
-    sizer.add(&check, 0, SizerFlag::Left | SizerFlag::Right | SizerFlag::Top, 10);
-    check
-}
-
-fn button(parent: &ScrolledWindow, sizer: &BoxSizer, label: &str, run: impl Fn(&mut App) + 'static) {
-    let button = Button::builder(parent).with_label(&wx_label(label)).build();
-    button.on_click(move |_| with_app(|app| run(app)));
-    sizer.add(&button, 0, SizerFlag::Left | SizerFlag::Top, 6);
-}
-
 // Variety and Song length's lists, shared with the phone apps.
 pub use tinpan_core::create::{chosen_length, chosen_variety, length_choices, variety_choices};
 
@@ -117,63 +56,67 @@ pub fn voice_choices() -> Vec<String> {
 }
 
 impl CreateWindow {
-    /// One form, top to bottom like Cover's: what the song says, how it sounds, the model and the rest, then
-    /// Create. Whether the song is made from your words or from the description, `create::create_mode` says.
+    /// What the song is about first, then its words, its sound, and the rest, in groups; Create and Close stay in
+    /// sight under them. Whether the song is made from your words or from the description, `create::create_mode` says.
     fn build(parent: &Frame) -> Self {
-        let dialog = Dialog::builder(parent, &t("Create a song")).with_style(DialogStyle::DefaultDialogStyle | DialogStyle::ResizeBorder).with_size(720, 760).build();
-        let panel = ScrolledWindow::builder(&dialog).build();
-        panel.set_scroll_rate(0, 20);
-        let s = BoxSizer::builder(Orientation::Vertical).build();
+        let sheet = Sheet::new(parent, &t("Create a song"));
+        let (dialog, form) = (sheet.dialog, &sheet.column);
+        let run = |job: fn(&mut App)| move || with_app(job);
 
-        let description = text_box(&panel, &s, "_Description: Suno writes the words from it (leave empty to use your own lyrics)", 2, false);
-        let midi = text_box(&panel, &s, "Melody from a MIDI file, with a description (optional)", 1, false);
-        buttons(&panel, &s, ("Choose a MIDI file fo_r the melody...", App::choose_midi), ("No MIDI file", App::clear_midi));
-        let title = text_box(&panel, &s, "_Title", 1, false);
-        let lyrics = text_box(&panel, &s, "_Lyrics: your own words (leave empty for Suno's)", 8, false);
-        let lyrics_obfuscate = choice(&panel, &s, "Lyrics obfuscation", tinpan_core::obfuscate::choices());
-        let topic = text_box(&panel, &s, "_Generate lyrics about (a topic)", 1, false);
-        buttons(&panel, &s, ("Write l_yrics", App::write_lyrics), ("Lyrics drafts...", App::lyrics_drafts));
-        let cowrite = text_box(&panel, &s, "What to c_hange in the lyrics (for example: make the chorus rhyme)", 1, false);
-        buttons(&panel, &s, ("Rewrite my lyrics _now", App::cowrite), ("Back to my w_ords", App::lyrics_back));
-        let instrumental = check(&panel, &s, "_Instrumental (no singing)");
-        let mumble = check(&panel, &s, "M_umble: sing sounds instead of words");
-        let style = text_box(&panel, &s, "_Style", 1, false);
-        buttons(&panel, &s, ("Style _boost", App::boost_style), ("Style ideas...", App::style_ideas));
-        let exclude = text_box(&panel, &s, "_Exclude styles", 1, false);
-        let (weirdness, suno_weirdness) = slider(&panel, &s, "_Weirdness", "Let Suno choose the weirdness");
-        let (influence, suno_influence) = slider(&panel, &s, "Style in_fluence", "Let Suno choose the style influence");
-        let variety = choice(&panel, &s, "Variety (v6 and later)", variety_choices());
-        let my_taste = check(&panel, &s, "Use my taste (Suno shapes the song by what you make and like)");
-        let taste_lyrics = check(&panel, &s, "Use my taste for the lyrics too");
-        let newer_mode = check(&panel, &s, "Suno's newer description mode, as on its Create page (off for the older one)");
-        newer_mode.set_value(true);
-        let length = choice(&panel, &s, "Song length, with your own lyrics (v6 and later)", length_choices());
-        let model = choice(&panel, &s, "_Model", vec![t("Models haven't loaded yet.")]);
-        let persona = choice(&panel, &s, "_Persona", vec![t("No persona")]);
-        let persona_id = text_box(&panel, &s, "Or type _a persona ID", 1, false);
-        let voice = choice(&panel, &s, "_Voice", voice_choices());
-        let max_mode = check(&panel, &s, "Ma_x mode (Suno's highest quality)");
-        let takes = choice(&panel, &s, "Takes", vec![
-            t("1 take (2 songs)"),
-            t("2 takes (4 songs)"),
-            t("3 takes (6 songs)"),
-            t("5 takes (10 songs)"),
-        ]);
-        let vary_takes = choice(&panel, &s, "Vary across takes", vec![
-            t("None"),
-            t("Weirdness"),
-            t("Style influence"),
-        ]);
-        let workspace = choice(&panel, &s, "Workspace", vec![t("My Workspace")]);
-        button(&panel, &s, "_Create", App::start_create);
-        panel.set_sizer(s, true);
+        let description = form.text("_Description: Suno writes the words from it (leave empty to use your own lyrics)", "", 3);
+        let title = form.text("_Title", "", 1);
 
+        let words = form.group("Lyrics");
+        let lyrics = words.text("_Lyrics: your own words (leave empty for Suno's)", "", 8);
+        let instrumental = words.check("_Instrumental (no singing)", false);
+        let mumble = words.check("M_umble: sing sounds instead of words", false);
+        let (topic, write) = words.text_and_button("_Generate lyrics about (a topic)", "", "Write l_yrics");
+        write.on_click(move |_| with_app(App::write_lyrics));
+        let (cowrite, rewrite) = words.text_and_button("What to c_hange in the lyrics (for example: make the chorus rhyme)", "", "Rewrite my lyrics _now");
+        rewrite.on_click(move |_| with_app(App::cowrite));
+        let more_words = words.row();
+        more_words.button("Back to my w_ords", run(App::lyrics_back));
+        more_words.button("Lyrics drafts...", run(App::lyrics_drafts));
+        let lyrics_obfuscate = words.choice("Lyrics obfuscation", tinpan_core::obfuscate::choices(), 0);
+
+        let sound = form.group("Style");
+        let style = sound.text("_Style", "", 1);
+        let more_styles = sound.row();
+        more_styles.button("Style _boost", run(App::boost_style));
+        more_styles.button("Style ideas...", run(App::style_ideas));
+        let exclude = sound.text("_Exclude styles", "", 1);
+        let (left, right) = sound.halves();
+        let weirdness = left.slider("_Weirdness", "Let Suno choose the weirdness", 50);
+        let influence = right.slider("Style in_fluence", "Let Suno choose the style influence", 50);
+        let variety = sound.choice("Variety (v6 and later)", variety_choices(), 0);
+        let my_taste = sound.check("Use my taste (Suno shapes the song by what you make and like)", false);
+        let taste_lyrics = sound.check("Use my taste for the lyrics too", false);
+
+        let (left, right) = form.group("Model and voice").halves();
+        let model = left.choice("_Model", vec![t("Models haven't loaded yet.")], 0);
+        let max_mode = left.check("Ma_x mode (Suno's highest quality)", false);
+        let voice = left.choice("_Voice", voice_choices(), 0);
+        let persona = right.choice("_Persona", vec![t("No persona")], 0);
+        let persona_id = right.text("Or type _a persona ID", "", 1);
+
+        let more = form.group("More options");
+        let (left, right) = more.halves();
+        let takes = left.choice("Takes", vec![t("1 take (2 songs)"), t("2 takes (4 songs)"), t("3 takes (6 songs)"), t("5 takes (10 songs)")], 0);
+        let vary_takes = left.choice("Vary across takes", vec![t("None"), t("Weirdness"), t("Style influence")], 0);
+        let length = right.choice("Song length, with your own lyrics (v6 and later)", length_choices(), 0);
+        let workspace = right.choice("Workspace", vec![t("My Workspace")], 0);
+        let newer_mode = more.check("Suno's newer description mode, as on its Create page (off for the older one)", true);
+        let midi = more.text("Melody from a MIDI file, with a description (optional)", "", 1);
+        let midi_buttons = more.row();
+        midi_buttons.button("Choose a MIDI file fo_r the melody...", run(App::choose_midi));
+        midi_buttons.button("No MIDI file", run(App::clear_midi));
+
+        // Create isn't the button Enter presses: songs cost credits, and Enter in a box is easily pressed by mistake.
+        let create = Button::builder(&dialog).with_label(&wx_label("_Create")).build();
+        create.on_click(move |_| with_app(App::start_create));
         let close = Button::builder(&dialog).with_id(ID_CANCEL).with_label(&t("Close")).build();
-        let outer = BoxSizer::builder(Orientation::Vertical).build();
-        outer.add(&panel, 1, SizerFlag::Expand, 0);
-        outer.add(&close, 0, SizerFlag::AlignRight | SizerFlag::All, 10);
-        dialog.set_sizer(outer, true);
         dialog.set_escape_id(ID_CANCEL);
+        sheet.fit(&[&create, &close]);
         crate::windows::track_active(&dialog, Some(dialog));
         // Closing only hides it, so what you typed is still there next time.
         close.on_click(move |_| dialog.show(false));
@@ -218,9 +161,7 @@ impl CreateWindow {
             style,
             exclude,
             weirdness,
-            suno_weirdness,
             influence,
-            suno_influence,
             variety,
             my_taste,
             taste_lyrics,
@@ -315,11 +256,9 @@ impl App {
     /// Builds the request from the window; None (having said why) when something's off.
     fn build_request(&mut self, window: &CreateWindow, mode: Mode) -> Option<(GenerateRequest, SunoModel)> {
         let Some(model) = window.model.get_selection().and_then(|i| self.create_choices.models.get(i as usize)).cloned() else {
-            speech::say(&t("Models haven't loaded yet. Press F5 to refresh, then try again."));
+            wrong(&window.model, &t("Models haven't loaded yet. Press F5 to refresh, then try again."));
             return None;
         };
-        let weirdness = crate::tool_form::percent(&window.weirdness, &window.suno_weirdness);
-        let influence = crate::tool_form::percent(&window.influence, &window.suno_influence);
         let simple = mode == Mode::Simple;
         let instrumental = window.instrumental.get_value();
         // With your own lyrics the voice goes as Suno's own setting; a described song takes it as style words.
@@ -339,8 +278,8 @@ impl App {
         request.instrumental = instrumental;
         request.vocal_gender = if simple || instrumental { None } else { create::vocal_gender(voice_choice) };
         request.max_mode = window.max_mode.get_value();
-        request.weirdness = weirdness;
-        request.style_influence = influence;
+        request.weirdness = window.weirdness.value();
+        request.style_influence = window.influence.value();
         request.variety = chosen_variety(&model, window.variety.get_selection().unwrap_or(0) as usize);
         request.mumble = !simple && !instrumental && window.mumble.get_value();
         request.use_personalization = window.my_taste.get_value();
@@ -349,14 +288,14 @@ impl App {
         // Length goes with your own lyrics, on the models with Variety (v6 and later), as Suno's form offers it.
         request.length = if simple || model.variety_default().is_none() { None } else { chosen_length(window.length.get_selection().unwrap_or(0) as usize) };
         if request.mumble && !model.takes_mumble() {
-            speech::say(&t("The model you chose can't mumble. Choose v4.5+ or newer, or untick Mumble."));
+            wrong(&window.mumble, &t("The model you chose can't mumble. Choose v4.5+ or newer, or untick Mumble."));
             return None;
         }
         let typed = window.persona_id.get_value().trim().to_string();
         request.persona_id = if typed.is_empty() { Self::persona_at(&self.create_choices.personas, &window.persona) } else { Some(typed) };
         request.workspace_id = crate::making::workspace_at(&self.create_choices.workspaces, &window.workspace);
         if let Some(problem) = request.check_lengths(model.limits()) {
-            speech::say(&problem);
+            speech::say_error(&problem);
             return None;
         }
         if self.config.current.last_model != model.external_key {
@@ -371,14 +310,11 @@ impl App {
         let Some(window) = self.create else { return };
         let has = |b: &TextCtrl| !b.get_value().trim().is_empty();
         let Some(mode) = create::create_mode(has(&window.lyrics), has(&window.description), window.instrumental.get_value(), window.mumble.get_value()) else {
-            speech::say(&t("Describe the song, or put your own words in the Lyrics box."));
-            window.description.set_focus();
-            return;
+            return wrong(&window.description, &t("Describe the song, or put your own words in the Lyrics box."));
         };
         let midi = window.midi.get_value().trim().to_string();
         if !midi.is_empty() && mode == Mode::Custom {
-            speech::say(&t("A MIDI melody goes with a description. Empty the Lyrics box, or choose No MIDI file."));
-            return;
+            return wrong(&window.midi, &t("A MIDI melody goes with a description. Empty the Lyrics box, or choose No MIDI file."));
         }
         self.start_songs(mode, (!midi.is_empty()).then(|| std::path::PathBuf::from(midi)));
     }
@@ -390,18 +326,13 @@ impl App {
             return;
         }
         if let Some(path) = midi.as_ref().filter(|p| !p.is_file()) {
-            speech::say(&tf("There's no MIDI file at {0}.", &[&path.display()]));
-            window.midi.set_focus();
-            return;
+            return wrong(&window.midi, &tf("There's no MIDI file at {0}.", &[&path.display()]));
         }
         let Some((request, model)) = self.build_request(&window, mode) else { return };
         let chosen = |choice: &Choice| choice.get_selection().unwrap_or(0) as usize;
         let takes = match request.takes(chosen(&window.takes), chosen(&window.vary_takes), &model) {
             Ok(takes) => takes,
-            Err(problem) => {
-                speech::say(&problem);
-                return;
-            }
+            Err(problem) => return wrong(&window.vary_takes, &problem),
         };
         let count = takes.len() as i64;
         speech::say(&match count {
@@ -442,9 +373,7 @@ impl App {
         let Some(window) = self.create else { return };
         let topic = window.topic.get_value().trim().to_string();
         if topic.is_empty() {
-            speech::say(&t("Type a topic first."));
-            window.topic.set_focus();
-            return;
+            return wrong(&window.topic, &t("Type a topic first."));
         }
         speech::say(&t("Writing lyrics."));
         self.net.send(Command::WriteLyrics { topic, form: CREATE });
@@ -456,7 +385,7 @@ impl App {
         if !before.trim().is_empty() {
             self.create_words_before = Some(before);
         }
-        window.lyrics.set_value(&text.replace("\r\n", "\n").replace('\n', "\r\n"));
+        window.lyrics.set_value(&box_lines(text));
     }
 
     pub(crate) fn lyrics_written(&mut self, title: Option<String>, text: String) {
@@ -478,7 +407,7 @@ impl App {
                 window.lyrics.set_value(&words);
                 speech::say(&t("Your words are back in the Lyrics box."));
             }
-            None => speech::say(&t("There are no earlier words to go back to.")),
+            None => speech::say_error(&t("There are no earlier words to go back to.")),
         }
     }
 }
@@ -488,9 +417,7 @@ impl App {
         let Some(window) = self.shown_create() else { return };
         let style = window.style.get_value().trim().to_string();
         if style.is_empty() {
-            speech::say(&t("Type a style first, even a word or two."));
-            window.style.set_focus();
-            return;
+            return wrong(&window.style, &t("Type a style first, even a word or two."));
         }
         let instrumental = window.instrumental.get_value();
         let lyrics = (!instrumental).then(|| window.lyrics.get_value()).filter(|l| !l.trim().is_empty());
@@ -513,14 +440,19 @@ impl App {
         self.net.send(Command::StyleIdeas { form: CREATE });
     }
 
-    /// Style ideas from Suno; Enter puts one in the Style box.
+    /// Style ideas from Suno; the one chosen goes in the Style box.
     pub(crate) fn style_ideas_loaded(&mut self, ideas: Vec<String>, form: FormId) {
         let Some(target) = self.style_box(form) else { return };
         if ideas.is_empty() {
             speech::say(&t("Suno has no style ideas right now."));
             return;
         }
-        if let Some(i) = dialogs::pick(&self.frame, &t("Style ideas. Enter puts one in the Style box."), &ideas) {
+        let (title, label, ok_text) = (t("Style ideas"), t("Styles"), t("Use this style"));
+        let chosen = match self.create.filter(|_| form == CREATE) {
+            Some(window) => dialogs::pick(&window.dialog, &title, &label, &ok_text, &ideas),
+            None => dialogs::pick(&self.frame, &title, &label, &ok_text, &ideas),
+        };
+        if let Some(i) = chosen {
             target.set_value(&ideas[i]);
             speech::say(&tf("Style: {0}", &[&ideas[i]]));
         }
@@ -532,15 +464,11 @@ impl App {
         let Some(window) = self.shown_create() else { return };
         let lyrics = window.lyrics.get_value();
         if lyrics.trim().is_empty() {
-            speech::say(&t("Put lyrics in the Lyrics box first. Write lyrics makes some from a topic."));
-            window.lyrics.set_focus();
-            return;
+            return wrong(&window.lyrics, &t("Put lyrics in the Lyrics box first. Write lyrics makes some from a topic."));
         }
         let instruction = window.cowrite.get_value().trim().to_string();
         if instruction.is_empty() {
-            speech::say(&t("Say what to change, for example: make the chorus rhyme."));
-            window.cowrite.set_focus();
-            return;
+            return wrong(&window.cowrite, &t("Say what to change, for example: make the chorus rhyme."));
         }
         speech::say(&t("Rewriting the lyrics."));
         self.net.send(Command::Cowrite { lyrics, instruction, title: window.title.get_value(), style: window.style.get_value(), form: CREATE });
@@ -550,7 +478,7 @@ impl App {
     pub(crate) fn cowritten(&mut self, text: String, form: FormId) {
         if form != CREATE {
             if let Some(lyrics) = self.form_box(form) {
-                lyrics.set_value(&text.replace('\n', "\r\n"));
+                lyrics.set_value(&box_lines(&text));
                 speech::say(&t("New lyrics are in the Lyrics box. Back to the original words undoes it."));
             }
             return;
@@ -564,47 +492,53 @@ impl App {
         self.net.send(Command::LyricsDrafts { form: CREATE });
     }
 
-    /// Drafts from Suno's lyrics editor. The first line saves the Lyrics box as a new draft; Enter on a draft
-    /// offers putting it in the Lyrics box, saving the Lyrics box into it, renaming and deleting.
+    /// Drafts from Suno's lyrics editor. The first line saves the Lyrics box as a new draft; choosing a draft offers
+    /// putting it in the Lyrics box, saving the Lyrics box into it, renaming and deleting. Escape there goes back to
+    /// the list of drafts.
     pub(crate) fn lyrics_drafts_loaded(&mut self, drafts: Vec<LyricsDraft>) {
         let Some(window) = self.create else { return };
         let mut lines = vec![t("Save the Lyrics box as a new draft...")];
         lines.extend(drafts.iter().map(LyricsDraft::spoken_text));
-        let title = if drafts.is_empty() {
-            t("Lyrics drafts. You have none on Suno yet.")
-        } else {
-            plural(drafts.len() as i64, "Lyrics drafts. {0} draft; Enter on one for what to do with it.", "Lyrics drafts. {0} drafts; Enter on one for what to do with it.")
-        };
-        let Some(chosen) = dialogs::pick(&window.dialog, &title, &lines) else { return };
-        let Some(draft) = chosen.checked_sub(1).and_then(|i| drafts.get(i)).cloned() else {
-            self.new_lyrics_draft(&window);
-            return;
-        };
+        let label = if drafts.is_empty() { t("You have no drafts on Suno yet.") } else { plural(drafts.len() as i64, "{0} draft", "{0} drafts") };
+        while let Some(chosen) = dialogs::pick(&window.dialog, &t("Lyrics drafts"), &label, &t("Choose"), &lines) {
+            let Some(draft) = chosen.checked_sub(1).and_then(|i| drafts.get(i)) else { return self.new_lyrics_draft(&window) };
+            if self.lyrics_draft_actions(&window, draft.clone()) {
+                return;
+            }
+        }
+    }
+
+    /// What can be done with a draft, and doing it; false when nothing was chosen.
+    fn lyrics_draft_actions(&mut self, window: &CreateWindow, draft: LyricsDraft) -> bool {
         let actions = [t("Put it in the Lyrics box"), t("Save the Lyrics box into it"), t("Rename..."), t("Delete...")];
-        match dialogs::pick(&window.dialog, &draft.spoken_text(), &actions) {
+        match dialogs::pick(&window.dialog, &draft.spoken_text(), &t("What to do with it"), &t("Choose"), &actions) {
             Some(0) => self.net.send(Command::DraftText { draft, form: CREATE }),
-            Some(1)
-                if self.lyrics_to_save(&window)
-                    && dialogs::confirm(&window.dialog, &tf("Replace the words in the draft {0} with the Lyrics box?", &[&draft.name()]), &t("Lyrics drafts")) =>
-            {
+            Some(1) => {
+                if !self.lyrics_to_save(window) || !dialogs::confirm(&window.dialog, &tf("Replace the words in the draft {0} with the Lyrics box?", &[&draft.name()]), &t("Lyrics drafts")) {
+                    return false;
+                }
                 self.net.send(Command::SaveDraft { draft, lyrics: window.lyrics.get_value() });
             }
             Some(2) => {
-                let mut fields = [form::Field { label: "_Name", value: form::Value::Text { value: draft.title.clone(), multiline: false, max_len: 200 } }];
-                if form::show(&window.dialog, &tf("Rename {0}", &[&draft.name()]), "", &t("Rename"), &mut fields) && !fields[0].text().is_empty() {
-                    self.net.send(Command::RenameDraft { draft, title: fields[0].text() });
-                }
+                let fields = vec![Field::line("_Name", &draft.title, 200)];
+                let named = form::needs(0, t("Give the draft a name."));
+                let Some(fields) = form::show(&window.dialog, &tf("Rename {0}", &[&draft.name()]), "", &t("Rename"), fields, named) else { return false };
+                self.net.send(Command::RenameDraft { draft, title: fields[0].text() });
             }
-            Some(3) if dialogs::confirm(&window.dialog, &tf("Delete the draft {0} from Suno? This can't be undone.", &[&draft.name()]), &t("Delete draft")) => {
+            Some(3) => {
+                if !dialogs::confirm(&window.dialog, &tf("Delete the draft {0} from Suno? This can't be undone.", &[&draft.name()]), &t("Delete draft")) {
+                    return false;
+                }
                 self.net.send(Command::DeleteDraft { draft });
             }
-            _ => {}
+            _ => return false,
         }
+        true
     }
 
     fn lyrics_to_save(&self, window: &CreateWindow) -> bool {
         if window.lyrics.get_value().trim().is_empty() {
-            speech::say(&t("The Lyrics box is empty, so there's nothing to save."));
+            speech::say_error(&t("The Lyrics box is empty, so there's nothing to save."));
             return false;
         }
         true
@@ -614,8 +548,8 @@ impl App {
         if !self.lyrics_to_save(window) {
             return;
         }
-        let mut fields = [form::Field { label: "_Draft name", value: form::Value::Text { value: window.title.get_value().trim().to_string(), multiline: false, max_len: 200 } }];
-        if form::show(&window.dialog, &t("Save as a new draft"), &t("Saves the Lyrics box to Suno as a lyrics draft."), &t("Save"), &mut fields) {
+        let fields = vec![Field::line("_Draft name", window.title.get_value().trim(), 200)];
+        if let Some(fields) = form::show(&window.dialog, &t("Save as a new draft"), &t("Saves the Lyrics box to Suno as a lyrics draft."), &t("Save"), fields, form::fine) {
             self.net.send(Command::NewDraft { title: fields[0].text(), lyrics: window.lyrics.get_value() });
         }
     }
@@ -652,12 +586,8 @@ impl App {
         window.length.set_selection(create::length_position(meta.gen_duration) as u32);
         // A slider the song doesn't say goes back to Let Suno choose.
         let [weirdness, influence, _] = meta.sliders();
-        for (value, slider, let_suno) in [(weirdness, window.weirdness, window.suno_weirdness), (influence, window.influence, window.suno_influence)] {
-            if let Some(v) = value {
-                slider.set_value(v as i32);
-            }
-            let_suno.set_value(value.is_none());
-        }
+        window.weirdness.show(weirdness);
+        window.influence.show(influence);
         // The persona list starts with No persona, so a persona's place is one more than its index. A persona ID
         // typed before would go first, so it's cleared.
         let persona = text(&meta.persona_id);

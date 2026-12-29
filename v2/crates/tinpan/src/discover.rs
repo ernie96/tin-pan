@@ -10,9 +10,10 @@ use tinpan_core::i18n::{plural, t, tf};
 use tinpan_core::link::read_song_link;
 use wxdragon::prelude::*;
 
+use crate::form::{self, Field};
 use crate::net::Command;
 use crate::views::{DISCOVER, View, ViewKey};
-use crate::{App, dialogs, form, speech};
+use crate::{App, dialogs, speech};
 
 /// The id given to a contest that has no song, so it can still be listed.
 pub(crate) const NO_SONG: &str = "tinpan-contest-without-song-";
@@ -29,14 +30,21 @@ pub fn first_views() -> Vec<View> {
 }
 
 impl App {
-    /// The Discover menu's Explore, From people I follow and Contests: that list, loaded and said.
-    pub(crate) fn open_discover(&mut self, key: &ViewKey) {
-        let Some(index) = self.sections[DISCOVER].views.iter().position(|v| v.key == *key) else { return };
-        self.show_tab(DISCOVER);
-        self.sections[DISCOVER].selector.set_selection(index as u32, true);
-        self.view_chosen(DISCOVER, index, true);
-        if self.sections[DISCOVER].view().loaded {
-            let text = self.view_count_text(self.sections[DISCOVER].view());
+    /// A list the menus open by name (Trending, Explore, Listen history): shown in its tab, loaded and said.
+    pub(crate) fn open_list(&mut self, tab: usize, key: &ViewKey) {
+        let Some(index) = self.sections[tab].views.iter().position(|v| v.key == *key) else { return };
+        if key.is_on_suno() && !self.signed_in_or_say() {
+            return;
+        }
+        // Chosen before its tab shows: showing a tab loads its chosen list, so this one, and only once.
+        let section = &mut self.sections[tab];
+        section.selector.set_selection(index as u32, true);
+        section.shown = index;
+        section.refresh(Select::Start);
+        let already_loaded = section.view().loaded;
+        self.show_tab(tab);
+        if already_loaded {
+            let text = self.view_count_text(self.sections[tab].view());
             speech::say(&text);
         }
     }
@@ -153,13 +161,10 @@ impl App {
         if !self.signed_in_or_say() {
             return;
         }
-        let mut fields = [form::Field { label: "_Handle: the name after suno.com/@, or the whole link", value: form::Value::Text { value: String::new(), multiline: false, max_len: 200 } }];
-        if !form::show(&self.frame, &t("Find a creator"), &t("Shows a Suno creator's songs, newest first."), &t("Find"), &mut fields) {
-            return;
-        }
-        let handle = creator_handle(&fields[0].text());
-        if !handle.is_empty() {
-            self.net.send(Command::Creator { handle });
+        let fields = vec![Field::line("_Handle: the name after suno.com/@, or the whole link", "", 200)];
+        let named = |fields: &[Field]| if creator_handle(&fields[0].text()).is_empty() { Err((0, t("Type the creator's handle, or paste a link to their page."))) } else { Ok(()) };
+        if let Some(fields) = form::show(&self.frame, &t("Find a creator"), &t("Shows a Suno creator's songs, newest first."), &t("Find"), fields, named) {
+            self.net.send(Command::Creator { handle: creator_handle(&fields[0].text()) });
         }
     }
 
@@ -168,14 +173,11 @@ impl App {
         if !self.signed_in_or_say() {
             return;
         }
-        let mut fields = [form::Field { label: "_Search for", value: form::Value::Text { value: String::new(), multiline: false, max_len: 256 } }];
-        if !form::show(&self.frame, &t("Search Suno"), &t("Finds songs from everyone on Suno, not only yours. They open as a list in the Discover tab."), &t("Search"), &mut fields) {
-            return;
-        }
-        let term = fields[0].text().trim().to_string();
-        if !term.is_empty() {
+        let fields = vec![Field::line("_Search for", "", 256)];
+        let intro = t("Finds songs from everyone on Suno, not only yours. They open as a list in the Discover tab.");
+        if let Some(fields) = form::show(&self.frame, &t("Search Suno"), &intro, &t("Search"), fields, form::needs(0, t("Type what to search for."))) {
             speech::say(&t("Searching."));
-            self.net.send(Command::SearchSuno { term });
+            self.net.send(Command::SearchSuno { term: fields[0].text() });
         }
     }
 
@@ -185,13 +187,10 @@ impl App {
             return;
         }
         let copied = Clipboard::get().get_text().filter(|text| read_song_link(text).is_some()).unwrap_or_default();
-        let mut fields = [form::Field { label: "_Link to the song", value: form::Value::Text { value: copied, multiline: false, max_len: 2000 } }];
-        let mut link = None;
-        let accepted = form::show_checked(&self.frame, &t("Open a Suno link"), &t("Paste a link to a Suno song. It opens as a list in the Discover tab."), &t("Open"), &mut fields, |fields| {
-            link = read_song_link(&fields[0].text());
-            if link.is_some() { Ok(()) } else { Err(t("That isn't a link to a Suno song.")) }
-        });
-        if let Some(link) = link.filter(|_| accepted) {
+        let fields = vec![Field::line("_Link to the song", &copied, 2000)];
+        let is_link = |fields: &[Field]| if read_song_link(&fields[0].text()).is_some() { Ok(()) } else { Err((0, t("That isn't a link to a Suno song."))) };
+        let fields = form::show(&self.frame, &t("Open a Suno link"), &t("Paste a link to a Suno song. It opens as a list in the Discover tab."), &t("Open"), fields, is_link);
+        if let Some(link) = fields.and_then(|fields| read_song_link(&fields[0].text())) {
             self.net.send(Command::OpenLink { link });
         }
     }
@@ -208,14 +207,14 @@ impl App {
             return;
         }
         let text = comments.iter().map(Comment::spoken_text).collect::<Vec<_>>().join("\n\n");
-        dialogs::show_document(&self.frame, &tf("Comments on {0} ({1})", &[&song.display_title(), &comments.len()]), &text);
+        dialogs::show_document(&self.frame, &song.display_title(), &plural(comments.len() as i64, "{0} comment", "{0} comments"), &text);
     }
 
     pub(crate) fn write_comment(&mut self) {
         self.with_song(|app, song| {
-            let mut fields = [form::Field { label: "_Comment", value: form::Value::Text { value: String::new(), multiline: true, max_len: 1000 } }];
+            let fields = vec![Field::lines("_Comment", "", 1000)];
             let title = tf("Comment on {0}", &[&song.display_title()]);
-            if form::show(&app.frame, &title, &t("Comments are public on Suno."), &t("Post"), &mut fields) && !fields[0].text().is_empty() {
+            if let Some(fields) = form::show(&app.frame, &title, &t("Comments are public on Suno."), &t("Post"), fields, form::needs(0, t("Type the comment first."))) {
                 app.net.send(Command::PostComment { clip_id: song.id, text: fields[0].text() });
             }
         });

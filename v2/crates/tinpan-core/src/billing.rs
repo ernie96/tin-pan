@@ -173,10 +173,14 @@ impl BillingInfo {
         key.contains("premier") || name.contains("premier")
     }
 
+    /// The credits left, in all.
+    pub fn credits_left_text(&self) -> String {
+        plural(self.total_credits_left.unwrap_or(0), "{0:N0} credit left.", "{0:N0} credits left.")
+    }
+
     /// F2: total credits, then where they come from.
     pub fn credits_text(&self) -> String {
-        let total = self.total_credits_left.unwrap_or(0);
-        let mut text = plural(total, "{0:N0} credit left.", "{0:N0} credits left.");
+        let mut text = self.credits_left_text();
         match (self.monthly_limit.filter(|l| *l > 0), self.monthly_usage) {
             (Some(limit), Some(used)) => {
                 let left = (limit - used).max(0);

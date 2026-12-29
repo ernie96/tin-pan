@@ -20,8 +20,16 @@ use std::cell::Cell;
 mod anyaudio;
 mod convert;
 mod download;
+#[cfg(not(windows))]
+mod lame;
 mod upload;
 pub mod song_source;
+pub mod speed;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod splitter;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod stems;
+mod tempo;
 
 /// What a voice persona will be called and say about itself, kept while Suno checks the voice.
 #[derive(Debug, Clone)]
@@ -32,6 +40,7 @@ pub struct VoiceDetails {
 }
 
 pub use anyaudio::AnyAudioUpload;
+pub use tempo::TempoAndKey;
 use download::{after_download, clean, download, download_all};
 use upload::{rendered_clip, upload_song};
 
@@ -205,8 +214,11 @@ pub enum Command {
     SaveDraft { draft: LyricsDraft, lyrics: String },
     RenameDraft { draft: LyricsDraft, title: String },
     DeleteDraft { draft: LyricsDraft },
-    /// Detects BPM from downbeats analysis
-    DetectBpm { clip_id: String, title: String },
+    /// Splits a song into stems on this computer.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    MakeStems(Box<stems::StemJob>),
+    /// Finds a song's tempo and key, in its downloaded `file` if it has one.
+    TempoAndKey { clip: Box<SunoClip>, file: Option<PathBuf> },
     /// Checks C2PA credentials on a file
     CheckWatermark { path: PathBuf },
     /// Losslessly strips C2PA credentials from a file
@@ -349,7 +361,10 @@ pub enum Response {
     SongsStarted { clips: Vec<SunoClip>, job: bool },
     /// A song's words for its Cover form: empty when it has none, None when they didn't load.
     CoverLyrics { clip: Box<SunoClip>, lyrics: Option<String> },
-    BpmDetected { title: String, bpm: Option<u32> },
+    TempoAndKey { title: String, found: TempoAndKey },
+    /// Whether the stems were made, rather than stopped.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    StemsMade { title: String, made: Result<bool, Error> },
     WatermarkChecked { verdict: Result<tinpan_core::c2pa::WatermarkVerdict, Error> },
     /// `path`: the file it was asked for. `copy`: the one without the watermark, beside it; None when there was none.
     WatermarkStripped { title: String, path: PathBuf, copy: Result<Option<PathBuf>, Error> },
@@ -464,6 +479,14 @@ impl Network {
         Self::start_with(|| {})
     }
 
+    /// With no thread behind it: commands go nowhere and nothing comes back. For showing windows without an account.
+    #[cfg(debug_assertions)]
+    pub fn offline() -> Self {
+        let (commands, _) = mpsc::channel();
+        let (_, responses) = mpsc::channel();
+        Self { commands: Commands(commands), responses, generation: Cell::new(0), asked: Cell::new(0) }
+    }
+
     /// As `start`, and calls `wake` after each response is ready to read. The phone apps wait on it; the
     /// desktop window looks for responses on its own.
     pub fn start_with(wake: impl Fn() + Send + Sync + 'static) -> Self {
@@ -471,6 +494,7 @@ impl Network {
         let (outbox, responses) = mpsc::channel();
         let outbox = Outbox { responses: outbox, wake: Arc::new(wake) };
         let mut generation = 0u64;
+        thread::spawn(upload::clear_left_behind);
         thread::spawn(move || {
             let client = clerk::http_client();
             let mut api = Arc::new(SunoApi::new(client.clone()));
@@ -541,6 +565,8 @@ impl Network {
                 response,
                 Response::UpdateChecked { .. } | Response::UpdateDownloaded(_) | Response::MessageChecked(_) | Response::ReportSent { .. } | Response::Cleaned { .. } | Response::WatermarkChecked { .. } | Response::WatermarkStripped { .. } | Response::AnyAudioUploaded { .. }
             );
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            let independent = independent || matches!(response, Response::StemsMade { .. });
             (independent || generation == self.generation.get()).then_some((asked, response))
         })
     }
@@ -548,6 +574,10 @@ impl Network {
 
 impl Command {
     fn is_long(&self) -> bool {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        if matches!(self, Command::MakeStems(_)) {
+            return true;
+        }
         // Fetching a song to play (several MB), and lyrics that may need Suno to time them first (up to a minute
         // or more), run apart too, so a like or the next page never waits behind them.
         matches!(
@@ -592,7 +622,7 @@ impl Command {
                 // Files going up, or work Suno takes a while over.
                 | Command::CheckWatermark { .. }
                 | Command::SendReport { .. }
-                | Command::DetectBpm { .. }
+                | Command::TempoAndKey { .. }
         )
     }
 }
@@ -607,6 +637,17 @@ fn for_player(data: Vec<u8>) -> Vec<u8> {
         log::warn!("A song wasn't decoded for playing: {e}");
         data
     })
+}
+
+/// A song's file: the downloaded one, or else as it's fetched for playing.
+fn song_bytes(api: &SunoApi, clip: &SunoClip, file: Option<&std::path::Path>) -> Result<Vec<u8>, Error> {
+    match file {
+        Some(file) => std::fs::read(file).map_err(|e| {
+            log::warn!("Couldn't read a downloaded song: {e}");
+            Error::Io(tf("Couldn't read the file of {0}.", &[&clip.display_title()]))
+        }),
+        None => api.song_audio(clip),
+    }
 }
 
 /// Listen for Credits' next step: the rater profile when Suno wants it, else a task (`ready`, or a new one)
@@ -1195,7 +1236,9 @@ fn run(api: &SunoApi, command: Command, report: &dyn Fn(Response)) -> Vec<Respon
                 vec![api.timed_words(&clip.id).map(|words| Response::Lyrics { text: tinpan_core::lyrics::join_words(&words), clip }).unwrap_or_else(Response::Failed)]
             }
         }
-        Command::DetectBpm { clip_id, title } => vec![api.downbeats_bpm(&clip_id).map(|bpm| Response::BpmDetected { title, bpm }).unwrap_or_else(Response::Failed)],
+        Command::TempoAndKey { clip, file } => tempo::find(api, &clip, file),
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        Command::MakeStems(job) => vec![Response::StemsMade { title: job.clip.display_title(), made: stems::make_stems(api, &job) }],
         Command::CheckWatermark { path } => {
             let verdict = tinpan_core::c2pa::detect_watermark(&tinpan_core::update::client(), &path);
             vec![Response::WatermarkChecked { verdict }]

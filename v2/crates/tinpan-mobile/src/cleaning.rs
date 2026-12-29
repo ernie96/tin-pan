@@ -34,9 +34,11 @@ const CHECKS: [&str; 9] = [
     "cleanup_master",
 ];
 
-/// The desktop's slider ranges: smoothing in milliseconds, widening in tenths, excite and loudness in dB.
+/// The desktop's slider ranges: smoothing in milliseconds, widening in percent, excite and loudness in dB.
 const SMOOTH_MS: (f64, f64) = (20.0, 300.0);
-const WIDEN_TENTHS: (f64, f64) = (0.0, 20.0);
+const WIDEN_PERCENT: (f64, f64) = (0.0, 200.0);
+/// How the widening was kept before 3.0, in tenths; read until Settings is saved again.
+const WIDEN_TENTHS: &str = "cleanup_widen_tenths";
 const EXCITE_DB: (f64, f64) = (-12.0, 0.0);
 const MASTER_LUFS: (f64, f64) = (-23.0, -6.0);
 
@@ -63,7 +65,8 @@ pub fn config(kept: &Value, files_dir: &std::path::Path) -> CleanupConfig {
     c.master = flag("cleanup_master", c.master);
     let within = |v: f64, (low, high): (f64, f64)| v.clamp(low, high).round();
     c.smooth_ms = number(kept, "cleanup_smooth_ms").map_or(c.smooth_ms, |v| within(v, SMOOTH_MS));
-    c.widen_amount = number(kept, "cleanup_widen_tenths").map_or(c.widen_amount, |v| within(v, WIDEN_TENTHS) / 10.0);
+    let percent = number(kept, "cleanup_widen_percent").or_else(|| number(kept, WIDEN_TENTHS).map(|v| v * 10.0));
+    c.widen_amount = percent.map_or(c.widen_amount, |v| within(v, WIDEN_PERCENT) / 100.0);
     c.excite_db = number(kept, "cleanup_excite_db").map_or(c.excite_db, |v| within(v, EXCITE_DB));
     c.master_lufs = number(kept, "cleanup_master_lufs").map_or(c.master_lufs, |v| within(v, MASTER_LUFS));
     // A plain name only (the app keeps it under that name): never a way out of the folder.
@@ -86,7 +89,7 @@ pub fn saved(values: &Value, current: &Value) -> Value {
     let chosen = config(values, nowhere);
     let numbers = [
         ("cleanup_smooth_ms", values, chosen.smooth_ms, was.smooth_ms),
-        ("cleanup_widen_tenths", values, chosen.widen_amount * 10.0, was.widen_amount * 10.0),
+        ("cleanup_widen_percent", values, (chosen.widen_amount * 100.0).round(), (was.widen_amount * 100.0).round()),
         ("cleanup_excite_db", values, chosen.excite_db, was.excite_db),
         ("cleanup_master_lufs", values, chosen.master_lufs, was.master_lufs),
     ];
@@ -108,7 +111,7 @@ pub fn fields(current: &Value) -> Vec<Value> {
         "fields": {
             "cleanup_debuzz": recommended.debuzz, "cleanup_gate": recommended.gate, "cleanup_smooth": recommended.smooth,
             "cleanup_smooth_ms": recommended.smooth_ms.to_string(), "cleanup_widen": recommended.widen,
-            "cleanup_widen_tenths": (recommended.widen_amount * 10.0).to_string(), "cleanup_excite": recommended.excite,
+            "cleanup_widen_percent": (recommended.widen_amount * 100.0).round().to_string(), "cleanup_excite": recommended.excite,
             "cleanup_excite_db": recommended.excite_db.to_string(), "cleanup_match": recommended.matching,
             "cleanup_match_reference": recommended.match_reference,
             "cleanup_master": recommended.master, "cleanup_master_lufs": recommended.master_lufs.to_string(),
@@ -117,17 +120,17 @@ pub fn fields(current: &Value) -> Vec<Value> {
         "said": t("Clean-up steps set to sunscreen's recommended ones."),
     });
     vec![
-        json!({ "kind": "heading", "label": t("Clean-up (sunscreen)") }),
+        json!({ "kind": "heading", "label": t("Clean-up") }),
         json!({ "kind": "note", "label": tf("sunscreen {0}, by Alan Bradburne (MIT license), cleans up on this phone; nothing is uploaded. The result is always a 24-bit WAV, named like the download with (clean) added.", &[&tinpan_core::cleanup::VERSION]) }),
         check("cleanup_after_download", "Clean up after Download MP3, Download WAV and Download all", c.after_download),
         check("cleanup_keep_original", "Keep the downloaded file next to the cleaned-up WAV", c.keep_original),
-        json!({ "kind": "heading", "label": t("Clean-up steps:") }),
+        json!({ "kind": "heading", "label": t("Clean-up steps") }),
         check("cleanup_debuzz", "Remove the decoder buzz", c.debuzz),
         check("cleanup_gate", "Only remove haze you can hear (hearing model)", c.gate),
         check("cleanup_smooth", "Steady the flutter of what is left", c.smooth),
         amount("cleanup_smooth_ms", "Flutter smoothing window, milliseconds (sunscreen uses 85)", c.smooth_ms),
         check("cleanup_widen", "Widen the highs", c.widen),
-        amount("cleanup_widen_tenths", "Widening amount in tenths (10 matches the rest of the track, 5 is half)", c.widen_amount * 10.0),
+        amount("cleanup_widen_percent", "Widening amount, percent (100 matches the rest of the track, 50 is half)", c.widen_amount * 100.0),
         check("cleanup_excite", "Rebuild the top octave above the MP3 cut-off (excite)", c.excite),
         amount("cleanup_excite_db", "Top octave level, dB below the natural slope (sunscreen uses -3)", c.excite_db),
         check("cleanup_match", "Match the tone of commercial masters", c.matching),
@@ -235,9 +238,11 @@ mod tests {
         assert!(config(&json!({ "cleanup_match_reference": "../x" }), std::path::Path::new("files")).match_reference.is_empty(), "no way out of the folder");
         assert_eq!(saved(&json!({ "cleanup_match_reference": " Song.mp3 " }), &kept)["cleanup_match_reference"], "Song.mp3");
         assert_eq!((c.smooth_ms, c.widen_amount, c.master_lufs, c.excite_db), (300.0, 0.5, -9.0, -3.0));
-        let values = json!({ "cleanup_after_download": false, "cleanup_debuzz": true, "cleanup_smooth_ms": "nonsense", "cleanup_excite_db": "-6" });
+        let values = json!({ "cleanup_after_download": false, "cleanup_debuzz": true, "cleanup_smooth_ms": "nonsense", "cleanup_widen_percent": "35", "cleanup_excite_db": "-6" });
         let out = saved(&values, &kept);
         assert_eq!((&out["cleanup_after_download"], &out["cleanup_smooth_ms"], &out["cleanup_excite_db"]), (&json!(false), &json!("300"), &json!("-6")));
+        assert_eq!((&out["cleanup_widen_percent"], config(&out, std::path::Path::new("")).widen_amount), (&json!("35"), 0.35));
+        assert_eq!(saved(&json!({}), &kept)["cleanup_widen_percent"], "50", "kept in tenths before 3.0");
         let form = fields(&kept);
         assert!(form.iter().all(|f| !f["label"].as_str().unwrap_or("").contains('_')));
         assert_eq!(form.last().unwrap()["fill"]["fields"]["cleanup_smooth_ms"], "85");

@@ -21,7 +21,8 @@ There is no Play Store listing. You install the APK yourself:
 
 - The top line is what Tin Pan last said. Your screen reader reads it when it changes.
 - Below it is your library, or the list you opened. Double-tap a song to play it.
-- Below the list are the player buttons: previous, play or pause, next, back 10 seconds, stop and forward 10 seconds.
+- Below the list is the song that's playing or paused. Double-tap it to hear how far in it is.
+- Below that are the player buttons: previous, play or pause, next, back 10 seconds, stop and forward 10 seconds.
   Songs keep playing with the screen off, and the lock screen and a headset's buttons work too.
 - A song's actions (Like, Download, Lyrics, Make from it and the rest) are in your screen reader's actions menu.
   They also come up when you double-tap and hold the song.
@@ -29,12 +30,12 @@ There is no Play Store listing. You install the APK yourself:
 
 ## The three menus
 
-- Navigation, the button at the top left: your library, playlists, the trash, personas, searching your
-  songs and all of Suno, Trending, Explore, contests, listen history, hooks and notifications.
-- Make, at the top right: Create a song, uploading, voices, speech, sounds, custom models, Lyrics mashup,
-  community styles, new playlists, the watermark tools, and cleaning up a song file.
-- More options, the phone's own menu button at the top right: Playback, Download all, the marked songs,
-  exporting the catalog, your account and credits, Listen for credits, Settings, help, reports, contact, donate,
+- Navigation, the button at the top left: your library, searching and filtering it, playlists, listen history and
+  the trash; then Trending, the people you follow, Explore, contests, hooks, searching all of Suno, and notifications.
+- Make, at the top right: Create a song, uploading, speech, sounds, Lyrics mashup, your personas, voices and custom
+  models, community styles, new playlists, cleaning up a song file, and the watermark tools.
+- More options, the phone's own menu button at the top right, in groups: Playback; the marked songs; Download all and
+  exporting the catalog; your credits, plan and Listen for credits; and Settings, help, reports, contact, donate,
   Check for updates, and Sign in or out.
 
 Help for here, in More options, says how to use the screen you're on.
@@ -42,7 +43,8 @@ Help for here, in More options, says how to use the screen you're on.
 ## Tabs
 
 Create a song and whatever you make from a song open as tabs. Make from it covers extend, cover, remaster and
-the others. Make speech and Make sounds open as tabs too. The tabs are in a bar at the bottom of the screen, after
+the others. The longer forms have headings (Lyrics, Style, Model and voice), so your screen reader can go from one part
+to the next. Make speech and Make sounds open as tabs too. The tabs are in a bar at the bottom of the screen, after
 the list's own button.
 
 A tab stays open after you send it, so you can change something and make another variation. Several can be making
@@ -69,7 +71,10 @@ come in, or you can clean up a song file with Make, Clean up download.
 ## How it differs from the desktop
 
 - There are no keyboard shortcuts. Everything is in the menus and a song's actions.
-- The audio output, the second output and switching between them are in Playback, in More options.
+- The audio output, the second output and switching between them are in Playback, in More options. So are the playback
+  speed and the sleep timer.
+- There's no list of downloaded songs. Your phone's own music player has them, from the Music folder.
+- The app is always dark. It doesn't follow the phone's light setting.
 - Check for updates opens the release page for a new version, as the desktop does where it can't update itself. A
   release only counts for the phone when it has a `TinPan.apk`.
 - The message about Tin Pan, when there is one, shows once when the app starts, as on the desktop.

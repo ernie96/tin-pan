@@ -6,7 +6,8 @@ import UIKit
 /// or the screen locked; the lock screen, Control Center and a headset's buttons work too.
 ///
 /// As on the desktop: songs queued in Up next play after the current one, before the list it came from carries
-/// on; the song and where it was are kept for Resume; and the song's timed lyrics can be read as they're sung.
+/// on; the song and where it was are kept for Resume; the song's timed lyrics can be read as they're sung; and songs
+/// can play slower or faster, or stop by themselves after a while.
 enum Playback {
     static let seekSeconds = 10.0
     private static let songFilesKept = 4
@@ -27,10 +28,16 @@ enum Playback {
 
     /// The song playing, and the list it's playing from: the next and the previous song are that list's.
     private(set) static var playing: String? {
-        didSet { if oldValue != playing { playingChanged?() } }
+        didSet {
+            guard oldValue != playing else { return }
+            playingChanged?()
+            stateChanged?()
+        }
     }
     /// The main screen's list, shown again when the playing song changes: it can say "playing" after it.
     static var playingChanged: (() -> Void)?
+    /// The main screen's line about the song, and its Play or Pause button: another song, or it paused or went on.
+    static var stateChanged: (() -> Void)?
     private static var playingRow: Row?
     private static var playingTitle = ""
     /// The playing song's file; nil once it turned out not to play, and was deleted.
@@ -84,6 +91,8 @@ enum Playback {
             guard let place = event as? MPChangePlaybackPositionCommandEvent else { return }
             player?.seek(to: CMTime(seconds: place.positionTime, preferredTimescale: 1000))
         }
+        // However it paused or went on: here, the lock screen, a headset, a phone call.
+        NotificationCenter.default.addObserver(forName: AVPlayer.rateDidChangeNotification, object: nil, queue: .main) { _ in stateChanged?() }
         // A phone call or Siri pauses the song; it goes on afterwards when the iPhone says it should.
         NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { note in
             guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt, let kind = AVAudioSession.InterruptionType(rawValue: raw) else { return }
@@ -93,8 +102,10 @@ enum Playback {
                 pausedByInterruption = pausedByInterruption || (playing != nil && Date().timeIntervalSince(lastHeardPlaying) < 0.5)
                 keepForResume()
             case .ended:
+                // The sleep timer may have run out during the call.
+                sleepTick()
                 let options = AVAudioSession.InterruptionOptions(rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
-                if pausedByInterruption && options.contains(.shouldResume) && playing != nil && !rating { player?.play() }
+                if pausedByInterruption && options.contains(.shouldResume) && playing != nil && !rating { playNow() }
                 pausedByInterruption = false
             @unknown default: break
             }
@@ -125,6 +136,12 @@ enum Playback {
         // The rows kept here, which may be in no list on screen any more, change with their song.
         case "row":
             for row in queue + [playingRow, wanted].compactMap({ $0 }) where row.id == event.str("id") { row.redraw(event.obj("change") ?? [:]) }
+            // It may have a new title.
+            if let row = playingRow, row.id == event.str("id") {
+                let title = row.clip.str("title")
+                if !title.isEmpty { playingTitle = title }
+                stateChanged?()
+            }
         case "autoplay": picked(event.list("rows"))
         // The page with the next song didn't come: there's nothing to stay awake for.
         case "library_failed": if wanted == nil && !waitingForPicks { letSleep() }
@@ -204,6 +221,10 @@ enum Playback {
         let startAt = resumeAt?.id == id ? resumeAt?.seconds ?? 0 : 0
         resumeAt = nil
         let made = AVPlayer(url: file)
+        // At another speed the song keeps its pitch; this way of doing it is the one meant for music.
+        made.currentItem?.audioTimePitchAlgorithm = .spectral
+        // The sleep timer may be making it quieter.
+        made.volume = player?.volume ?? 1
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: made.currentItem, queue: .main) { _ in
             // Unless a song chosen meanwhile is on its way: that one is next.
@@ -214,11 +235,11 @@ enum Playback {
         player?.pause()
         player = made
         if startAt > 0 { made.seek(to: CMTime(seconds: startAt, preferredTimescale: 1000)) }
-        made.play()
+        playNow()
         letSleep()
-        playing = id
-        playingRow = row
         playingTitle = event.str("title")
+        playingRow = row
+        playing = id
         playingFile = file
         if !wantedQueued {
             from = wantedFrom
@@ -256,7 +277,7 @@ enum Playback {
         guard var shown = MPNowPlayingInfoCenter.default().nowPlayingInfo else { return }
         shown[MPNowPlayingInfoPropertyElapsedPlaybackTime] = position
         shown[MPMediaItemPropertyPlaybackDuration] = length
-        shown[MPNowPlayingInfoPropertyPlaybackRate] = isPlaying ? 1.0 : 0.0
+        shown[MPNowPlayingInfoPropertyPlaybackRate] = Double(player?.rate ?? 0)
         MPNowPlayingInfoCenter.default().nowPlayingInfo = shown
     }
 
@@ -280,6 +301,11 @@ enum Playback {
         guard playing != nil else {
             if !atEnd { Core.say(Core.text("nothing_playing")) }
             return
+        }
+        if atEnd && sleepAtSongEnd {
+            sleepAtSongEnd = false
+            stop()
+            return Core.remember(text("sleep_stopped"))
         }
         if let queued = queue.first(where: { $0.canPlay }) {
             queue.removeAll { $0.id == queued.id }
@@ -418,9 +444,12 @@ enum Playback {
             // At its end with nothing after it on the way (the list's next page didn't load): from the start again.
             if length > 0 && position >= length - 0.5 { player?.seek(to: .zero) }
         }
-        player?.play()
+        playNow()
         return true
     }
+
+    /// Plays at the speed chosen: the player's own `play` is always at the normal one.
+    private static func playNow() { player?.rate = Float(speed) / 100 }
 
     /// The cue that VoiceOver reached the playing song: the desktop's soft 30 ms tick, made here, over the song.
     private static let tick: AVAudioPlayer? = {
@@ -453,12 +482,19 @@ enum Playback {
     /// and nothing starts here, from a headset's button either, until it's closed.
     static var rating = false {
         didSet {
-            guard rating else { return }
-            wanted = nil
-            waitingForPicks = false
-            letSleep()
-            player?.pause()
+            if rating { pauseAndCallOff() }
         }
+    }
+
+    /// What's playing pauses, and a song on its way won't start by itself.
+    private static func pauseAndCallOff() {
+        wanted = nil
+        resumeAt = nil
+        waitingForPicks = false
+        pausedByInterruption = false
+        letSleep()
+        player?.pause()
+        keepForResume()
     }
 
     static func stop(said: Bool = false) {
@@ -467,16 +503,90 @@ enum Playback {
         resumeAt = nil
         from = nil
         fromAt = nil
+        // The song the sleep timer waited for has no end now.
+        sleepAtSongEnd = false
         nothingPlays()
         if said { Core.say(Core.text("stopped")) }
     }
+
+    /// The song playing or paused, by its title, and whether it's playing now; nil for none.
+    static var state: (title: String, playing: Bool)? { playing == nil ? nil : (title: playingTitle, playing: isPlaying) }
 
     /// What's playing: the song and where it is, as the desktop's F3 says it.
     static func nowPlaying() {
         guard playing != nil, player != nil else { return Core.say(Core.text("nothing_playing")) }
         let at = time(position)
         let place = length > 0 ? text("of", at, time(length)) : at
-        Core.say(text(isPlaying ? "playing_at" : "paused_at", playingTitle, place))
+        let placeAndSpeed = speed == normalSpeed ? place : text("at_speed", place, String(speed))
+        Core.say(text(isPlaying ? "playing_at" : "paused_at", playingTitle, placeAndSpeed))
+    }
+
+    // ── Speed and the sleep timer ───────────────────────────────────────
+
+    private static let normalSpeed = 100
+    /// How fast songs play, in percent. It lasts until Tin Pan closes, as on the desktop.
+    private static var speed = normalSpeed
+
+    static func askForSpeeds() -> Json { ["op": "speeds", "now": speed] }
+
+    static func playAt(_ percent: Int, said: String) {
+        speed = percent
+        if isPlaying { playNow() }
+        sayOnceClosed(said)
+    }
+
+    /// Says what was chosen after its list has closed: VoiceOver reading the list under it would cut it off.
+    private static func sayOnceClosed(_ said: String) {
+        DispatchQueue.main.async { Core.say(said) }
+    }
+
+    /// When the sleep timer pauses the song, or that it waits for the song's end.
+    private static var sleepAt: Date?
+    private static var sleepAtSongEnd = false
+    private static var sleepTimer: Timer?
+    /// The sleep timer's song gets quieter over its last seconds.
+    private static let sleepFade = 10.0
+    /// Tin Pan was asleep past the sleep timer's end by more than this, so nothing was playing then.
+    private static let sleptThrough = 5.0
+
+    static func askForSleepTimes() -> Json {
+        var request: Json = ["op": "sleep_times", "song_end": sleepAtSongEnd]
+        if let left = sleepAt?.timeIntervalSinceNow, left > 0 { request["left"] = Int(left.rounded(.up)) }
+        return request
+    }
+
+    /// The sleep timer: in this many seconds, at the end of the song playing, or neither for off.
+    static func sleep(seconds: Int, atSongEnd: Bool, said: String) {
+        sleepTimer?.invalidate()
+        sleepTimer = nil
+        player?.volume = 1
+        sleepAtSongEnd = atSongEnd
+        sleepAt = seconds > 0 ? Date().addingTimeInterval(Double(seconds)) : nil
+        if seconds > 0 {
+            let ticking = Timer(timeInterval: 0.25, repeats: true) { _ in sleepTick() }
+            RunLoop.main.add(ticking, forMode: .common)
+            sleepTimer = ticking
+        }
+        sayOnceClosed(said)
+    }
+
+    /// The song gets quieter over the sleep timer's last seconds, then pauses. Nothing is said, so as not to wake
+    /// anyone; the messages have it.
+    private static func sleepTick() {
+        guard let left = sleepAt?.timeIntervalSinceNow else { return }
+        if left > 0 {
+            player?.volume = Float(min(left / sleepFade, 1))
+            return
+        }
+        sleepTimer?.invalidate()
+        sleepTimer = nil
+        sleepAt = nil
+        // One a phone call paused would go on by itself afterwards, however long the call.
+        if pausedByInterruption || (left > -sleptThrough && (wanted != nil || waitingForPicks || isPlaying)) {
+            pauseAndCallOff()
+            Core.remember(text("sleep_paused"))
+        }
+        player?.volume = 1
     }
 
     private static func time(_ seconds: Double) -> String {

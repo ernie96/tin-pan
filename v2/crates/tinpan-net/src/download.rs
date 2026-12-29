@@ -10,14 +10,15 @@ use tinpan_core::i18n::{plural, t, tf};
 
 use super::{Extras, Response};
 
-/// Where Tin Pan keeps tools it unpacks (sunscreen), the same folder as Tin Pan 1.
-fn native_dir() -> PathBuf {
-    dirs::data_local_dir().unwrap_or_default().join(if cfg!(any(windows, target_os = "macos")) { "Tin Pan" } else { "tin-pan" }).join("native")
+/// A folder for what Tin Pan keeps on this computer but could get again, the same place as Tin Pan 1's: "native" is for
+/// sunscreen, which it unpacks.
+pub(super) fn kept_here(name: &str) -> PathBuf {
+    dirs::data_local_dir().unwrap_or_default().join(if cfg!(any(windows, target_os = "macos")) { "Tin Pan" } else { "tin-pan" }).join(name)
 }
 
 /// Cleans up a downloaded song with sunscreen; the cleaned file, or why it didn't work.
 fn run_cleanup(path: &Path, options: &CleanupConfig) -> Result<PathBuf, Error> {
-    tinpan_core::cleanup::clean(path, options, &native_dir(), crate::song_source::decode_to_wav)
+    tinpan_core::cleanup::clean(path, options, &kept_here("native"), crate::song_source::decode_to_wav)
 }
 
 pub(super) fn clean(title: &str, path: &Path, options: &CleanupConfig) -> Response {

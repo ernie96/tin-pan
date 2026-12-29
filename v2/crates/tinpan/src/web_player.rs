@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 use wxdragon::prelude::*;
 use wxdragon::widgets::{WebView, WebViewUserScriptInjectionTime};
 
+use crate::net::speed::NORMAL;
+
 /// Where a window that does its work unseen is put: far off every screen.
 pub(crate) const OFF_SCREEN: i32 = -20_000;
 
@@ -40,13 +42,18 @@ const BOOT_SCRIPT: &str = r#"
     }).catch(e => { s.sink = 'failed:' + String((e && e.name) || e); });
   };
   window.__tinpanSink = label => { sink = label || ''; if (hooked) applySink(hooked); return 'ok'; };
+  // How fast to play. A new song in the element goes back to its default speed, so that's set too.
+  let speed = parseFloat((location.hash.match(/[#&]cs=([0-9.]+)/) || [])[1]) || 1;
+  const applySpeed = a => { if (a.playbackRate !== speed) { a.preservesPitch = true; a.defaultPlaybackRate = speed; a.playbackRate = speed; } };
+  window.__tinpanSpeed = x => { speed = x; if (hooked) applySpeed(hooked); return 'ok'; };
   const hook = a => {
     if (hooked === a) return;
     hooked = a;
     if (sink) applySink(a);
+    applySpeed(a);
     if (!isNaN(vol)) { a.volume = vol; a.addEventListener('play', () => { if (!started) a.volume = vol; }); }
     const time = () => { s.t = a.currentTime; s.d = a.duration || 0; s.paused = a.paused; };
-    a.addEventListener('playing', () => { started = true; s.state = 'playing'; time(); });
+    a.addEventListener('playing', () => { started = true; s.state = 'playing'; applySpeed(a); time(); });
     a.addEventListener('pause', time);
     a.addEventListener('timeupdate', () => { time(); if (!a.paused && a.currentTime > 0) { started = true; s.state = 'playing'; } });
     a.addEventListener('ended', () => { s.state = 'ended'; });
@@ -92,6 +99,8 @@ pub struct WebPlayer {
     /// The output the page plays on ("" the default), and the one it last said it couldn't use.
     output: String,
     output_failed_for: Option<String>,
+    /// In percent.
+    speed: u32,
 }
 
 impl WebPlayer {
@@ -121,7 +130,7 @@ impl WebPlayer {
         crate::out_of_reach::give_focus_back(&frame, main);
         frame.show(true);
         crate::windows::back_from_player(parent);
-        Self { frame, view, parent: *parent, clip_id: None, started: false, retried: false, since: Instant::now(), position: 0.0, duration: 0.0, paused: false, output: String::new(), output_failed_for: None }
+        Self { frame, view, parent: *parent, clip_id: None, started: false, retried: false, since: Instant::now(), position: 0.0, duration: 0.0, paused: false, output: String::new(), output_failed_for: None, speed: NORMAL }
     }
 
     /// The output songs play on ("" the default). A song playing moves over at once.
@@ -135,6 +144,20 @@ impl WebPlayer {
             let quoted = js_string(name);
             let _ = self.script(&format!("window.__tinpanSink ? window.__tinpanSink({quoted}) : 'none'"));
         }
+    }
+
+    /// How fast songs play, in percent. A song playing changes at once.
+    pub fn set_speed(&mut self, percent: u32) {
+        if percent != self.speed {
+            self.speed = percent;
+            if self.clip_id.is_some() {
+                self.tell_speed();
+            }
+        }
+    }
+
+    fn tell_speed(&self) {
+        let _ = self.script(&format!("window.__tinpanSpeed ? window.__tinpanSpeed({}) : 'none'", f64::from(self.speed) / 100.0));
     }
 
     /// Signing out: the page's Suno sign-in goes with the account's, at once.
@@ -158,8 +181,9 @@ impl WebPlayer {
         let Some(id) = &self.clip_id else { return };
         self.since = Instant::now();
         let output = if self.output.is_empty() { String::new() } else { format!("&co={}", percent_encode(&self.output)) };
+        let speed = f64::from(self.speed) / 100.0;
         crate::signin::browser::clear_legacy_microphone_grant(&self.view);
-        self.view.load_url(&format!("https://suno.com/song/{id}#cv={volume:.2}{output}"));
+        self.view.load_url(&format!("https://suno.com/song/{id}#cv={volume:.2}&cs={speed:.2}{output}"));
         // Loading a page can take the focus; give it back.
         crate::windows::back_from_player(&self.parent);
     }
@@ -215,6 +239,8 @@ impl WebPlayer {
         match kind.as_str() {
             "playing" if !self.started => {
                 self.started = true;
+                // It may have changed while the page was loading, too early to tell it.
+                self.tell_speed();
                 Some(Event::Started)
             }
             "ended" if self.started => {

@@ -11,6 +11,8 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
     private let table = UITableView(frame: .zero, style: .plain)
     private let content = UIView()
     private let playback = UIStackView()
+    private let nowPlaying = UIButton(type: .system)
+    private let playPause = UIButton(type: .system)
     private let tabBar = UIStackView()
     private let tabScroller = UIScrollView()
 
@@ -43,10 +45,12 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         table.register(UITableViewCell.self, forCellReuseIdentifier: "row")
         content.addSubview(table)
         pin(table, in: content)
-        func button(_ text: String, _ action: @escaping () -> Void) -> UIButton {
-            let made = UIButton(type: .system)
+        func button(_ text: String, _ made: UIButton = UIButton(type: .system), _ action: @escaping () -> Void) -> UIButton {
             made.setTitle(Core.text(text), for: .normal)
             made.titleLabel?.adjustsFontForContentSizeCategory = true
+            made.titleLabel?.numberOfLines = 2
+            made.titleLabel?.textAlignment = .center
+            easyToTap(made)
             made.addAction(UIAction { _ in action() }, for: .touchUpInside)
             return made
         }
@@ -55,8 +59,19 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
             made.distribution = .fillEqually
             return made
         }
+        // The song, and whether it's playing; double-tapped, it says where the song is.
+        nowPlaying.titleLabel?.font = .preferredFont(forTextStyle: .headline)
+        nowPlaying.titleLabel?.adjustsFontForContentSizeCategory = true
+        nowPlaying.titleLabel?.numberOfLines = 2
+        nowPlaying.setTitleColor(.label, for: .normal)
+        nowPlaying.contentHorizontalAlignment = .leading
+        easyToTap(nowPlaying)
+        nowPlaying.addAction(UIAction { _ in Playback.nowPlaying() }, for: .touchUpInside)
         playback.axis = .vertical
-        playback.addArrangedSubview(row([button("previous") { Playback.previous() }, button("play_or_pause") { [weak self] in self?.playOrPause() }, button("next") { Playback.next(atEnd: false) }]))
+        playback.isLayoutMarginsRelativeArrangement = true
+        playback.layoutMargins = UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 16)
+        playback.addArrangedSubview(nowPlaying)
+        playback.addArrangedSubview(row([button("previous") { Playback.previous() }, button("play", playPause) { [weak self] in self?.playOrPause() }, button("next") { Playback.next(atEnd: false) }]))
         playback.addArrangedSubview(row([button("back") { Playback.seekBy(-Playback.seekSeconds) }, button("stop") { Playback.stop(said: true) }, button("forward") { Playback.seekBy(Playback.seekSeconds) }]))
         tabBar.spacing = 12
         tabBar.translatesAutoresizingMaskIntoConstraints = false
@@ -70,7 +85,11 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
             tabScroller.heightAnchor.constraint(equalToConstant: 48),
         ])
         tabScroller.isHidden = true
-        let page = UIStackView(arrangedSubviews: [status, signInButton, content, playback, tabScroller])
+        // The line said at the top starts where the list's rows do.
+        let said = UIStackView(arrangedSubviews: [status])
+        said.isLayoutMarginsRelativeArrangement = true
+        said.layoutMargins = UIEdgeInsets(top: 4, left: 16, bottom: 4, right: 16)
+        let page = UIStackView(arrangedSubviews: [said, signInButton, content, playback, tabScroller])
         page.axis = .vertical
         page.spacing = 4
         page.translatesAutoresizingMaskIntoConstraints = false
@@ -83,6 +102,8 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         ])
         Core.listen { [weak self] event in self?.heard(event) }
         Playback.playingChanged = { [weak self] in self?.playingChanged() }
+        Playback.stateChanged = { [weak self] in self?.showPlayer() }
+        showPlayer()
         // VoiceOver reached the playing song: a click, when Settings asks for one, as the desktop's arrow keys get.
         NotificationCenter.default.addObserver(forName: UIAccessibility.elementFocusedNotification, object: nil, queue: .main) { [weak self] note in
             guard let self, Core.cueClicks, let cell = note.userInfo?[UIAccessibility.focusedElementUserInfoKey] as? UITableViewCell,
@@ -94,6 +115,22 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         // Now that what comes can be shown: the message about Tin Pan, and the quiet update check.
         Core.send(["op": "startup_checks", "check_updates": Core.checksUpdates])
         if let cookies = Secrets.load() { signIn(cookies) } else { showSignedOut(Core.text("not_signed_in")) }
+    }
+
+    /// The line about the song, and what the button under it does now.
+    private func showPlayer() {
+        let state = Playback.state
+        // It's there with nothing playing too: coming and going, it would move the list VoiceOver is in.
+        let line = state.map { Core.text($0.playing ? "playing_song" : "paused_song").replacingOccurrences(of: "{0}", with: $0.title) } ?? Core.text("nothing_playing")
+        // Set only when they change: VoiceOver may be on them.
+        if nowPlaying.title(for: .normal) != line { nowPlaying.setTitle(line, for: .normal) }
+        let does = Core.text(state?.playing == true ? "pause" : "play")
+        if playPause.title(for: .normal) != does { playPause.setTitle(does, for: .normal) }
+    }
+
+    /// At least as tall as a finger needs.
+    private func easyToTap(_ button: UIButton) {
+        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
     }
 
     private func pin(_ inner: UIView, in outer: UIView) {
@@ -189,6 +226,8 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
             closeEmptyQueue()
             say(event.str("said"))
         case "say": if inFront || !event.bool("now_only") { say(event.str("said")) }
+        // Core has kept or forgotten it.
+        case "any_audio_key": say(event.str("said"))
         case "settings_saved":
             refreshRows()
             say(event.str("said"))
@@ -534,7 +573,8 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         } else if screens.last?.isQueue == true {
             openQueue(replace: true)
         } else if screens.count > 1, let request = screens.last?.request {
-            open(request)
+            // A list of what the player is set to is asked for with what that is now.
+            if !playerAsked(request) { open(request) }
         } else {
             reloadLibrary()
         }
@@ -677,6 +717,10 @@ final class MainViewController: UIViewController, UITableViewDataSource, UITable
         case "queue_clear":
             Playback.clearQueue()
             if screens.last?.isQueue == true { openQueue(replace: true) }
+        case "speeds": open(Playback.askForSpeeds())
+        case "speed": Playback.playAt(request.int("percent"), said: request.str("said"))
+        case "sleep_times": open(Playback.askForSleepTimes())
+        case "sleep": Playback.sleep(seconds: request.int("seconds"), atSongEnd: request.bool("song_end"), said: request.str("said"))
         case "live_lyrics": Playback.toggleLiveLyrics()
         case "all_lyric_lines": Playback.toggleAllLines()
         // The iPhone chooses where sound goes itself: its own route picker, as Control Center has.

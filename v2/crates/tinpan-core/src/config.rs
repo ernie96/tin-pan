@@ -21,6 +21,8 @@ pub struct AppConfig {
     pub library: LibraryConfig,
     /// "" follows the system; otherwise "en", "ro", "uk" or "es".
     pub language: String,
+    /// "" follows the system; otherwise "Light" or "Dark".
+    pub colours: String,
     /// Everything, AskedFor or ErrorsOnly.
     pub speech_level: String,
     /// Click, Say, ClickAndSay or Off: how a song list marks the playing song.
@@ -30,6 +32,7 @@ pub struct AppConfig {
     pub last_model: String,
     pub update: UpdateConfig,
     pub cleanup: CleanupConfig,
+    pub stems: StemsConfig,
     /// The number of the last message about Tin Pan shown (update::MESSAGE_URL); 0 before any.
     pub seen_message: i64,
     #[serde(flatten)]
@@ -43,12 +46,14 @@ impl Default for AppConfig {
             user: UserConfig::default(),
             library: LibraryConfig::default(),
             language: String::new(),
+            colours: String::new(),
             speech_level: "Everything".into(),
             playing_cue: "Click".into(),
             resume: ResumeConfig::default(),
             last_model: String::new(),
             update: UpdateConfig::default(),
             cleanup: CleanupConfig::default(),
+            stems: StemsConfig::default(),
             seen_message: 0,
             extra: Extra::new(),
         }
@@ -193,6 +198,17 @@ impl Default for LibraryConfig {
             extra: Extra::new(),
         }
     }
+}
+
+/// Stems made on this computer.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct StemsConfig {
+    /// The model and the format used last.
+    pub model: String,
+    pub format: String,
+    #[serde(flatten)]
+    pub extra: Extra,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]

@@ -77,6 +77,9 @@ pub struct SunoClip {
     pub status: Option<String>,
     #[serde(deserialize_with = "lenient::opt_text")]
     pub model_name: Option<String>,
+    /// The model's name as people know it ("v5"); model_name is Suno's own ("chirp-crow").
+    #[serde(deserialize_with = "lenient::opt_text")]
+    pub major_model_version: Option<String>,
     #[serde(deserialize_with = "date")]
     pub created_at: Option<DateTime<Utc>>,
     #[serde(deserialize_with = "lenient::flag")]
@@ -231,7 +234,6 @@ impl SunoClip {
     /// Suno's status word, in the chosen language.
     fn status_name(&self) -> String {
         match self.status.as_deref() {
-            Some("complete") => t("complete"),
             Some("streaming") => t("streaming"),
             Some("submitted") => t("submitted"),
             Some("queued") => t("queued"),
@@ -254,7 +256,10 @@ impl SunoClip {
         if let Some(d) = self.duration().filter(|d| *d > 0.0) {
             lines.push(tf("Length: {0}", &[&format_time(d)]));
         }
-        lines.push(tf("Status: {0}", &[&self.status_name()]));
+        // A finished song is what it's expected to be.
+        if !self.is_complete() {
+            lines.push(tf("Status: {0}", &[&self.status_name()]));
+        }
         if let Some(reason) = self.failure_reason() {
             lines.push(tf("Error: {0}", &[&reason]));
         }
@@ -294,7 +299,7 @@ impl SunoClip {
                 lines.push(tf("Variety: {0} of 4", &[&v]));
             }
         }
-        if let Some(model) = self.model_name.as_deref().filter(|m| !m.is_empty()) {
+        if let Some(model) = [&self.major_model_version, &self.model_name].into_iter().flatten().find(|m| !m.trim().is_empty()) {
             lines.push(tf("Model: {0}", &[&model]));
         }
         if text(|m| &m.persona_id).is_some() {
@@ -555,6 +560,14 @@ mod tests {
         assert_eq!(clip.metadata.unwrap().sliders(), [Some(50.0), None, None]);
         let none = SunoClip::from_value(&serde_json::json!({ "id": "c", "metadata": {} })).unwrap();
         assert!(!none.info_lines().iter().any(|l| l.contains('%')));
+    }
+
+    #[test]
+    fn information_names_the_model_as_people_know_it() {
+        let lines = |value: serde_json::Value| SunoClip::from_value(&value).unwrap().info_lines();
+        let named = lines(serde_json::json!({ "id": "a", "status": "complete", "model_name": "chirp-crow", "major_model_version": "v5" }));
+        assert!(named.contains(&"Model: v5".to_string()) && !named.iter().any(|l| l.starts_with("Status")), "{named:?}");
+        assert!(lines(serde_json::json!({ "id": "a", "model_name": "chirp-crow" })).contains(&"Model: chirp-crow".to_string()));
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! Library menu, Upload a song (Alt+U on the Library page), as in Tin Pan 1: choose a file, check its length
+//! Create menu, Upload a song (Alt+U on the Library page), as in Tin Pan 1: choose a file, check its length
 //! against the plan, name it and confirm the rights, then it's sent and appears at the top of your songs.
 
 use std::path::PathBuf;
@@ -7,7 +7,7 @@ use tinpan_core::clip::format_time;
 use tinpan_core::i18n::{t, tf};
 use wxdragon::prelude::*;
 
-use crate::form::{self, Field, Value};
+use crate::form::{self, Field};
 use crate::net::Command;
 use crate::{App, speech};
 
@@ -16,21 +16,9 @@ pub(crate) use tinpan_net::song_source::length_of;
 
 impl App {
     pub(crate) fn upload_song(&mut self) {
-        if !self.signed_in {
-            speech::say(&t("Sign in from Settings first."));
+        if !self.signed_in_or_say() {
             return;
         }
-        let methods = vec![
-            t("Normal upload"),
-            t("Premier upload (requires Suno Premier, takes longer)"),
-        ];
-        let Some(choice) = crate::dialogs::pick(&self.frame, &t("Upload a song"), &methods) else { return };
-        let premier = choice == 1;
-        if premier && self.billing.as_ref().is_some_and(|b| !b.is_premier()) {
-            speech::say_error(&t("Premier upload requires a Suno Premier plan."));
-            return;
-        }
-
         // WMA is converted with Windows' own decoder, so it's offered there only.
         let kinds = if cfg!(windows) { "*.mp3;*.wav;*.m4a;*.flac;*.ogg;*.aac;*.wma" } else { "*.mp3;*.wav;*.m4a;*.flac;*.ogg;*.aac" };
         let wildcard = format!("{} ({kinds})|{kinds}", t("Audio files"));
@@ -52,34 +40,30 @@ impl App {
         };
         let name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
         let file = path.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-        let mut fields = [
-            Field { label: "_Title", value: Value::Text { value: name.clone(), multiline: false, max_len: 100 } },
-            Field { label: "_Lyrics (optional)", value: Value::Text { value: String::new(), multiline: true, max_len: 0 } },
-            Field::choice("Upload _method", methods, choice),
+        let fields = vec![
+            Field::line("_Title", &name, 100),
+            Field::lines("_Lyrics (optional)", "", 0),
+            Field::choice("Upload _method", vec![t("Normal upload"), t("Premier upload (requires Suno Premier, takes longer)")], 0),
             Field::check("I _own this audio or have the rights to upload it, and I accept Suno's terms for uploads (suno.com/terms)", false),
         ];
+        let named = length.map_or_else(|| file.clone(), |length| format!("{file} ({})", format_time(length)));
         let intro = tf(
-            "Uploads {0} ({1}) to your Suno account, where it becomes a song you can play, extend, cover and remaster. MP3, M4A, WAV, FLAC, OGG and AAC go as they are; other files are converted to M4A first. Suno checks each upload and may refuse music it finds is copyrighted.",
-            &[&file, &length.map(format_time).unwrap_or_else(|| "?".into())],
+            "Uploads {0} to your Suno account, where it becomes a song you can play, extend, cover and remaster. MP3, M4A, WAV, FLAC, OGG and AAC go as they are; other files are converted to M4A first. Suno checks each upload and may refuse music it finds is copyrighted.",
+            &[&named],
         );
         let not_premier = self.billing.as_ref().is_some_and(|b| !b.is_premier());
         let limits = self.billing.as_ref().and_then(|b| b.audio_upload_limits);
-        let accepted = form::show_checked(&self.frame, &t("Upload a song"), &intro, &t("Upload"), &mut fields, |fields| {
-            if !fields[3].checked() {
-                return Err(t("Nothing was uploaded. Suno needs you to confirm the rights first."));
-            }
+        let allowed = move |fields: &[Field]| {
             if fields[2].selected() == 1 && not_premier {
-                return Err(t("Premier upload requires a Suno Premier plan."));
+                return Err((2, t("Premier upload requires a Suno Premier plan.")));
             }
             // The plan's limits, when Suno says them and the file's length is known.
-            match (length, limits) {
-                (Some(seconds), Some(limits)) if fields[2].selected() == 0 => limits.check(seconds),
-                _ => Ok(()),
+            if let (0, Some(seconds), Some(limits)) = (fields[2].selected(), length, limits) {
+                limits.check(seconds).map_err(|why| (2, why))?;
             }
-        });
-        if !accepted {
-            return;
-        }
+            if fields[3].checked() { Ok(()) } else { Err((3, t("Nothing was uploaded. Suno needs you to confirm the rights first."))) }
+        };
+        let Some(fields) = form::show(&self.frame, &t("Upload a song"), &intro, &t("Upload"), fields, allowed) else { return };
         let premier = fields[2].selected() == 1;
         let title = Some(fields[0].text()).filter(|t| !t.is_empty()).unwrap_or(name);
         if premier {

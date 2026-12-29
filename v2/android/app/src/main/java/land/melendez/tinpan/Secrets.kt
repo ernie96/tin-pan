@@ -13,12 +13,13 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Where the saved sign-in (Suno's cookies) is kept, never in plain text: encrypted with a key that
- * lives in the Android Keystore and can't be taken off the phone.
+ * Where the saved sign-in (Suno's cookies) and the AnyAudio API key are kept, never in plain text: encrypted with a
+ * key that lives in the Android Keystore and can't be taken off the phone.
  */
 object Secrets {
     private const val KEY_NAME = "tinpan_sign_in"
     private const val SAVED = "sign_in"
+    private const val ANY_AUDIO = "any_audio_key"
     private const val IV_LENGTH = 12
     private lateinit var prefs: SharedPreferences
 
@@ -45,30 +46,45 @@ object Secrets {
     }
 
     fun save(cookies: String) {
-        try {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
-            val sealed = cipher.iv + cipher.doFinal(cookies.toByteArray())
-            prefs.edit().putString(SAVED, Base64.encodeToString(sealed, Base64.NO_WRAP)).apply()
-        } catch (e: Exception) {
-            android.util.Log.e("TinPan", "Couldn't save the sign-in: ${e.javaClass.simpleName}")
-        }
+        seal(SAVED, cookies)
     }
 
     /** The saved cookies, if there are any and they can be read. */
-    fun load(): String? {
-        val saved = prefs.getString(SAVED, null) ?: return null
+    fun load(): String? = unseal(SAVED)
+
+    fun forget() {
+        prefs.edit().remove(SAVED).apply()
+    }
+
+    fun anyAudioKey(): String? = unseal(ANY_AUDIO)
+
+    /** Keeps the AnyAudio key, or forgets it for "". False when it couldn't be kept. */
+    fun keepAnyAudioKey(key: String): Boolean {
+        if (key.isNotEmpty()) return seal(ANY_AUDIO, key)
+        prefs.edit().remove(ANY_AUDIO).apply()
+        return true
+    }
+
+    private fun seal(name: String, secret: String): Boolean = try {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
+        val sealed = cipher.iv + cipher.doFinal(secret.toByteArray())
+        prefs.edit().putString(name, Base64.encodeToString(sealed, Base64.NO_WRAP)).apply()
+        true
+    } catch (e: Exception) {
+        Core.log("Couldn't save $name: ${e.javaClass.simpleName}")
+        false
+    }
+
+    private fun unseal(name: String): String? {
+        val saved = prefs.getString(name, null) ?: return null
         return try {
             val sealed = Base64.decode(saved, Base64.NO_WRAP)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, sealed, 0, IV_LENGTH))
             String(cipher.doFinal(sealed, IV_LENGTH, sealed.size - IV_LENGTH))
         } catch (e: Exception) {
-            android.util.Log.w("TinPan", "Saved sign-in couldn't be read; a new sign-in is needed")
+            Core.log("Saved $name couldn't be read; it has to be given again")
             null
         }
-    }
-
-    fun forget() {
-        prefs.edit().remove(SAVED).apply()
     }
 }

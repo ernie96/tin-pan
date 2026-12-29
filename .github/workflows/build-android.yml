@@ -1,13 +1,13 @@
-name: Build 2.x for Android
+name: Build Tin Pan for Android
 
 # Builds Tin Pan for Android on Ubuntu whenever main changes: Tin Pan's own code for phones (arm64) and the
 # emulator (x86_64), then the release APK signed with the release key (make-release-key.ps1). The phone's APK is
-# kept as TinPan.apk, the run's artifact; for a v2 tag it is also signed for the updater and added to that tag's
+# kept as TinPan.apk, the run's artifact; for a release tag it is also signed for the updater and added to that tag's
 # release, next to TinPan.exe.
 on:
   push:
     branches: [main]
-    tags: ['v2.*']
+    tags: ['v[2-9].*']
     paths: ['v2/**', 'TinPan/Localization/translations.json', 'deps/sunscreen/**', '.github/workflows/build-android.yml']
   workflow_dispatch:
 

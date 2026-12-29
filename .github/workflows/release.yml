@@ -5,7 +5,7 @@ name: Release
 # offer it as an update.
 on:
   push:
-    # 1.x only; 2.x tags are release-v2.yml's.
+    # 1.x only; later tags are release-v2.yml's.
     tags: ['v1.*']
 
 permissions:

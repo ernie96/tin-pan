@@ -1,13 +1,13 @@
-name: Release 2.x
+name: Release Tin Pan
 
-# Push a tag like v2.0.0 (matching version in v2/Cargo.toml, with a "## 2.0.0" entry in v2/CHANGELOG.md) to
-# test, build, sign and publish Tin Pan 2. Its Windows build is published as TinPan.exe with a TinPan.exe.sig
+# Push a tag like v3.0.0 (matching version in v2/Cargo.toml, with a "## 3.0.0" entry in v2/CHANGELOG.md) to
+# test, build, sign and publish Tin Pan. Its Windows build is published as TinPan.exe with a TinPan.exe.sig
 # made with the same key and scheme as Tin Pan 1's, so Tin Pan 1 offers it as an update and installs it, and
-# 2.x keeps updating the same way. A version with a "-" (2.0.0-alpha.1) becomes a pre-release, which neither
+# later versions keep updating the same way. A version with a "-" (3.0.0-alpha.1) becomes a pre-release, which neither
 # version offers as an update, since GitHub's latest release never is one.
 on:
   push:
-    tags: ['v2.*']
+    tags: ['v[2-9].*']
 
 permissions:
   contents: write
@@ -71,7 +71,7 @@ jobs:
         run: |
           if (-not $env:UPDATE_SIGNING_KEY) { throw 'The UPDATE_SIGNING_KEY secret is missing; an unsigned release could not be installed by the updater.' }
           New-Item -ItemType Directory -Force release | Out-Null
-          # Tin Pan 1 replaces TinPan.exe, so 2.x is published under that name.
+          # Tin Pan 1 replaces TinPan.exe, so this is published under that name.
           Copy-Item v2/target/release/tinpan.exe release/TinPan.exe
           dotnet run --project build/Signer -c Release -- sign release/TinPan.exe
           $publicKey = (Select-String -Path v2/crates/tinpan-core/src/update.rs -Pattern 'PUBLIC_KEY: &str = "([^"]+)"').Matches[0].Groups[1].Value

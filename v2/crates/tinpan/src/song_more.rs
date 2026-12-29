@@ -13,12 +13,12 @@ use tinpan_core::playlist::Playlist;
 use wxdragon::prelude::*;
 
 use crate::commands::{self, Action};
-use crate::form::{self, Field, Value};
+use crate::form::{self, Field};
 use crate::net::{Command, CoverSource, PlaylistChange};
 use crate::views::{LIBRARY, ViewKey};
 use crate::{App, dialogs, speech};
 
-const COVER_SOURCES: [&str; 3] = ["A picture from this computer", "A picture Suno draws from your description", "Suno's own cover again"];
+const COVER_SOURCES: [&str; 3] = ["A picture from this computer...", "A picture Suno draws from your description", "Suno's own cover again"];
 
 pub(crate) fn pick_picture(parent: &Frame) -> Option<PathBuf> {
     let wildcard = format!("{} (*.jpg;*.jpeg;*.png;*.webp)|*.jpg;*.jpeg;*.png;*.webp", t("Pictures"));
@@ -27,7 +27,7 @@ pub(crate) fn pick_picture(parent: &Frame) -> Option<PathBuf> {
 }
 
 impl App {
-    /// Related songs, Its stems: the stems Suno already made from the song.
+    /// Break into parts, Its stems so far: the stems Suno already made from the song.
     pub(crate) fn its_stems(&mut self) {
         self.with_song(|app, song| app.net.send(Command::ExistingStems { clip: Box::new(song) }));
     }
@@ -45,7 +45,8 @@ impl App {
     pub(crate) fn family_loaded(&mut self, song: &SunoClip, family: &Family) {
         let lines = family.lines();
         let texts: Vec<String> = lines.iter().map(|(text, _)| text.clone()).collect();
-        let Some(i) = dialogs::pick(&self.frame, &tf("Family tree of {0}. Enter opens a song.", &[&song.display_title()]), &texts) else { return };
+        let title = tf("Family tree of {0}", &[&song.display_title()]);
+        let Some(i) = dialogs::pick(&self.frame, &title, &t("Songs it was made from, and songs made from it"), &t("Open"), &texts) else { return };
         if let Some((clip_id, title)) = lines[i].1.clone() {
             self.net.send(Command::CreditedSong { clip_id, title });
         }
@@ -66,7 +67,12 @@ impl App {
             lines.push(t("It credits no other songs."));
         }
         lines.extend(sources.iter().map(CreditedSong::spoken_text));
-        let Some(i) = dialogs::pick(&self.frame, &tf("Credits for {0}. Enter plays a credited song.", &[&song.display_title()]), &lines) else { return };
+        let title = tf("Credits for {0}", &[&song.display_title()]);
+        // Without a song to play there's nothing to choose, only lines to read.
+        if sources.is_empty() {
+            return dialogs::show_lines(&self.frame, &title, &t("Credits"), &lines);
+        }
+        let Some(i) = dialogs::pick(&self.frame, &title, &t("Songs it credits"), &t("Play"), &lines) else { return };
         if let Some(source) = i.checked_sub(1).and_then(|i| sources.get(i)).filter(|s| !s.deleted)
             && let Some(id) = &source.clip_id
         {
@@ -88,18 +94,21 @@ impl App {
             return;
         }
         let lines: Vec<String> = page.playlists.iter().map(Playlist::spoken_text).collect();
-        let Some(i) = dialogs::pick(&self.frame, &tf("Playlists of {0}. Enter for what you can do with one.", &[&page.name()]), &lines) else { return };
-        let list = page.playlists[i].clone();
         let actions = [t("Its songs"), t("Like it"), t("Remove your like"), t("Save it to your library"), t("Remove it from your library")];
-        let change = match dialogs::pick(&self.frame, &list.display_name(), &actions) {
-            Some(0) => PlaylistChange::Songs,
-            Some(1) => PlaylistChange::Like(true),
-            Some(2) => PlaylistChange::Like(false),
-            Some(3) => PlaylistChange::Save(true),
-            Some(4) => PlaylistChange::Save(false),
-            _ => return,
-        };
-        self.net.send(Command::OtherPlaylist { id: list.id.clone(), name: list.display_name(), change });
+        // Escape in what can be done with a playlist goes back to the list of them.
+        while let Some(i) = dialogs::pick(&self.frame, &tf("Playlists of {0}", &[&page.name()]), &t("Playlists"), &t("Choose"), &lines) {
+            let list = &page.playlists[i];
+            let change = match dialogs::pick(&self.frame, &list.display_name(), &t("What to do with it"), &t("Choose"), &actions) {
+                Some(0) => PlaylistChange::Songs,
+                Some(1) => PlaylistChange::Like(true),
+                Some(2) => PlaylistChange::Like(false),
+                Some(3) => PlaylistChange::Save(true),
+                Some(4) => PlaylistChange::Save(false),
+                _ => continue,
+            };
+            self.net.send(Command::OtherPlaylist { id: list.id.clone(), name: list.display_name(), change });
+            return;
+        }
     }
 
     /// Sharing, Show or hide the list of remixes on the song's page.
@@ -119,15 +128,15 @@ impl App {
     /// Cover picture: from this computer, drawn by Suno from a description, or Suno's own again.
     pub(crate) fn cover_picture(&mut self) {
         self.with_song(|app, song| {
-            let mut fields = [
-                Field::choice("_New cover", COVER_SOURCES.iter().chain(QUALITIES.iter().map(|(_, words)| words)).map(|s| t(s)).collect(), 0),
-                Field { label: "_Description, for a picture Suno draws", value: Value::Text { value: String::new(), multiline: false, max_len: 0 } },
-            ];
             // A picture from this computer, or Suno's own again, needs no description.
-            let described = |fields: &[Field]| if !matches!(fields[0].selected(), 0 | 2) && fields[1].text().is_empty() { Err(t("Describe the picture first.")) } else { Ok(()) };
-            if !form::show_checked(&app.frame, &tf("Cover picture of {0}", &[&song.display_title()]), &t("Changes the picture Suno shows for this song."), &t("Change"), &mut fields, described) {
-                return;
-            }
+            let drawn = |source: usize| !matches!(source, 0 | 2);
+            let fields = vec![
+                Field::choice("_New cover", COVER_SOURCES.iter().chain(QUALITIES.iter().map(|(_, words)| words)).map(|s| t(s)).collect(), 0),
+                Field::line("_Description, for a picture Suno draws", "", 0).used_when(0, drawn),
+            ];
+            let described = move |fields: &[Field]| if drawn(fields[0].selected()) && fields[1].text().is_empty() { Err((1, t("Describe the picture first."))) } else { Ok(()) };
+            let title = tf("Cover picture of {0}", &[&song.display_title()]);
+            let Some(fields) = form::show(&app.frame, &title, &t("Changes the picture Suno shows for this song."), &t("Change"), fields, described) else { return };
             let source = match fields[0].selected() {
                 0 => match pick_picture(&app.frame) {
                     Some(path) => {
@@ -179,7 +188,7 @@ impl App {
     /// About this creator: who made the list's songs, their numbers and their page.
     pub(crate) fn creator_info(&mut self) {
         match self.section().view().creator.clone() {
-            Some(page) => dialogs::show_lines(&self.frame, &page.name(), &page.info_lines()),
+            Some(page) => dialogs::show_lines(&self.frame, &page.name(), &t("About this creator"), &page.info_lines()),
             None => speech::say(&t("Open a creator's songs first: Creator's songs, in the Song menu, or Find a creator.")),
         }
     }

@@ -55,11 +55,11 @@ messages are announcements your screen reader reads in its own voice. When you s
 
 Without Orca or Linda running, Tin Pan doesn't speak at all; its messages are still in Help, Message history.
 
-"Tin Pan speaks", in Settings, decides how much.
+"Tin Pan speaks", in Settings under Speech, decides how much.
 
 ## Signing in
 
-Settings, Sign in, opens Suno's sign-in page in a Tin Pan window, which closes by itself once you're in. The
+Settings, Suno account, Sign in, opens Suno's sign-in page in a Tin Pan window, which closes by itself once you're in. The
 sign-in is saved in your keyring, and so is your AnyAudio API key if you set one.
 
 Signing in with Google may be refused ("this browser or app may not be secure"). If it is, please report it.

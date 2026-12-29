@@ -1,4 +1,105 @@
-# Tin Pan 2 changes
+# Tin Pan changes
+
+## 3.0.0
+
+Every window, menu, list and form of the desktop app has been gone over and rearranged. Every command is still there
+with the key it had. Some are in a different menu now; Ctrl+F1 lists them all, and Enter there runs one.
+
+### New
+
+- Stems on this computer, in the Song menu under Break into parts, splits a song without using credits: into vocals and
+  instrumental, or into vocals, bass, drums and other. Tin Pan does it itself, with no other program to install. The
+  first time, it downloads the model that does it, 59 MB for two stems or 89 MB for four. The stems are saved as WAV or
+  MP3 in a folder of their own in your download folder. On a fast laptop, two stems took about a third of the song's
+  length and four about half; an older computer takes longer. The status bar says how far it is, and the same command
+  stops it. This isn't in the phone apps.
+- Find the tempo and key, in the Song menu under Change the audio, says a song's key as well as its tempo, on the phones
+  too. When Suno doesn't know the tempo, Tin Pan listens to the song and works it out. It always works out the key that
+  way, and can be wrong: of 32 songs whose key was known, it got 17 right, and 7 more were a closely related key.
+- Downloaded songs, in the Library's lists and the Library menu, has the songs in your download folder. They play from
+  their files, so it works signed out and without a connection. F5 reads the folder again. Songs downloaded before this
+  version go by their file's name until you open the list while one of your other lists has them loaded.
+- When a song can't be played from Suno and you've downloaded it, Tin Pan plays the downloaded file.
+- Playback speed, in the Playback menu, plays songs at 50 to 200 percent, keeping their pitch: Shift+F11 is slower and
+  Shift+F12 faster. It only changes how you hear the song, and lasts until you close Tin Pan.
+- Sleep timer, in the Playback menu, pauses the music after 5 minutes to 2 hours, getting quieter over the last 10
+  seconds, or stops it when the song ends.
+- Tin Pan is dark when Windows is. Colors, in Settings under General, sets light or dark instead. It changes the next
+  time Tin Pan starts.
+- On a Mac, Tin Pan can update itself, from a folder it can write to, such as Applications. That hasn't been tried on a
+  real Mac yet. If it fails, you keep the version you have.
+
+### The main window
+
+- Under the tabs, next to Previous, Stop, Next and the volume, Tin Pan now shows the song that's playing and how far in
+  it is. The play button says Play or Pause, whichever it will do.
+- A status bar at the bottom shows how many songs the list has, how many are being made and the credits left. It
+  doesn't speak by itself.
+- The heading over the songs says which list they're from.
+- The Discover tab has buttons for Search Suno, Find a creator, Open a Suno link and Refresh.
+- Ctrl+3 opens Trending, as in Tin Pan 1.
+- With no notifications, the list on the Account tab says so, instead of being a list with nothing in it.
+- Tin Pan has an icon.
+
+### Menus
+
+- The new Create menu has New song, Upload a song, Make speech, Make sounds, Lyrics mashup, Personas, Make a voice,
+  Custom models and Browse community styles. They were in the Library menu.
+- In the Song menu, Make from it had grown to 22 commands. Change the audio now has Replace a section, Change speed,
+  Reverse, Crop, Fade in or out and Find the tempo and key. Break into parts has Stems, Split into 12 stems, Pull out one part
+  and Its stems so far. Making a new song from this one is still under Make from it.
+- Marking songs, and editing the marked ones together, is under Marked songs in the Song menu.
+- Playlist commands are under Playlists in the Library menu. Listen history is in the Library menu too, and Show Up
+  next in the Playback menu.
+
+### Settings
+
+- The Settings tab is a list of categories: Suno account, General, Speech, Playback, Downloads, Clean-up and AnyAudio.
+  Arrow to one, and Tab goes to its settings. Changes are still kept as you make them.
+- It says whether you're signed in, and whether an AnyAudio API key is saved.
+- The clean-up's widening amount is in percent, instead of tenths.
+
+### Forms and lists
+
+- Long forms are in groups with a title, which your screen reader says when you go into one. The Create window starts
+  with the description and the title, then Lyrics, Style, Model and voice, and More options. Choosing a MIDI file is
+  under More options.
+- Lists you choose from have a button that says what choosing does: Open, Play, Restore, Copy. Enter still does it.
+- When something is missing or can't be read, more of the forms put you in that box as they say what it is.
+- Batch edit marked songs is now called Edit the marked songs together.
+- Windows are as big as what's in them, and keep their spacing when Windows is set to a larger text or display size.
+
+### Fixed
+
+- In Ukrainian on Windows, long lines in a text box broke in the middle of words. They break between words now.
+- Opening Explore or another list from the Discover menu, before the Discover tab had been opened, also loaded
+  Trending and said how many songs it had.
+- Opening one of Suno's lists while signed out said nothing. Now it says to sign in first.
+
+### Android and iPhone
+
+- Below the list is the song that's playing or paused. Double-tap it to hear how far in it is. The play button says
+  Play or Pause.
+- Personas is in Make now, instead of Navigation. Find the tempo and key, and Its stems so far, are in a song's Make
+  from it, instead of Related songs.
+- More options is in groups on Android: Playback, the marked songs, the whole list, your account, then Settings and
+  help. On the iPhone it's in the same order.
+- Playback speed and Sleep timer are in Playback, in More options. Downloaded songs is only on the desktop.
+- The longer forms have headings, and Settings is in the same order as on the desktop.
+- When something goes wrong in the app itself, such as a file that can't be copied, a problem report's log now has the
+  reason.
+- What changed on the iPhone hasn't been run on one yet.
+
+### AnyAudio
+
+- Upload to AnyAudio sends the song as an MP3 on macOS and Linux too, so you no longer have to choose a file there. You
+  still can, to send your own version.
+- The Android and iPhone apps have Upload to AnyAudio, in a song's actions, with the same options as the desktop. The
+  AI generated tag is ticked to start with, and Tin Pan warns you before it's taken off. The API key is asked for the
+  first time and kept encrypted on the phone; Settings, under AnyAudio, sets another one or removes it.
+- Fixed on Android: a form sent while the file you chose for it was still being copied went without that file. Tin Pan
+  now says it's still being copied.
+- A real upload from macOS, Linux or a phone hasn't been tried yet. If one doesn't work, please report it.
 
 ## 2.15.0
 

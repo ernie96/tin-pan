@@ -19,7 +19,7 @@ dotnet run --project build/Signer -c Release -- verify "$public_key" "$file"
 tries=0
 until gh release view "$tag" >/dev/null 2>&1; do
     tries=$((tries + 1))
-    [ "$tries" -le 80 ] || { echo "No release for $tag after 40 minutes; did Release 2.x fail?"; exit 1; }
+    [ "$tries" -le 80 ] || { echo "No release for $tag after 40 minutes; did Release Tin Pan fail?"; exit 1; }
     echo "Waiting for the $tag release..."
     sleep 30
 done

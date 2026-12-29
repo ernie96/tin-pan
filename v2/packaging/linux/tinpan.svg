@@ -1,6 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 108 108">
+  <!-- The same drawing as packaging/icon/make-icons.py makes for Windows, macOS and the iPhone. -->
   <title>Tin Pan</title>
-  <rect width="256" height="256" rx="48" fill="#1f3a5f"/>
-  <circle cx="128" cy="128" r="84" fill="none" stroke="#f2c14e" stroke-width="16"/>
-  <text x="128" y="152" font-family="sans-serif" font-size="72" font-weight="bold" text-anchor="middle" fill="#f2c14e">TP</text>
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a7f86"/>
+      <stop offset="1" stop-color="#174c51"/>
+    </linearGradient>
+  </defs>
+  <rect width="108" height="108" rx="22.7" fill="url(#ground)"/>
+  <circle cx="54" cy="54" r="40.5" fill="none" stroke="#f2c14e" stroke-width="5"/>
+  <g fill="#ffffff" transform="translate(54 54) scale(1.08) translate(-55 -52.5)">
+    <path d="M46,34 L74,28 L74,64 L68,64 L68,40 L52,43.4 L52,70 L46,70 Z"/>
+    <ellipse cx="66" cy="64" rx="8" ry="7"/>
+    <ellipse cx="44" cy="70" rx="8" ry="7"/>
+  </g>
 </svg>

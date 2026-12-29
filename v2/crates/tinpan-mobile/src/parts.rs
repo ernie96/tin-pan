@@ -42,7 +42,7 @@ pub fn asked(op: &str, request: &Value, clip: &SunoClip, state: &mut State) -> R
         "twelve_stems" => {
             finished(clip)?;
             let request = GenerateRequest::stem_split(&clip.id, clip.own_title(), true);
-            start(tf("Splitting {0} into up to 12 stems. Its stems, under Related songs, lists them once they're ready.", &[&clip.display_title()]), request, &SunoModel::for_stems(), state)
+            start(tf("Splitting {0} into up to 12 stems. Its stems so far lists them once they're ready.", &[&clip.display_title()]), request, &SunoModel::for_stems(), state)
         }
         "pull_out_form" => finished(clip).map(|()| pull_out_form(clip)),
         "pull_out" => pull_out(&sent, clip, state),
@@ -89,7 +89,7 @@ fn part_request(sent: &Sent, model: &SunoModel) -> GenerateRequest {
 fn pull_out_form(clip: &SunoClip) -> Value {
     let mut parts: Vec<String> = create::STEM_GROUPS.iter().map(|g| t(g.2)).collect();
     parts.extend(create::STEM_INSTRUMENTS.iter().map(|i| (*i).to_string()));
-    let intro = tf("Pulls one part out of {0}. Suno sends back the part and the song without it, each in two versions, under Its stems. The first 12 parts are Split from Mix (Pro and Premier plans); the instruments after them are Advanced Split (Premier). Each costs credits.", &[&clip.display_title()]);
+    let intro = tf("Pulls one part out of {0}. Suno sends back the part and the song without it, each in two versions, under Its stems so far. The first 12 parts are Split from Mix (Pro and Premier plans); the instruments after them are Advanced Split (Premier). Each costs credits.", &[&clip.display_title()]);
     form(tf("Pull out one part of {0}", &[&clip.display_title()]), intro, vec![choice("part", "_Part", parts, 0)], "Pull out", "pull_out", clip, json!({}))
 }
 
@@ -103,7 +103,7 @@ fn pull_out(sent: &Sent, clip: &SunoClip, state: &mut State) -> Result<Value, Er
         }
     };
     let request = GenerateRequest::stem_extract(&clip.id, clip.own_title(), key);
-    start(tf("Pulling {0} out of {1}. Its stems, under Related songs, lists it once it's ready.", &[&name, &clip.display_title()]), request, &SunoModel::for_stems(), state)
+    start(tf("Pulling {0} out of {1}. Its stems so far lists it once it's ready.", &[&name, &clip.display_title()]), request, &SunoModel::for_stems(), state)
 }
 
 /// Add vocals: Suno sings your lyrics over this song's music.

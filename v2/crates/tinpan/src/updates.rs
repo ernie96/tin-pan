@@ -2,10 +2,10 @@
 //! startup and every 6 hours while Tin Pan stays open (when Settings allows it), which speaks only when there's
 //! a version you haven't declined, and waits to offer it until nothing would be interrupted; Help,
 //! Check for updates always answers. Downloads are verified before anything is installed. On Windows the
-//! helper swaps TinPan.exe and starts it again; elsewhere the release page opens, until those builds can
-//! install themselves.
+//! helper swaps TinPan.exe and starts it again, on Linux the AppImage, and on a Mac Tin Pan.app. A copy that can't
+//! replace itself opens the release page instead.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use tinpan_core::i18n::{t, tf};
@@ -22,13 +22,24 @@ pub fn current() -> Version {
     Version::parse(tinpan_core::version()).expect("the crate version parses")
 }
 
-/// Whether this copy can replace itself: on Windows, a TinPan.exe that isn't a development build; on Linux, one
-/// running as an AppImage (which says where its file is).
+/// Whether this copy can replace itself: on Linux, one running as an AppImage (which says where its file is); on a Mac,
+/// a Tin Pan.app in a folder you may change; on Windows, any TinPan.exe. A development build can't.
 fn can_install() -> bool {
     if cfg!(target_os = "linux") {
         return std::env::var_os("APPIMAGE").is_some();
     }
-    cfg!(windows) && std::env::current_exe().is_ok_and(|exe| !exe.components().any(|c| c.as_os_str() == "target"))
+    let Some(exe) = std::env::current_exe().ok().filter(|exe| !exe.components().any(|c| c.as_os_str() == "target")) else { return false };
+    if cfg!(target_os = "macos") {
+        return update::mac_app(&exe).is_some_and(|app| app.parent().is_some_and(can_write_in));
+    }
+    cfg!(windows)
+}
+
+fn can_write_in(folder: &Path) -> bool {
+    let probe = folder.join(format!(".tinpan-{}", std::process::id()));
+    let written = std::fs::write(&probe, []).is_ok();
+    let _ = std::fs::remove_file(probe);
+    written
 }
 
 fn open_page(url: &str) {
@@ -39,7 +50,7 @@ fn open_page(url: &str) {
 
 /// The update offer: Yes, No, and Donate, which shows how to support Tin Pan and then asks again.
 fn offer(frame: &Frame, message: &str, caption: &str) -> bool {
-    dialogs::confirm_or(frame, message, caption, "_Donate...", || crate::contact::show_donate(frame))
+    dialogs::confirm_or(frame, message, caption, "_Donate", || crate::contact::show_donate(frame))
 }
 
 impl App {
@@ -77,7 +88,7 @@ impl App {
         self.config.current.seen_message = number;
         self.save_settings();
         let focused = focused_window();
-        dialogs::show_document(&self.frame, &t("Message about Tin Pan"), &text);
+        dialogs::show_document(&self.frame, &t("Message about Tin Pan"), &t("Message"), &text);
         restore_focus(focused);
     }
 
@@ -178,7 +189,7 @@ impl App {
         let reminder = if manual { String::new() } else { format!("\n\n{}", t("If you choose No, Tin Pan won't remind you about this version. Help, Check for updates still finds it.")) };
         let intro = format!("{}\n\n{whats_new}", tf("Tin Pan {0} is available. You have {1}.", &[&version, &current().short()]));
         if !can_install() {
-            // A development build, or a system this version can't install on yet: the release page instead.
+            // The release page instead.
             if offer(&self.frame, &format!("{intro}{}{reminder}", t("This copy of Tin Pan can't update itself. Open the release page?")), &t("Tin Pan update")) {
                 open_page(&update.page_url);
             } else if !manual {
@@ -236,7 +247,7 @@ impl App {
 }
 
 #[cfg(windows)]
-fn start_install(file: &std::path::Path) -> Result<(), String> {
+fn start_install(file: &Path) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -251,15 +262,20 @@ fn start_install(file: &std::path::Path) -> Result<(), String> {
 
 /// The AppImage runtime says where the running AppImage is; the program itself runs from a mount that goes away.
 #[cfg(target_os = "linux")]
-fn start_install(file: &std::path::Path) -> Result<(), String> {
+fn start_install(file: &Path) -> Result<(), String> {
     let current = std::env::var_os("APPIMAGE").ok_or("not running from an AppImage")?;
-    let script = update::appimage_script(std::process::id(), file, std::path::Path::new(&current));
+    let script = update::appimage_script(std::process::id(), file, Path::new(&current));
     std::process::Command::new("sh").arg("-c").arg(&script).spawn().map(drop).map_err(|e| e.to_string())
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
-fn start_install(_file: &std::path::Path) -> Result<(), String> {
-    Err("installing updates isn't supported here yet".into())
+#[cfg(target_os = "macos")]
+fn start_install(file: &Path) -> Result<(), String> {
+    use std::os::unix::process::CommandExt;
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let app = update::mac_app(&exe).ok_or("not running from Tin Pan.app")?;
+    let script = update::mac_script(std::process::id(), file, &app);
+    // In a process group of its own, so macOS doesn't end it together with Tin Pan.
+    std::process::Command::new("/bin/sh").arg("-c").arg(&script).process_group(0).spawn().map(drop).map_err(|e| e.to_string())
 }
 
 /// The control that has the keyboard, to give it back after a window Tin Pan opened by itself.

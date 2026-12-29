@@ -63,8 +63,11 @@ object Core {
             // Files chosen in forms and kept for good (the clean-up's reference song) are under this.
             .put("files_dir", app.filesDir.path).put("download_dir", File(app.cacheDir, "downloads").path)
             .put("library_filters", prefs(app).getString(LIBRARY_FILTERS, "") ?: "")
+            .put("any_audio_key", Secrets.anyAudioKey() ?: "")
         val started = JSONObject(request(start.toString()))
         texts = started.getJSONObject("texts")
+        beforeStart.forEach(::request)
+        beforeStart.clear()
         menu = started.getJSONArray("menu")
         thread(name = "events", isDaemon = true) {
             while (true) {
@@ -109,6 +112,16 @@ object Core {
     fun redrawn(row: JSONObject, change: JSONObject): JSONObject? =
         JSONObject(request(JSONObject().put("op", "row").put("row", row).put("change", change).toString())).takeIf { !it.has("error") }
 
+    /** What went wrong before Tin Pan's log was open. */
+    private val beforeStart = ArrayList<String>()
+
+    /** What went wrong in the app's own code, for Tin Pan's log, which a problem report can include, and Android's. */
+    fun log(line: String, e: Throwable? = null) {
+        android.util.Log.w("TinPan", line, e)
+        val asked = JSONObject().put("op", "log").put("line", if (e == null) line else "$line: $e").toString()
+        if (::texts.isInitialized) request(asked) else beforeStart.add(asked)
+    }
+
     /** Says a line from the app's own code, as if Tin Pan's network thread had: every listener hears it. */
     fun say(text: String, level: String = "") {
         if (text.isNotEmpty()) tell(JSONObject().put("event", "say").put("said", text).apply { if (level.isNotEmpty()) put("level", level) })
@@ -122,6 +135,10 @@ object Core {
     private fun tell(event: JSONObject) {
         // New sign-in cookies, or ones Suno's sign-in service changed: the newest are the ones to keep.
         event.optString("cookies").takeIf { it.isNotEmpty() && !event.isNull("cookies") }?.let(Secrets::save)
+        // An AnyAudio key to keep, or to forget (""). It goes no further than here.
+        event.remove("any_audio_key")?.let { key ->
+            if (!Secrets.keepAnyAudioKey(key.toString())) event.put("said", text("key_not_saved")).put("level", "error")
+        }
         // New Library filters, kept for the next run.
         event.optString("library_filters").takeIf { it.isNotEmpty() }?.let { prefs(app).edit().putString(LIBRARY_FILTERS, it).apply() }
         // New Settings, kept: the player reads its own from the same place.
@@ -133,7 +150,7 @@ object Core {
                     Downloads.keep(app, event)
                     true
                 } catch (e: Exception) {
-                    android.util.Log.w("TinPan", "A download wasn't saved", e)
+                    log("A download wasn't saved", e)
                     false
                 }
                 // Saved is background news; a song that couldn't be kept is an error.

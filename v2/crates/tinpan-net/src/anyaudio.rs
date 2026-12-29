@@ -34,11 +34,10 @@ pub(super) fn send(api: &SunoApi, key: &ApiKey, upload: &AnyAudioUpload) -> Resu
 fn as_anyaudio_takes_it(audio: Vec<u8>, title: &str, id: &str, work: &Path) -> Result<PathBuf, Error> {
     std::fs::create_dir_all(work).map_err(|e| Error::Io(e.to_string()))?;
     let named = |ending: &str| work.join(tinpan_core::files::for_song(Some(title), id, ending));
-    let write = |path: &Path, data: &[u8]| std::fs::write(path, data).map_err(|e| Error::Io(e.to_string()));
     let kind = tinpan_core::drm::detect_container(&audio);
     if anyaudio::EXTENSIONS.contains(&kind) {
         let file = named(kind);
-        write(&file, &audio)?;
+        std::fs::write(&file, &audio).map_err(|e| Error::Io(e.to_string()))?;
         return Ok(file);
     }
     let no_mp3 = |why: String| {
@@ -46,7 +45,7 @@ fn as_anyaudio_takes_it(audio: Vec<u8>, title: &str, id: &str, work: &Path) -> R
         Error::api(t("Tin Pan couldn't make an MP3 of this song. Choose an MP3 or FLAC file in the form instead."))
     };
     let (wav, mp3) = (work.join("song.wav"), named("mp3"));
-    write(&wav, &crate::song_source::as_wav(audio).map_err(no_mp3)?)?;
+    crate::song_source::save_as_wav(audio, 16, &wav).map_err(no_mp3)?;
     crate::convert::to_mp3(&wav, &mp3).map_err(no_mp3)?;
     Ok(mp3)
 }
@@ -69,7 +68,6 @@ mod tests {
     }
 
     /// The file Suno sends, an Opus in M4A, as a whole MP3.
-    #[cfg(windows)]
     #[test]
     fn a_suno_song_becomes_an_mp3_as_long_as_it_was() {
         let work = WorkFolder::new();

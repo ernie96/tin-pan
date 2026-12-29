@@ -1,6 +1,6 @@
 //! Discovering songs, as the desktop's Discover menu and the Song menu's Related songs and Comments:
 //! Explore's shelves, Suno contests, Find a creator, Open a Suno link, a song's stems, its credits and remix
-//! count, its creator's playlists, its tempo, and its comments. Each comes as a list or a page the app
+//! count, its creator's playlists, its tempo and key, and its comments. Each comes as a list or a page the app
 //! shows; a song's own ones open from two of its actions, Related songs and Comments, as the desktop's
 //! submenus do, so a song row keeps fewer actions than a screen reader's actions menu can hold.
 
@@ -13,7 +13,7 @@ use tinpan_core::link::read_song_link;
 use tinpan_net::{Command, PlaylistChange};
 
 use crate::rows::{self, OWN_TEXT};
-use crate::{State, list, page, plain, say, song};
+use crate::{State, from_song, list, page, plain, say, song};
 
 /// The requests handled here that aren't about one song.
 pub const OPS: [&str; 7] = ["explore", "shelf", "contests", "find_creator", "open_link", "credited_song", "other_playlist"];
@@ -70,7 +70,12 @@ pub fn song_asked(op: &str, request: &Value, clip: SunoClip, mine: bool, state: 
             Some(handle) => state.then.push(Command::CreatorPlaylists { handle }),
             None => return Err(Error::api(t("Suno didn't say who made this song."))),
         },
-        "bpm" => state.then.push(Command::DetectBpm { clip_id: clip.id.clone(), title: clip.display_title() }),
+        "bpm" => {
+            from_song::finished(&clip)?;
+            let said = tf("Listening for the tempo and key of {0}.", &[&clip.display_title()]);
+            state.then.push(Command::TempoAndKey { clip: Box::new(clip), file: None });
+            return Ok(say(said));
+        }
         "comments" => state.then.push(Command::Comments { clip: Box::new(clip) }),
         "post_comment" => {
             let words: String = request["text"].as_str().unwrap_or("").trim().chars().take(LONGEST_COMMENT).collect();
@@ -115,22 +120,16 @@ fn song_list(title: String, clip: &SunoClip, entries: Vec<(String, Value)>) -> V
 /// Related songs, as the desktop's submenu.
 fn related(clip: &SunoClip, mine: bool) -> Value {
     let entry = |label: &str, op: &str| (plain(t(label)), json!({ "op": op }));
-    let mut entries = vec![entry("Similar so_ngs...", "similar")];
-    let named = handle_of(clip).is_some();
-    if !mine && named {
-        entries.push(entry("_Creator's songs...", "creator"));
+    let mut entries = vec![entry("Similar so_ngs", "similar")];
+    if !mine && handle_of(clip).is_some() {
+        entries.extend([entry("_Creator's songs", "creator"), entry("Creator's play_lists", "creator_playlists")]);
     }
     entries.extend([
-        entry("Covers and _remixes of it...", "remixes"),
-        entry("_Original song...", "original"),
-        entry("Its _stems...", "existing_stems"),
-        entry("Its _family tree...", "family"),
-        entry("Cre_dits and remix count...", "credits"),
+        entry("_Original song", "original"),
+        entry("Covers and _remixes of it", "remixes"),
+        entry("Its _family tree", "family"),
+        entry("Cre_dits and remix count", "credits"),
     ]);
-    if !mine && named {
-        entries.push(entry("Creator's play_lists...", "creator_playlists"));
-    }
-    entries.push(entry("Song _tempo (BPM)...", "bpm"));
     song_list(plain(t("Related so_ngs")), clip, entries)
 }
 
@@ -266,13 +265,6 @@ pub fn comments(clip: &SunoClip, comments: &[Comment]) -> Value {
     page(tf("Comments on {0} ({1})", &[&clip.display_title(), &comments.len()]), text)
 }
 
-pub fn tempo(title: &str, bpm: Option<u32>) -> Value {
-    say(match bpm {
-        Some(bpm) => tf("{0} is about {1} beats per minute.", &[&title, &bpm.to_string()]),
-        None => tf("Suno couldn't determine the tempo for {0}.", &[&title]),
-    })
-}
-
 /// Shown or hidden on the song's page: the song's row says so from now on.
 pub fn remixes_shown(clip_id: &str, show: bool, state: &mut State) -> Value {
     let said = if show { t("The song's page now lists its remixes.") } else { t("The song's page no longer lists its remixes.") };
@@ -299,6 +291,16 @@ mod tests {
         let comments = comment_actions(&rain(None));
         assert_eq!(comments["rows"][1]["ask"]["field"], "text", "writing one asks for the words");
         assert!(comments["rows"][1]["open"].get("ask").is_none());
+    }
+
+    #[test]
+    fn only_a_finished_song_is_listened_to_for_its_tempo_and_key() {
+        let mut state = State::new(PathBuf::new(), PathBuf::new());
+        let making = SunoClip { status: Some("streaming".into()), ..rain(None) };
+        assert!(song_asked("bpm", &json!({}), making, true, &mut state).is_err());
+        assert!(state.then.is_empty());
+        song_asked("bpm", &json!({}), rain(None), true, &mut state).unwrap();
+        assert!(matches!(state.then.pop(), Some(Command::TempoAndKey { file: None, .. })));
     }
 
     #[test]

@@ -5,6 +5,7 @@
 mod account_page;
 mod anyaudio;
 mod captcha;
+mod colours;
 mod commands;
 mod contact;
 mod create_window;
@@ -12,12 +13,16 @@ mod dialogs;
 mod editing;
 mod extras;
 mod discover;
+mod downloaded;
 mod downloads;
 mod filters;
 mod form;
+#[cfg(debug_assertions)]
+mod gallery;
 mod help;
 mod instance;
 mod keep_on_suno;
+mod layout;
 mod library;
 mod listen;
 mod live;
@@ -37,10 +42,13 @@ mod player;
 mod playlists;
 mod settings_page;
 mod signin;
+mod sleep_timer;
 mod song_commands;
 mod song_more;
 mod speech;
 mod stems;
+mod stems_here;
+mod strip;
 mod tool_form;
 mod updates;
 mod uploads;
@@ -68,7 +76,7 @@ use crate::commands::Action;
 use crate::net::{AccountText, Change, Command, Network, Response};
 use crate::player::Player;
 use crate::signin::SignInWindow;
-use crate::views::{LIBRARY, Section, ViewKey};
+use crate::views::{DISCOVER, LIBRARY, Section, ViewKey};
 
 /// Shift+F7 and Shift+F9; Left and Right in a list move half as far.
 const SEEK_SECONDS: f64 = 10.0;
@@ -82,7 +90,8 @@ struct App {
     /// The tabs, each with its views and song list (views.rs).
     sections: Vec<Section>,
     search_box: TextCtrl,
-    volume: Slider,
+    /// The playing song, the playback buttons and the volume under the tabs, and the status bar.
+    strip: strip::Strip,
     /// The search the Library shows, if any.
     search: Option<String>,
     /// Said before the number of songs the next load brings (the filters just chosen, say).
@@ -140,6 +149,8 @@ struct App {
     notifications: Vec<tinpan_core::discover::Notification>,
     /// Playing on the second output (Ctrl+Shift+F12); Tin Pan always starts on the main one.
     on_second_output: bool,
+    /// When the music pauses by itself, if it does.
+    sleep_timer: Option<sleep_timer::SleepTimer>,
     /// What each choice in the Settings tab's two output lists stands for (None: no second output).
     output_names: (Vec<Option<String>>, Vec<Option<String>>),
     /// An update check or download is under way; and the timer for the quiet one after startup.
@@ -164,6 +175,8 @@ struct App {
     any_audio_wanted: Option<String>,
     /// Uploads AnyAudio didn't take, by song, so its form opens with what was filled in.
     any_audio_unsent: HashMap<String, net::AnyAudioUpload>,
+    /// The stems being made on this computer.
+    making_stems: Option<stems_here::MakingStems>,
 }
 
 thread_local! {
@@ -218,8 +231,16 @@ fn main() {
     log::info!("Starting Tin Pan {}", tinpan_core::version());
     signin::prepare_browser_profile();
     let _ = wxdragon::main(|_| {
+        #[cfg(debug_assertions)]
+        if let Some(scene) = gallery::scene() {
+            let config = gallery::settings();
+            colours::apply(&config.current.colours);
+            open(config, Network::offline(), |app| gallery::start(&app.frame, scene));
+            return;
+        }
         let config = ConfigStore::open();
         use_language(&config.current.language, &sys_locale::get_locale().unwrap_or_default());
+        colours::apply(&config.current.colours);
         // One Tin Pan at a time: a second start brings the open one forward and ends.
         let single = match instance::start() {
             instance::Start::First(checker, server) => (checker, server),
@@ -234,154 +255,168 @@ fn main() {
         };
         // They have to live as long as Tin Pan does.
         std::mem::forget(single);
-
-        let frame = Frame::builder().with_title("Tin Pan").with_size(Size::new(1000, 720)).build();
-        wxdragon::app::set_top_window(&frame);
-        frame.set_menu_bar(commands::menu_bar());
-        windows::set_main(&frame);
-
-        let pages::Layout { notebook, sections, search_box, volume, account, settings } = pages::build(&frame, config.current.audio.default_volume, &config.current);
-        speech::init(&notebook);
-        speech::set_level(&config.current.speech_level);
-
-        search_box.on_text_enter(move |_| with_app(App::search));
-        // Escape clears the search, if there is one, as in Tin Pan 1; otherwise it steps back as anywhere. The
-        // key hook, as the page's dialog handling takes Escape before the box's own key-down.
-        search_box.on_char_hook(move |event| {
-            if let WindowEventData::Keyboard(ref key) = event
-                && key.get_key_code() == Some(WXK_ESCAPE)
-                && with_app_value(App::has_search).unwrap_or(false)
-            {
-                with_app(App::clear_search);
-                event.skip(false);
-            } else {
-                event.skip(true);
-            }
+        open(config, Network::start(), |app| {
+            app.start();
+            app.after_startup_updates();
+            updates::start_repeat_timer(&app.frame);
         });
-        // The media keys (Play/Pause, Stop, Previous, Next) while Tin Pan is in front, as in Tin Pan 1, and
-        // Shift+F6 back through Tin Pan's windows (F6 is the View menu's shortcut).
-        frame.on_char_hook(|event| {
-            let WindowEventData::Keyboard(ref key) = event else { return };
-            let code = key.get_key_code().unwrap_or(0);
-            if (WXK_MEDIA_NEXT_TRACK..=WXK_MEDIA_PLAY_PAUSE).contains(&code)
-                && let Some(action) = commands::playback_key(code, false, false, false)
-            {
-                with_app(|app| app.run_from_button(action));
-                event.skip(false);
-            } else if code == WXK_F6 && key.shift_down() && !key.control_down() && !key.alt_down() {
-                with_app(|app| app.next_window_from(None, true));
-                event.skip(false);
-            } else {
-                event.skip(true);
-            }
-        });
-        frame.on_menu_selected(|event| {
-            let id = event.get_id();
-            // A pop-up menu's choice comes while the app is still busy showing it: it's kept, and the
-            // code that showed the menu runs it once the menu has closed (popup_menu_and_run).
-            if app_busy() {
-                MENU_PICKED.set(Some(id));
-            } else {
-                with_app(|app| app.menu(id));
-            }
-        });
-        // The Song menu fits the selected song (Like or Remove like, say). Arrowing keeps it up to date; opening
-        // the menu does too, for a selection that a loaded list, a new tab or a moved song changed.
-        frame.on_menu_opened(|event| {
-            with_app(|app| app.relabel_song_menu());
-            event.skip(true);
-        });
-
-        // Notices when a song has played to its end, to start the next one.
-        let timer = Timer::new(&frame);
-        timer.on_tick(|_| with_app(|app| { app.read_network(); app.check_song_ended(); }));
-        timer.start(500, false);
-        // The timer has to live as long as the window.
-        std::mem::forget(timer);
-        let watch_timer = Timer::new(&frame);
-        watch_timer.on_tick(|_| with_app(App::check_watched));
-        watch_timer.start(watching::WATCH_EVERY.as_millis() as i32, false);
-        std::mem::forget(watch_timer);
-        let update_timer = updates::startup_timer(&frame);
-        let live_timer = Timer::new(&frame);
-        live_timer.on_tick(|_| with_app(App::live_tick));
-        live_timer.start(live::LIVE_EVERY_MS, false);
-        std::mem::forget(live_timer);
-        let view_timer = Timer::new(&frame);
-        view_timer.on_tick(|_| with_app(App::load_pending_view));
-
-        frame.show(true);
-        updates::bring_to_front_after_update(&frame);
-        sections[LIBRARY].list.set_focus();
-        let (player, output_unusable) = Player::new(config.current.audio.default_volume, &config.current.audio.output_device);
-        let mut app = App {
-            frame,
-            notebook,
-            sections,
-            search_box,
-            volume,
-            search: None,
-            say_before_count: None,
-            net: Network::start(),
-            player,
-            config,
-            next_cursor: None,
-            has_more: false,
-            loading_more: false,
-            wanted: None,
-            playing: None,
-            playing_from: ViewKey::Library,
-            resume: None,
-            autoplay_pending: false,
-            kept: VecDeque::new(),
-            fetching_ahead: HashSet::new(),
-            signed_in: false,
-            user_name: String::new(),
-            sign_in_window: None,
-            billing: None,
-            personalization: None,
-            pages_for_next: 0,
-            waiting_for_next: None,
-            not_interested: HashSet::new(),
-            pending_view: None,
-            view_timer,
-            create: None,
-            personas: Vec::new(),
-            workspaces: Vec::new(),
-            create_choices: Default::default(),
-            watching: Default::default(),
-            checking_watched: false,
-            watch_failures: 0,
-            form_boxes: HashMap::new(),
-            last_form_box: 0,
-            create_words_before: None,
-            account,
-            settings,
-            notifications: Vec::new(),
-            on_second_output: false,
-            output_names: Default::default(),
-            updating: false,
-            update_asked: false,
-            update_timer,
-            update_schedule: tinpan_core::periodic::PeriodicCheck::new(std::time::Instant::now(), tinpan_core::periodic::CHECK_EVERY),
-            pending_message: None,
-            resume_at: None,
-            web_song: None,
-            live_for: None,
-            live_cursor: None,
-            live_say_none: false,
-            any_audio_wanted: None,
-            any_audio_unsent: HashMap::new(),
-        };
-        app.settings_show_outputs();
-        if output_unusable {
-            speech::say_error(&outputs::fell_back(&app.main_output()));
-        }
-        app.start();
-        app.after_startup_updates();
-        updates::start_repeat_timer(&app.frame);
-        APP.set(Some(ManuallyDrop::new(app)));
     });
+    // Stems being made leave big files behind when they're cut off.
+    net::stems::close();
+}
+
+/// Makes the main window and the app behind it, then does `begin` with it.
+fn open(config: ConfigStore, net: Network, begin: impl FnOnce(&mut App)) {
+    let frame = Frame::builder().with_title("Tin Pan").with_size(Size::new(1040, 760)).build();
+    // Small enough for half a screen; any smaller and the buttons under the tabs would be cut off.
+    frame.set_min_size(frame.from_dip(Size::new(860, 520)));
+    wxdragon::app::set_top_window(&frame);
+    frame.set_menu_bar(commands::menu_bar());
+    windows::set_main(&frame);
+    windows::set_icon(&frame);
+
+    let pages::Layout { notebook, sections, search_box, strip, account, settings } = pages::build(&frame, config.current.audio.default_volume, &config.current);
+    speech::init(&notebook);
+    speech::set_level(&config.current.speech_level);
+
+    search_box.on_text_enter(move |_| with_app(App::search));
+    // Escape clears the search, if there is one, as in Tin Pan 1; otherwise it steps back as anywhere. The
+    // key hook, as the page's dialog handling takes Escape before the box's own key-down.
+    search_box.on_char_hook(move |event| {
+        if let WindowEventData::Keyboard(ref key) = event
+            && key.get_key_code() == Some(WXK_ESCAPE)
+            && with_app_value(App::has_search).unwrap_or(false)
+        {
+            with_app(App::clear_search);
+            event.skip(false);
+        } else {
+            event.skip(true);
+        }
+    });
+    // The media keys (Play/Pause, Stop, Previous, Next) while Tin Pan is in front, as in Tin Pan 1, and
+    // Shift+F6 back through Tin Pan's windows (F6 is the View menu's shortcut).
+    frame.on_char_hook(|event| {
+        let WindowEventData::Keyboard(ref key) = event else { return };
+        let code = key.get_key_code().unwrap_or(0);
+        if (WXK_MEDIA_NEXT_TRACK..=WXK_MEDIA_PLAY_PAUSE).contains(&code)
+            && let Some(action) = commands::playback_key(code, false, false, false)
+        {
+            with_app(|app| app.run_from_button(action));
+            event.skip(false);
+        } else if code == WXK_F6 && key.shift_down() && !key.control_down() && !key.alt_down() {
+            with_app(|app| app.next_window_from(None, true));
+            event.skip(false);
+        } else {
+            event.skip(true);
+        }
+    });
+    frame.on_menu_selected(|event| {
+        let id = event.get_id();
+        // A pop-up menu's choice comes while the app is still busy showing it: it's kept, and the
+        // code that showed the menu runs it once the menu has closed (popup_menu_and_run).
+        if app_busy() {
+            MENU_PICKED.set(Some(id));
+        } else {
+            with_app(|app| app.menu(id));
+        }
+    });
+    // The menus fit the selected song (Like or Remove like, say) and what's on. Arrowing keeps them up to date;
+    // opening one does too, for a selection that a loaded list, a new tab or a moved song changed.
+    frame.on_menu_opened(|event| {
+        with_app(|app| app.update_menus());
+        event.skip(true);
+    });
+
+    // Notices when a song has played to its end, to start the next one.
+    let timer = Timer::new(&frame);
+    timer.on_tick(|_| with_app(|app| { app.read_network(); app.check_sleep_timer(); app.check_song_ended(); app.show_state(); }));
+    timer.start(500, false);
+    // The timer has to live as long as the window.
+    std::mem::forget(timer);
+    let watch_timer = Timer::new(&frame);
+    watch_timer.on_tick(|_| with_app(App::check_watched));
+    watch_timer.start(watching::WATCH_EVERY.as_millis() as i32, false);
+    std::mem::forget(watch_timer);
+    let update_timer = updates::startup_timer(&frame);
+    let live_timer = Timer::new(&frame);
+    live_timer.on_tick(|_| with_app(App::live_tick));
+    live_timer.start(live::LIVE_EVERY_MS, false);
+    std::mem::forget(live_timer);
+    let view_timer = Timer::new(&frame);
+    view_timer.on_tick(|_| with_app(App::load_pending_view));
+
+    frame.show(true);
+    updates::bring_to_front_after_update(&frame);
+    sections[LIBRARY].list.set_focus();
+    let (player, output_unusable) = Player::new(config.current.audio.default_volume, &config.current.audio.output_device);
+    let mut app = App {
+        frame,
+        notebook,
+        sections,
+        search_box,
+        strip,
+        search: None,
+        say_before_count: None,
+        net,
+        player,
+        config,
+        next_cursor: None,
+        has_more: false,
+        loading_more: false,
+        wanted: None,
+        playing: None,
+        playing_from: ViewKey::Library,
+        resume: None,
+        autoplay_pending: false,
+        kept: VecDeque::new(),
+        fetching_ahead: HashSet::new(),
+        signed_in: false,
+        user_name: String::new(),
+        sign_in_window: None,
+        billing: None,
+        personalization: None,
+        pages_for_next: 0,
+        waiting_for_next: None,
+        not_interested: HashSet::new(),
+        pending_view: None,
+        view_timer,
+        create: None,
+        personas: Vec::new(),
+        workspaces: Vec::new(),
+        create_choices: Default::default(),
+        watching: Default::default(),
+        checking_watched: false,
+        watch_failures: 0,
+        form_boxes: HashMap::new(),
+        last_form_box: 0,
+        create_words_before: None,
+        account,
+        settings,
+        notifications: Vec::new(),
+        on_second_output: false,
+        sleep_timer: None,
+        output_names: Default::default(),
+        updating: false,
+        update_asked: false,
+        update_timer,
+        update_schedule: tinpan_core::periodic::PeriodicCheck::new(std::time::Instant::now(), tinpan_core::periodic::CHECK_EVERY),
+        pending_message: None,
+        resume_at: None,
+        web_song: None,
+        live_for: None,
+        live_cursor: None,
+        live_say_none: false,
+        any_audio_wanted: None,
+        any_audio_unsent: HashMap::new(),
+        making_stems: None,
+    };
+    app.settings_show_outputs();
+    if output_unusable {
+        speech::say_error(&outputs::fell_back(&app.main_output()));
+    }
+    begin(&mut app);
+    app.show_state();
+    APP.set(Some(ManuallyDrop::new(app)));
 }
 
 impl App {
@@ -428,18 +463,23 @@ impl App {
         if tab >= self.sections.len() {
             return;
         }
-        if self.signed_in && !self.sections[tab].view().loaded {
-            self.load_view(tab, true);
+        let view = self.sections[tab].view();
+        if view.needs_loading() {
+            let first_time = !view.loaded;
+            self.load_view(tab, first_time);
         }
         self.selection_changed();
     }
 
     /// Delete in a song list: out of the playlist when a playlist is shown, otherwise to the trash (as in Tin Pan 1).
+    /// In Downloaded songs it leaves the file, and the song on Suno, alone.
     pub(crate) fn delete_key(&mut self) {
         if matches!(self.shown().key, ViewKey::Playlist(_)) {
             self.remove_from_playlist();
         } else if self.shown().key == ViewKey::Queue {
             self.remove_from_queue();
+        } else if self.shown().key == ViewKey::Downloaded {
+            speech::say(&t("Tin Pan doesn't delete downloaded files."));
         } else {
             self.trash();
         }
@@ -475,13 +515,25 @@ impl App {
             Action::NowPlaying => self.now_playing(),
             Action::VolumeDown => self.change_volume(-VOLUME_STEP),
             Action::VolumeUp => self.change_volume(VOLUME_STEP),
+            Action::Slower => self.set_playback_speed(self.player.speed() - net::speed::STEP),
+            Action::Faster => self.set_playback_speed(self.player.speed() + net::speed::STEP),
+            Action::NormalSpeed => self.set_playback_speed(net::speed::NORMAL),
+            Action::SleepTimer => self.choose_sleep_timer(),
             Action::Play => self.play_selected(),
-            Action::Details => self.with_song(|app, song| dialogs::show_document(&app.frame, &tf("Details: {0}", &[&song.display_title()]), &song.details_text())),
-            Action::Information => self.with_song(|app, song| dialogs::show_lines(&app.frame, &tf("Information: {0}", &[&song.display_title()]), &song.info_lines())),
-            Action::Lyrics => self.with_song(|app, song| app.net.send(Command::Lyrics { clip: Box::new(song) })),
+            Action::Details => self.with_song_here(|app, song| dialogs::show_document(&app.frame, &song.display_title(), &t("Details"), &song.details_text())),
+            Action::Information => self.with_song_here(|app, song| dialogs::show_lines(&app.frame, &song.display_title(), &t("Information"), &song.info_lines())),
+            Action::Lyrics => self.with_song_here(|app, song| {
+                if app.on_suno_or_say(&song) {
+                    app.net.send(Command::Lyrics { clip: Box::new(song) });
+                }
+            }),
             Action::Like => self.react(true),
             Action::Dislike => self.react(false),
-            Action::CopyLink => self.with_song(|_, song| copy_and_say(&song.web_link(), t("Link copied."))),
+            Action::CopyLink => self.with_song_here(|app, song| {
+                if app.on_suno_or_say(&song) {
+                    copy_and_say(&song.web_link(), t("Link copied."));
+                }
+            }),
             Action::Trash => self.trash(),
             Action::RemoveFromPlaylist => self.remove_from_playlist(),
             Action::MoveUp => self.move_in_playlist(-1),
@@ -494,7 +546,7 @@ impl App {
             Action::CleanUpDownload => self.clean_up_download(),
             Action::CheckWatermark => self.check_watermark(),
             Action::StripWatermark => self.strip_watermark(),
-            Action::DetectBpm => self.detect_bpm(),
+            Action::TempoAndKey => self.tempo_and_key(),
             Action::SearchStyles => self.search_community_styles(),
             Action::ExportCsv => self.export_catalog(false),
             Action::ExportJson => self.export_catalog(true),
@@ -542,7 +594,7 @@ impl App {
             Action::RenamePlaylist => self.rename_playlist(),
             Action::DeletePlaylist => self.delete_playlist(),
             Action::ShowLibrary => self.show_tab(LIBRARY),
-            Action::ShowDiscover => self.show_tab(views::DISCOVER),
+            Action::ShowDiscover => self.show_tab(DISCOVER),
             Action::NewSong => self.open_create(),
             Action::ChooseOutput => self.choose_output(),
             Action::ChooseSecondOutput => self.choose_second_output(),
@@ -586,6 +638,7 @@ impl App {
             Action::WholeSong => self.whole_song(),
             Action::Stems => self.stems(),
             Action::TwelveStems => self.twelve_stems(),
+            Action::StemsHere => self.stems_here(),
             Action::SongAroundStem => self.song_around_stem(),
             Action::JoinInStudio => self.join_in_studio(),
             Action::MyTaste => self.my_taste(),
@@ -608,12 +661,12 @@ impl App {
             Action::Original => self.original(),
             Action::ShowComments => self.show_comments(),
             Action::WriteComment => self.write_comment(),
-            Action::Explore => self.open_discover(&ViewKey::Explore),
-            Action::Following => self.open_discover(&ViewKey::Following),
+            Action::Explore => self.open_list(DISCOVER, &ViewKey::Explore),
+            Action::Following => self.open_list(DISCOVER, &ViewKey::Following),
             Action::FindCreator => self.find_creator(),
             Action::OpenLink => self.open_link(),
             Action::SearchSuno => self.search_suno(),
-            Action::UpNext => self.open_discover(&ViewKey::Queue),
+            Action::UpNext => self.open_list(DISCOVER, &ViewKey::Queue),
             Action::AddToQueue => self.add_to_queue(false),
             Action::PlayNext => self.add_to_queue(true),
             Action::ClearQueue => self.clear_queue(),
@@ -622,18 +675,20 @@ impl App {
             Action::MakeSpeech => self.make_speech(),
             Action::MakeSounds => self.make_sounds(),
             Action::ListenHistory => self.listen_history(),
+            Action::DownloadedSongs => self.open_list(LIBRARY, &ViewKey::Downloaded),
             Action::YourHooks => self.hooks(false),
             Action::LikedHooks => self.hooks(true),
             Action::TrashedPlaylists => self.trashed_playlists(),
             Action::ListenStats => self.listen_stats(),
-            Action::Contests => self.open_discover(&ViewKey::Contests),
+            Action::Contests => self.open_list(DISCOVER, &ViewKey::Contests),
+            Action::Trending => self.open_list(DISCOVER, &ViewKey::Trending),
             Action::Repeat => speech::repeat_last(),
             Action::History => {
                 let history = speech::history();
                 if history.is_empty() {
                     speech::say_error(&t("No messages yet."));
                 } else {
-                    dialogs::show_lines(&self.frame, &t("Message history, newest first"), &history);
+                    dialogs::show_lines(&self.frame, &t("Message history"), &t("Newest first"), &history);
                 }
             }
             Action::Exit => {
@@ -651,10 +706,14 @@ impl App {
 
     /// F5: the view on screen, from Suno again.
     fn refresh_shown(&mut self) {
+        let page = usize::try_from(self.notebook.selection()).unwrap_or(0);
+        if page == LIBRARY && self.shown().key == ViewKey::Downloaded {
+            return self.load_downloaded(true);
+        }
         if !self.signed_in_or_say() {
             return;
         }
-        match usize::try_from(self.notebook.selection()).unwrap_or(0) {
+        match page {
             // The Account tab: the plan, said, and the notifications.
             views::ACCOUNT => {
                 self.net.send(Command::Account { say: Some(AccountText::Credits) });
@@ -738,6 +797,7 @@ impl App {
             Response::Uploaded { clip, title, details_saved } => self.song_uploaded(*clip, &title, details_saved),
             Response::AnyAudioTags { clip, tags } => self.any_audio_form(*clip, tags),
             Response::AnyAudioUploaded { upload, link } => self.any_audio_uploaded(*upload, link),
+            Response::StemsMade { title, made } => self.stems_made(&title, made),
             Response::SayError(text) => speech::say_error(&text),
             // Another song started meanwhile isn't cut short.
             Response::ResumeSong(clip) if self.resume_at.as_ref().is_some_and(|(id, _)| *id == clip.id) => self.play(*clip),
@@ -767,12 +827,16 @@ impl App {
             Response::Downloaded { clip, through_suno } => self.downloaded(&clip, through_suno),
             Response::DownloadFailed { clip, format, path, error, offer, clean } => self.download_failed(*clip, format, path, &error.to_string(), offer, clean),
             Response::Cleaned { title, result, .. } => self.cleaned(&title, result),
-            Response::BpmDetected { title, bpm } => self.bpm_detected(&title, bpm),
+            Response::TempoAndKey { title, found } => speech::say(&found.line(&title)),
             Response::WatermarkChecked { verdict } => self.watermark_checked(verdict),
             Response::WatermarkStripped { title, copy, .. } => self.watermark_stripped(&title, copy),
             Response::CommunityStyles { term, styles } => self.community_styles_loaded(&term, &styles),
             Response::BatchMetadataEdited { updated } => self.batch_metadata_edited(updated),
-            Response::Progress(text) => speech::say_quietly(&text),
+            // Download all says this way how far it is.
+            Response::Progress(text) => {
+                speech::say_quietly(&text);
+                self.downloads_changed();
+            }
             Response::Workspaces { list, for_filters } => self.workspaces_loaded(list, for_filters),
             Response::Playlists { list, .. } => self.playlists_loaded(list),
             Response::PlaylistSongs { playlist_id, songs, announce } => self.playlist_songs_loaded(&playlist_id, songs, announce),

@@ -168,11 +168,11 @@ pub fn clean(audio: &Path, options: &CleanupConfig, native_dir: &Path, decode: i
 }
 
 /// A rename, or a copy when the work folder and the download folder are on different drives.
-fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
+pub fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
     if std::fs::rename(from, to).is_ok() {
         return Ok(());
     }
-    let staged = to.with_file_name(format!(".{}.wav", uuid::Uuid::new_v4()));
+    let staged = to.with_file_name(format!(".{}.part", uuid::Uuid::new_v4()));
     let result = std::fs::copy(from, &staged).and_then(|_| std::fs::rename(&staged, to));
     if result.is_err() {
         let _ = std::fs::remove_file(staged);

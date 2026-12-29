@@ -1,6 +1,7 @@
 //! Reading a song's timed lyrics aloud, line by line, as they're sung (Shift+F3, off to start with), and the
 //! playing-song cue in song lists (a click, "playing", both, or nothing), as in Tin Pan 1.
 
+use tinpan_core::downloaded::only_a_file;
 use tinpan_core::i18n::t;
 use tinpan_core::lyrics::{AlignedWord, LyricsCursor, lines_from, with_untimed_lines};
 
@@ -78,6 +79,12 @@ impl App {
         }
         let Some(clip) = &self.playing else { return };
         if self.live_for.as_deref() == Some(clip.id.as_str()) {
+            return;
+        }
+        if !self.signed_in || only_a_file(clip) {
+            if say_none {
+                speech::say_quietly(&t("Timed lyrics come from Suno, so this song has none here."));
+            }
             return;
         }
         self.live_for = Some(clip.id.clone());

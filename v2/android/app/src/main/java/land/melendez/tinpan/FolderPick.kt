@@ -3,6 +3,13 @@ package land.melendez.tinpan
 import android.app.Activity
 import android.content.Intent
 
+/** A chosen file's extension from its kind, when its name has none. */
+internal val EXTENSIONS = mapOf(
+    "image/png" to "png", "image/webp" to "webp", "image/jpeg" to "jpg",
+    "audio/mpeg" to "mp3", "audio/mp4" to "m4a", "audio/x-m4a" to "m4a", "audio/wav" to "wav", "audio/x-wav" to "wav",
+    "audio/flac" to "flac", "audio/x-flac" to "flac", "audio/ogg" to "ogg", "audio/aac" to "aac",
+)
+
 /**
  * A file chosen from a form's button (the reference song in Settings, a MIDI melody in Create): the phone's own
  * picker, then a copy kept in the app's own folder under the file's own name, which goes in the form. The forms
@@ -11,6 +18,9 @@ import android.content.Intent
 class FolderPick(private val activity: Activity, private val requestCode: Int, private val say: (String, String) -> Unit) {
     /** A file being chosen: the folder it's kept in, and what's told its name. */
     private var waiting: Pair<String, (String) -> Unit>? = null
+    /** How many chosen files are still being copied: a big one, or one from the cloud, takes a while. */
+    private var copies = 0
+    val copying: Boolean get() = copies > 0
 
     fun start(mime: String, folder: String, done: (String) -> Unit) {
         waiting = folder to done
@@ -37,8 +47,11 @@ class FolderPick(private val activity: Activity, private val requestCode: Int, p
             ""
         }
         // Only a plain file name: what a provider calls a file can't reach outside the folder.
-        val name = shown.substringAfterLast('/').substringAfterLast('\\').trim().ifEmpty { folder }
+        val named = shown.substringAfterLast('/').substringAfterLast('\\').trim().ifEmpty { folder }
+        // Android 10's list of songs gives their titles, with no ending; Tin Pan goes by it, so it's added.
+        val name = if (named.substringAfterLast('.', "").lowercase() in EXTENSIONS.values) named else EXTENSIONS[activity.contentResolver.getType(uri)]?.let { "$named.$it" } ?: named
         val dir = java.io.File(activity.filesDir, folder).apply { mkdirs() }
+        copies++
         kotlin.concurrent.thread(name = "picking") {
             val copied = try {
                 // Written apart and put in place only when whole, so a copy that fails leaves the one in use as it
@@ -47,10 +60,13 @@ class FolderPick(private val activity: Activity, private val requestCode: Int, p
                 val whole = activity.contentResolver.openInputStream(uri)?.use { from -> part.outputStream().use { from.copyTo(it) } } != null
                 whole && part.renameTo(java.io.File(dir, name))
             } catch (e: Exception) {
-                android.util.Log.w("TinPan", "The chosen file wasn't copied", e)
+                Core.log("The chosen file wasn't copied", e)
                 false
             }
-            activity.runOnUiThread { if (copied) done(name) else say(Core.text("went_wrong"), "error") }
+            activity.runOnUiThread {
+                copies--
+                if (copied) done(name) else say(Core.text("went_wrong"), "error")
+            }
         }
         return true
     }

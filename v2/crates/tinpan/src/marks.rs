@@ -5,12 +5,13 @@
 
 use quiet_list::{Select, Step};
 use tinpan_core::clip::SunoClip;
+use tinpan_core::downloaded::only_a_file;
 use tinpan_core::i18n::{plural, t, tf};
 
-use crate::form::{self, Field, Value};
+use crate::form::{self, Field};
 use crate::net::Command;
 use crate::views::View;
-use crate::{App, discover, speech};
+use crate::{App, dialogs, discover, speech};
 
 /// "Title" for one song, "5 songs" for more, to fill the messages that name what was acted on.
 pub fn songs_text(songs: &[SunoClip]) -> String {
@@ -26,6 +27,11 @@ impl View {
         self.songs.iter().filter(|s| self.marked.contains(&s.id)).cloned().collect()
     }
 
+    /// The marked songs that Suno has: not contests without a song, or songs known only by their files.
+    pub fn marked_on_suno(&self) -> Vec<SunoClip> {
+        self.marked_songs().into_iter().filter(|s| !s.id.starts_with(discover::NO_SONG) && !only_a_file(s)).collect()
+    }
+
     pub fn marked_count(&self) -> usize {
         self.songs.iter().filter(|s| self.marked.contains(&s.id) && !s.id.starts_with(discover::NO_SONG)).count()
     }
@@ -39,11 +45,30 @@ impl App {
         &mut section.views[shown]
     }
 
-    /// Runs a Song command on the marked songs of the list shown, or on the selected song when none are marked.
+    /// Runs a Song command that needs Suno on the marked songs of the list shown, or on the selected song when none are
+    /// marked.
     pub(crate) fn with_songs(&mut self, f: impl FnOnce(&mut Self, Vec<SunoClip>)) {
+        if self.shown().marked_count() == 0 {
+            self.with_song(|app, song| f(app, vec![song]));
+        } else if !self.only_files_marked() && self.signed_in_or_say() {
+            f(self, self.shown().marked_on_suno());
+        }
+    }
+
+    /// Whether all the songs marked are known only by their files, so there's nothing on Suno to do with them; says so.
+    pub(crate) fn only_files_marked(&self) -> bool {
+        let only_files = self.shown().marked_count() > 0 && self.shown().marked_on_suno().is_empty();
+        if only_files {
+            speech::say(&t("Tin Pan knows the marked songs only by their files, so this doesn't work on them."));
+        }
+        only_files
+    }
+
+    /// As `with_songs`, for a command that can do without Suno.
+    pub(crate) fn with_songs_here(&mut self, f: impl FnOnce(&mut Self, Vec<SunoClip>)) {
         let marked: Vec<SunoClip> = self.shown().marked_songs().into_iter().filter(|s| !s.id.starts_with(discover::NO_SONG)).collect();
         if marked.is_empty() {
-            self.with_song(|app, song| f(app, vec![song]));
+            self.with_song_here(|app, song| f(app, vec![song]));
         } else {
             f(self, marked);
         }
@@ -51,7 +76,7 @@ impl App {
 
     /// Ctrl+Space: marks the selected song, or unmarks it.
     pub(crate) fn toggle_mark(&mut self) {
-        self.with_song(|app, song| {
+        self.with_song_here(|app, song| {
             let view = app.shown_mut();
             let marked = view.marked.insert(song.id.clone());
             if !marked {
@@ -103,7 +128,7 @@ impl App {
         speech::say(&tf("Marked all {0}.", &[&plural(count as i64, "{0} song", "{0} songs")]));
     }
 
-    /// Escape in a song list with songs marked, or Song menu, Clear marks. False when nothing was marked.
+    /// Escape in a song list with songs marked, or Song menu, Marked songs, Clear marks. False when nothing was marked.
     pub(crate) fn clear_marks(&mut self) -> bool {
         let view = self.shown_mut();
         if view.marked.is_empty() {
@@ -130,19 +155,22 @@ impl App {
 
     /// Changes titles, styles, or visibility on marked songs in one batch.
     pub(crate) fn batch_edit_marked(&mut self) {
-        let songs = self.shown().marked_songs();
+        if self.only_files_marked() || !self.signed_in_or_say() {
+            return;
+        }
+        let songs = self.shown().marked_on_suno();
         if songs.is_empty() {
-            speech::say_error(&t("Mark at least one song to batch edit."));
+            speech::say_error(&t("Mark at least one song first."));
             return;
         }
         let vis_choices = vec![t("Keep as is"), t("Make public"), t("Make private")];
-        let mut fields = [
-            Field { label: "_Title prefix (optional)", value: Value::Text { value: String::new(), multiline: false, max_len: 50 } },
-            Field { label: "_Append to styles (optional)", value: Value::Text { value: String::new(), multiline: false, max_len: 100 } },
-            Field::choice("_Visibility", vis_choices, 0),
+        let fields = vec![
+            Field::line("Put this before each _title", "", 50),
+            Field::line("_Add to each song's styles", "", 100),
+            Field::choice("_Public or private", vis_choices, 0),
         ];
         let intro = tf("Changes apply to {0}.", &[&plural(songs.len() as i64, "{0} song", "{0} songs")]);
-        let asked = |fields: &[Field]| {
+        let asked = move |fields: &[Field]| {
             let public = match fields[2].selected() {
                 1 => Some(true),
                 2 => Some(false),
@@ -150,30 +178,30 @@ impl App {
             };
             crate::net::batch_updates(&songs, fields[0].typed(), fields[1].typed(), public)
         };
-        let something = |fields: &[Field]| if asked(fields).is_empty() { Err(t("Type a prefix or styles, or choose a visibility.")) } else { Ok(()) };
-        if form::show_checked(&self.frame, &t("Batch edit marked songs"), &intro, &t("Save"), &mut fields, something) {
-            self.net.send(Command::BatchEditMetadata { updates: asked(&fields) });
+        let updates = asked.clone();
+        let something = move |fields: &[Field]| if asked(fields).is_empty() { Err((0, t("Nothing to change yet. Fill in one of the boxes, or choose public or private."))) } else { Ok(()) };
+        if let Some(fields) = form::show(&self.frame, &t("Edit the marked songs together"), &intro, &t("Save"), fields, something) {
+            self.net.send(Command::BatchEditMetadata { updates: updates(&fields) });
         }
     }
 
     pub(crate) fn search_community_styles(&mut self) {
-        let mut fields = [form::Field { label: "_Search for", value: form::Value::Text { value: String::new(), multiline: false, max_len: 100 } }];
-        if !form::show(&self.frame, &t("Browse community styles"), &t("Search styles for (e.g. rock, synthwave):"), &t("Search"), &mut fields) {
-            return;
-        }
-        let term = fields[0].text().trim().to_string();
-        if !term.is_empty() {
-            self.net.send(Command::SearchStyles { term });
+        let fields = vec![Field::line("_Search for", "", 100)];
+        let intro = t("Finds styles other people on Suno use, for a word such as rock or synthwave.");
+        if let Some(fields) = form::show(&self.frame, &t("Community styles"), &intro, &t("Search"), fields, form::needs(0, t("Type what to search for."))) {
+            self.net.send(Command::SearchStyles { term: fields[0].text() });
         }
     }
 
-    /// The community styles Suno found for a search, said.
+    /// The community styles Suno found for a search, in a list; the one chosen goes to the clipboard.
     pub(crate) fn community_styles_loaded(&mut self, term: &str, styles: &[String]) {
         if styles.is_empty() {
             speech::say(&tf("No community styles found for {0}.", &[&term]));
-        } else {
-            let list = styles.join(", ");
-            speech::say(&tf("Community styles for {0}: {1}", &[&term, &list]));
+            return;
+        }
+        let title = tf("Community styles for {0}", &[&term]);
+        if let Some(i) = dialogs::pick(&self.frame, &title, &t("Styles"), &t("Copy"), styles) {
+            crate::copy_and_say(&styles[i], tf("Copied {0}.", &[&styles[i]]));
         }
     }
 

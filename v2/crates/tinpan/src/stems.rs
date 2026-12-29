@@ -1,12 +1,12 @@
-//! More of what Suno does with a song's parts, in the Song menu's Make from it: splitting into up to 12 stems,
+//! More of what Suno does with a song's parts, in the Song menu's Break into parts and Make from it: splitting into up to 12 stems,
 //! and adding vocals or an instrumental to a song, as Suno's own Studio and Create pages send them.
 
 use tinpan_core::create::{self, GenerateRequest, Mode, SunoModel};
 use tinpan_core::i18n::{t, tf};
 use wxdragon::prelude::*;
 
-use crate::tool_form::{self, ToolForm};
-use crate::{App, speech, with_app};
+use crate::tool_form::{self, ToolForm, wrong};
+use crate::{App, with_app};
 
 impl App {
     /// Split into 12 stems: Suno's Auto Split, which makes up to 12 stems (vocals, drums, bass, guitar and so
@@ -15,7 +15,7 @@ impl App {
         self.with_finished_song(|app, song| {
             let request = GenerateRequest::stem_split(&song.id, song.own_title(), true);
             let model = SunoModel::for_stems();
-            app.start_job(&tf("Splitting {0} into up to 12 stems. Its stems, under Related songs, lists them once they're ready.", &[&song.display_title()]), request, &model);
+            app.start_job(&tf("Splitting {0} into up to 12 stems. Its stems so far lists them once they're ready.", &[&song.display_title()]), request, &model);
         });
     }
 
@@ -24,7 +24,7 @@ impl App {
     /// each. The form stays open, so you can pull out another part.
     pub(crate) fn pull_out_part(&mut self) {
         self.with_finished_song(|app, song| {
-            let intro = tf("Pulls one part out of {0}. Suno sends back the part and the song without it, each in two versions, under Its stems. The first 12 parts are Split from Mix (Pro and Premier plans); the instruments after them are Advanced Split (Premier). Each costs credits.", &[&song.display_title()]);
+            let intro = tf("Pulls one part out of {0}. Suno sends back the part and the song without it, each in two versions, under Its stems so far. The first 12 parts are Split from Mix (Pro and Premier plans); the instruments after them are Advanced Split (Premier). Each costs credits.", &[&song.display_title()]);
             let form = ToolForm::new(&app.frame, &tf("Pull out one part of {0}", &[&song.display_title()]), &intro);
             let mut parts: Vec<String> = create::STEM_GROUPS.iter().map(|g| t(g.2)).collect();
             parts.extend(create::STEM_INSTRUMENTS.iter().map(|i| (*i).to_string()));
@@ -36,7 +36,7 @@ impl App {
                 let request = GenerateRequest::stem_extract(&song.id, song.own_title(), key);
                 let model = SunoModel::for_stems();
                 let name = part.get_string_selection().unwrap_or_default();
-                with_app(|app| app.start_job(&tf("Pulling {0} out of {1}. Its stems, under Related songs, lists it once it's ready.", &[&name, &song.display_title()]), request, &model));
+                with_app(|app| app.start_job(&tf("Pulling {0} out of {1}. Its stems so far lists it once it's ready.", &[&name, &song.display_title()]), request, &model));
             });
         });
     }
@@ -59,9 +59,7 @@ impl App {
                 with_app(|app| {
                     let words = lyrics.get_value().trim().to_string();
                     if words.is_empty() {
-                        speech::say(&t("Type the lyrics to sing first."));
-                        lyrics.set_focus();
-                        return;
+                        return wrong(&lyrics, &t("Type the lyrics to sing first."));
                     }
                     let chosen = models[model.get_selection().unwrap_or(0) as usize].clone();
                     let mut request = part_request(&chosen, &title, &style, &exclude, &workspace_ids, &workspace);
@@ -91,9 +89,7 @@ impl App {
             form.show(&t("Add instrumental"), move || {
                 with_app(|app| {
                     if style.get_value().trim().is_empty() {
-                        speech::say(&t("Describe the music in Style first."));
-                        style.set_focus();
-                        return;
+                        return wrong(&style, &t("Describe the music in Style first."));
                     }
                     let chosen = models[model.get_selection().unwrap_or(0) as usize].clone();
                     let mut request = part_request(&chosen, &title, &style, &exclude, &workspace_ids, &workspace);

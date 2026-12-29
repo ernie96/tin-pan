@@ -117,13 +117,22 @@ final class FormView: NSObject, UITextFieldDelegate {
         switch field.str("kind") {
         case "heading":
             let heading = label(name)
-            heading.font = .preferredFont(forTextStyle: .headline)
+            heading.font = .preferredFont(forTextStyle: .title3)
             heading.accessibilityTraits.insert(.header)
             fields.addArrangedSubview(heading)
         case "note":
             fields.addArrangedSubview(label(name))
         case "button":
-            fields.addArrangedSubview(button(name) { [weak self] in self?.pressed(field) })
+            let made = button(name) { [weak self] in self?.pressed(field) }
+            // The form's own button (Create, Save) is filled in; the others only change what's in the form.
+            if field.obj("pick") == nil && !field.bool("stay") {
+                var look = UIButton.Configuration.filled()
+                look.title = name
+                look.buttonSize = .large
+                made.configuration = look
+                made.contentHorizontalAlignment = .center
+            }
+            fields.addArrangedSubview(made)
         case "check":
             let box = UISwitch()
             box.isOn = field.bool("value")
@@ -134,6 +143,7 @@ final class FormView: NSObject, UITextFieldDelegate {
             // VoiceOver reads the switch with its name; the line beside it is the same words.
             row.arrangedSubviews[0].isAccessibilityElement = false
             fields.addArrangedSubview(row)
+            if let ask = field.obj("ask") { asksFirst(box, ask) }
             boxes[id] = box
             values.append((id, { box.isOn }))
         case "choice":
@@ -189,6 +199,7 @@ final class FormView: NSObject, UITextFieldDelegate {
             editor.font = .preferredFont(forTextStyle: .body)
             editor.delegate = self
             editor.inputAccessoryView = view.keyboardBar
+            if field.str("kind") == "key" { takesKey(editor) }
             if field.str("kind") == "number" { editor.keyboardType = field.bool("signed") ? .numbersAndPunctuation : .numberPad }
             if field.bool("read_only") { readOnly.insert(editor) }
             // A number typed where Suno can choose it instead means Suno isn't to choose, as on the desktop.
@@ -199,6 +210,33 @@ final class FormView: NSObject, UITextFieldDelegate {
             editors[id] = editor
             values.append((id, { editor.text ?? "" }))
         }
+    }
+
+    /// A box that's asked about before it changes to `to` (taking the AI generated tag off, spending credits): it goes
+    /// back to what it was until the answer is yes. Changed the other way, nothing is asked.
+    private func asksFirst(_ box: UISwitch, _ ask: Json) {
+        let to = ask.bool("to")
+        box.addAction(UIAction { [weak self, weak box] _ in
+            guard let box, box.isOn == to else { return }
+            box.setOn(!to, animated: false)
+            let dialog = UIAlertController(title: ask.str("title"), message: ask.str("text"), preferredStyle: .alert)
+            dialog.addAction(UIAlertAction(title: Core.text("cancel"), style: .cancel))
+            dialog.addAction(UIAlertAction(title: ask.str("ok"), style: .default) { _ in
+                box.setOn(to, animated: false)
+                // VoiceOver may have read the box as it was already, when the question closed.
+                UIAccessibility.post(notification: .layoutChanged, argument: box)
+            })
+            self?.host?.presenter.present(dialog, animated: true)
+        }, for: .valueChanged)
+    }
+
+    /// A box for an API key: shown as it's pasted, but not corrected or suggested by the keyboard.
+    private func takesKey(_ editor: UITextField) {
+        editor.autocapitalizationType = .none
+        editor.autocorrectionType = .no
+        editor.spellCheckingType = .no
+        editor.smartDashesType = .no
+        editor.smartQuotesType = .no
     }
 
     /// Filled by Tin Pan, not typed (a reference song's name): it can still be read.
@@ -262,6 +300,7 @@ final class FormView: NSObject, UITextFieldDelegate {
             let dialog = UIAlertController(title: ask.str("title"), message: nil, preferredStyle: .alert)
             dialog.addTextField { line in
                 line.accessibilityLabel = ask.str("title")
+                if ask.str("kind") == "key" { self.takesKey(line) }
                 // Starting as one of the form's boxes (a new draft's name is the Title), or as a given text.
                 let from = ask.str("from")
                 line.text = from.isEmpty ? ask.str("value") : self.editors[from]?.text?.trimmingCharacters(in: .whitespaces)

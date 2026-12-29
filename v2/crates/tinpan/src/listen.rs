@@ -8,10 +8,11 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use tinpan_core::i18n::{plural, t, tf};
-use tinpan_core::listen::{Answer, BACKGROUNDS, CREATOR_TYPES, GENRES, LANGUAGES, OTHER, Profile, SETUPS, Task, letter};
+use tinpan_core::listen::{Answer, BACKGROUNDS, CREATOR_TYPES, GENRES, LANGUAGES, OTHER, Profile, Question, SETUPS, Task, letter};
 use wxdragon::prelude::*;
 
-use crate::form::{self, Field, Value};
+use crate::form::{self, Field, Problem, Tick};
+use crate::layout::{Fields, Sheet};
 use crate::net::Command;
 use crate::player::Player;
 use crate::{App, captcha, speech};
@@ -111,27 +112,66 @@ fn answers_to_send(task: &Task, controls: &[Control]) -> Result<BTreeMap<String,
     Ok(out)
 }
 
+/// A question's controls, one under the other.
+fn ask(column: &Fields, question: &Question) -> Control {
+    let label = if question.description.is_empty() { question.label.clone() } else { format!("{}: {}", question.label, question.description) };
+    let with_other = |mut answers: Vec<String>| {
+        if question.allow_other {
+            answers.push(t("Other"));
+        }
+        answers
+    };
+    let mut parts: Vec<Box<dyn Fn(bool)>> = Vec::new();
+    let asked = match &question.answer {
+        Answer::One(choices) => {
+            let label = column.label_named(&label);
+            let list = column.choice_under(with_other(std::iter::once(t("Not answered")).chain(choices.iter().map(|c| c.label.clone())).collect()), 0);
+            parts.push(Box::new(move |on| {
+                label.enable(on);
+                list.enable(on);
+            }));
+            Asked::One(list)
+        }
+        Answer::Many(choices) => {
+            let answers = with_other(choices.iter().map(|c| c.label.clone()).collect());
+            let boxes = column.group_named(&label).checks(answers.iter().map(|answer| (answer.as_str(), false)));
+            for tick in boxes.clone() {
+                parts.push(Box::new(move |on| tick.enable(on)));
+            }
+            Asked::Many(boxes)
+        }
+        Answer::Text => {
+            let label = column.label_named(&label);
+            let text = column.text_under("", 3);
+            parts.push(Box::new(move |on| {
+                label.enable(on);
+                text.enable(on);
+            }));
+            Asked::Text(text)
+        }
+    };
+    let other = question.allow_other.then(|| {
+        column.label_named(&tf("Other, for {0}:", &[&question.label]));
+        let text = column.text_under("", 1);
+        text.enable(false);
+        text
+    });
+    Control { asked, other, parts }
+}
+
 /// A task's window. Songs play on a player of its own; the main song is paused first by the caller.
 fn rate(parent: &Frame, task: &Task, songs: Vec<Vec<u8>>, volume: f32, device: &str) -> Rated {
     const SEND: i32 = 10_101;
     const SKIP: i32 = 10_102;
-    let dialog = Dialog::builder(parent, &t("Listen for Credits")).with_style(DialogStyle::DefaultDialogStyle | DialogStyle::ResizeBorder).with_size(640, 680).build();
-    let outer = BoxSizer::builder(Orientation::Vertical).build();
-    let panel = ScrolledWindow::builder(&dialog).build();
-    panel.set_scroll_rate(0, 20);
-    let sizer = BoxSizer::builder(Orientation::Vertical).build();
+    let sheet = Sheet::new(parent, &t("Listen for Credits"));
+    let (dialog, column) = (sheet.dialog, &sheet.column);
     let mut intro = vec![task.question.clone(), task.instructions.clone()];
     intro.push(tf("Listen to each song for at least {0} seconds, answer the questions, then Send rating.", &[&task.min_listen_seconds]));
     if let Some(credits) = task.credits {
         // A whole number of credits takes its noun form; a fraction keeps the plain wording.
         intro.push(if credits.fract() == 0.0 { plural(credits as i64, "This one earns {0} credit.", "This one earns {0} credits.") } else { tf("This one earns {0} credits.", &[&credits]) });
     }
-    let about = TextCtrl::builder(&panel)
-        .with_value(&intro.into_iter().filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\r\n\r\n").replace('\n', "\r\n").replace("\r\r\n", "\r\n"))
-        .with_style(TextCtrlStyle::MultiLine | TextCtrlStyle::ReadOnly | TextCtrlStyle::Rich2)
-        .with_size(Size::new(-1, 160))
-        .build();
-    sizer.add(&about, 0, SizerFlag::Expand | SizerFlag::All, 8);
+    let about = column.about(&intro.into_iter().filter(|line| !line.is_empty()).collect::<Vec<_>>().join("\n\n").replace("\r\n", "\n"));
 
     let (player, _) = Player::new(volume, device);
     let player = Rc::new(RefCell::new(player));
@@ -139,11 +179,10 @@ fn rate(parent: &Frame, task: &Task, songs: Vec<Vec<u8>>, volume: f32, device: &
     let listened = Rc::new(RefCell::new(vec![0_u32; task.songs.len()]));
     let songs = Rc::new(songs);
     let mut song_buttons = Vec::new();
-    let row = BoxSizer::builder(Orientation::Horizontal).build();
+    let row = column.row();
     for i in 0..task.songs.len() {
-        let button = Button::builder(&panel).with_label(&tf("Song _{0}: play or pause", &[&letter(i)]).replacen('_', "&", 1)).build();
         let (player, playing, songs) = (player.clone(), playing.clone(), songs.clone());
-        button.on_click(move |_| {
+        song_buttons.push(row.button(&tf("Song _{0}: play or pause", &[&letter(i)]), move || {
             let mut player = player.borrow_mut();
             if *playing.borrow() == Some(i) && player.is_loaded() {
                 speech::say(&if player.toggle_pause() { t("Playing.") } else { t("Paused.") });
@@ -156,74 +195,15 @@ fn rate(parent: &Frame, task: &Task, songs: Vec<Vec<u8>>, volume: f32, device: &
                     speech::say_error(&t("That song didn't play."));
                 }
             }
-        });
-        row.add(&button, 0, SizerFlag::All, 4);
-        song_buttons.push(button);
+        }));
     }
-    sizer.add_sizer(&row, 0, SizerFlag::All, 4);
+    let controls: Vec<Control> = task.questions.iter().map(|question| ask(column, question)).collect();
 
-    let mut controls = Vec::new();
-    for question in &task.questions {
-        let label = if question.description.is_empty() { question.label.clone() } else { format!("{}: {}", question.label, question.description) };
-        let heading = StaticText::builder(&panel).with_label(&label).build();
-        sizer.add(&heading, 0, SizerFlag::Left | SizerFlag::Right | SizerFlag::Top, 8);
-        let mut parts: Vec<Box<dyn Fn(bool)>> = vec![Box::new(move |on| heading.enable(on))];
-        let asked = match &question.answer {
-            Answer::One(choices) => {
-                let mut items = vec![t("Not answered")];
-                items.extend(choices.iter().map(|c| c.label.clone()));
-                if question.allow_other {
-                    items.push(t("Other"));
-                }
-                let list = Choice::builder(&panel).with_choices(items).build();
-                list.set_selection(0);
-                sizer.add(&list, 0, SizerFlag::Expand | SizerFlag::Left | SizerFlag::Right, 8);
-                parts.push(Box::new(move |on| list.enable(on)));
-                Asked::One(list)
-            }
-            Answer::Many(choices) => {
-                let mut labels: Vec<String> = choices.iter().map(|c| c.label.clone()).collect();
-                if question.allow_other {
-                    labels.push(t("Other"));
-                }
-                let boxes: Vec<CheckBox> = labels.iter().map(|l| CheckBox::builder(&panel).with_label(l).build()).collect();
-                for b in &boxes {
-                    sizer.add(b, 0, SizerFlag::Left | SizerFlag::Right, 16);
-                    let b = *b;
-                    parts.push(Box::new(move |on| b.enable(on)));
-                }
-                Asked::Many(boxes)
-            }
-            Answer::Text => {
-                let text = TextCtrl::builder(&panel).with_style(TextCtrlStyle::MultiLine).with_size(Size::new(-1, 60)).build();
-                sizer.add(&text, 0, SizerFlag::Expand | SizerFlag::Left | SizerFlag::Right, 8);
-                parts.push(Box::new(move |on| text.enable(on)));
-                Asked::Text(text)
-            }
-        };
-        let other = question.allow_other.then(|| {
-            let label = StaticText::builder(&panel).with_label(&tf("Other, for {0}:", &[&question.label])).build();
-            let text = TextCtrl::builder(&panel).build();
-            sizer.add(&label, 0, SizerFlag::Left | SizerFlag::Right | SizerFlag::Top, 8);
-            sizer.add(&text, 0, SizerFlag::Expand | SizerFlag::Left | SizerFlag::Right, 8);
-            text.enable(false);
-            text
-        });
-        controls.push(Control { asked, other, parts });
-    }
-    panel.set_sizer(sizer, true);
-    outer.add(&panel, 1, SizerFlag::Expand, 0);
-
-    let buttons = BoxSizer::builder(Orientation::Horizontal).build();
     let send = Button::builder(&dialog).with_id(SEND).with_label(&form::wx_label("_Send rating")).build();
     let skip = Button::builder(&dialog).with_id(SKIP).with_label(&form::wx_label("S_kip this one")).build();
     let close = Button::builder(&dialog).with_id(ID_CANCEL).with_label(&t("Close")).build();
-    for button in [&send, &skip, &close] {
-        buttons.add(button, 0, SizerFlag::All, 4);
-    }
-    outer.add_sizer(&buttons, 0, SizerFlag::AlignRight | SizerFlag::All, 4);
-    dialog.set_sizer(outer, true);
     dialog.set_escape_id(ID_CANCEL);
+    sheet.fit(&[&send, &skip, &close]);
 
     // Questions asked only after certain answers are greyed out until then.
     let task_rc = Rc::new(task.clone());
@@ -302,8 +282,14 @@ fn rate(parent: &Frame, task: &Task, songs: Vec<Vec<u8>>, volume: f32, device: &
         }
     });
     skip.on_click(move |_| dialog.end_modal(SKIP));
-    about.set_insertion_point(0);
-    about.set_focus();
+    // What the rating is about is read first.
+    match about {
+        Some(about) => {
+            about.set_insertion_point(0);
+            about.set_focus();
+        }
+        None => column.focus_first(),
+    }
     let answer = dialog.show_modal();
     timer.stop();
     player.borrow_mut().stop();
@@ -323,6 +309,35 @@ fn pick(items: &[(&str, &'static str)], current: &str) -> (Vec<String>, usize) {
     (names, items.iter().position(|(key, _)| *key == current).map_or(0, |i| i + 1))
 }
 
+/// The rater profile the form holds, in the order of its fields.
+fn profile(fields: &[Field]) -> Profile {
+    let [creator, background, setup, genres, other_genres, languages, other_languages] = fields else { unreachable!("the form has seven fields") };
+    let chosen = |field: &Field, items: &[(&str, &str)]| field.selected().checked_sub(1).and_then(|i| items.get(i)).map_or(String::new(), |(key, _)| key.to_string());
+    let ticked = |field: &Field, items: &[(&str, &str)]| items.iter().enumerate().filter(|(i, _)| field.ticked(*i)).map(|(_, (key, _))| key.to_string()).collect();
+    Profile {
+        creator_type: chosen(creator, &CREATOR_TYPES),
+        musical_background: chosen(background, &BACKGROUNDS),
+        listening_setup: chosen(setup, &SETUPS),
+        genres: ticked(genres, &GENRES),
+        other_genres: other_genres.text(),
+        languages: ticked(languages, &LANGUAGES),
+        other_languages: other_languages.text(),
+    }
+}
+
+/// Suno needs every question answered; the first one that isn't gets the focus.
+fn answered(fields: &[Field]) -> Result<(), Problem> {
+    let profile = profile(fields);
+    if profile.is_complete() {
+        return Ok(());
+    }
+    let no_genre = profile.genres.is_empty() && profile.other_genres.is_empty();
+    let empty = [profile.creator_type.is_empty(), profile.musical_background.is_empty(), profile.listening_setup.is_empty(), no_genre];
+    // The languages come after the box for other genres.
+    let at = empty.iter().position(|empty| *empty).unwrap_or(5);
+    Err((at, t("Suno needs an answer to each question, and at least one genre and one language.")))
+}
+
 impl App {
     /// Account menu, Listen for Credits.
     pub(crate) fn listen_for_credits(&mut self) {
@@ -339,33 +354,19 @@ impl App {
         let (creators, creator) = pick(&CREATOR_TYPES, &known.creator_type);
         let (backgrounds, background) = pick(&BACKGROUNDS, &known.musical_background);
         let (setups, setup) = pick(&SETUPS, &known.listening_setup);
-        let mut fields = vec![
+        let boxes = |items: &[(&str, &str)], ticked: &[String]| items.iter().map(|(key, name)| Tick::new(t(name), ticked.iter().any(|k| k == key))).collect();
+        let fields = vec![
             Field::choice("_Which describes you best?", creators, creator),
             Field::choice("Your _musical background", backgrounds, background),
             Field::choice("What you _listen on", setups, setup),
-            Field::heading("Genres you know well"),
+            Field::checks("Genres you know well", boxes(&GENRES, &known.genres)),
+            Field::line("_Other genres", &known.other_genres, 500),
+            Field::checks("Languages you speak fluently", boxes(&LANGUAGES, &known.languages)),
+            Field::line("Other lan_guages", &known.other_languages, 500),
         ];
-        fields.extend(GENRES.iter().map(|(key, name)| Field::check(name, known.genres.iter().any(|g| g == key))));
-        fields.push(Field { label: "_Other genres", value: Value::Text { value: known.other_genres.clone(), multiline: false, max_len: 500 } });
-        fields.push(Field::heading("Languages you speak fluently"));
-        fields.extend(LANGUAGES.iter().map(|(key, name)| Field::check(name, known.languages.iter().any(|l| l == key))));
-        fields.push(Field { label: "Other lan_guages", value: Value::Text { value: known.other_languages.clone(), multiline: false, max_len: 500 } });
         let intro = t("Before the first rating, Suno asks about you as a listener, so it can give you songs you can judge. You can change this later.");
-        let chosen = |field: &Field, items: &[(&str, &str)]| field.selected().checked_sub(1).and_then(|i| items.get(i)).map_or(String::new(), |(key, _)| key.to_string());
-        let genre_start = 4;
-        let language_start = genre_start + GENRES.len() + 2;
-        let answered = |fields: &[Field]| Profile {
-            creator_type: chosen(&fields[0], &CREATOR_TYPES),
-            musical_background: chosen(&fields[1], &BACKGROUNDS),
-            listening_setup: chosen(&fields[2], &SETUPS),
-            genres: GENRES.iter().enumerate().filter(|(i, _)| fields[genre_start + i].checked()).map(|(_, (key, _))| key.to_string()).collect(),
-            other_genres: fields[genre_start + GENRES.len()].text(),
-            languages: LANGUAGES.iter().enumerate().filter(|(i, _)| fields[language_start + i].checked()).map(|(_, (key, _))| key.to_string()).collect(),
-            other_languages: fields[language_start + LANGUAGES.len()].text(),
-        };
-        let complete = |fields: &[Field]| if answered(fields).is_complete() { Ok(()) } else { Err(t("Suno needs an answer to each question, and at least one genre and one language.")) };
-        if form::show_checked(&self.frame, &t("About you as a listener"), &intro, &t("Save and continue"), &mut fields, complete) {
-            self.net.send(Command::ListenSaveProfile { profile: Box::new(answered(&fields)) });
+        if let Some(fields) = form::show(&self.frame, &t("About you as a listener"), &intro, &t("Save and continue"), fields, answered) {
+            self.net.send(Command::ListenSaveProfile { profile: Box::new(profile(&fields)) });
         }
     }
 

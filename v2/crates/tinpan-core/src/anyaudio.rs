@@ -69,6 +69,11 @@ impl Tag {
     pub fn is_ai_generated(&self) -> bool {
         self.is_called("AI generated")
     }
+
+    /// The tag's name, and what it's for.
+    pub fn label(&self) -> String {
+        if self.description.is_empty() { self.name.clone() } else { format!("{} ({})", self.name, self.description) }
+    }
 }
 
 /// The tags you can choose, and the id of the paid "promoted" tag, which is asked about on its own.
@@ -103,6 +108,17 @@ pub enum Privacy {
 }
 
 impl Privacy {
+    /// In the order a form offers them.
+    pub const ALL: [Privacy; 3] = [Privacy::Unlisted, Privacy::Public, Privacy::SignedIn];
+
+    pub fn label(self) -> String {
+        match self {
+            Privacy::Unlisted => t("Anyone with the link; it isn't listed"),
+            Privacy::Public => t("Everyone; it's listed on AnyAudio"),
+            Privacy::SignedIn => t("Only people signed in to AnyAudio"),
+        }
+    }
+
     fn as_sent(self) -> &'static str {
         match self {
             Privacy::Unlisted => "private",
@@ -159,6 +175,17 @@ impl NewClip {
         Self { premium: false, promoted: None, ..self }
     }
 
+    /// What AnyAudio needs and isn't here yet, as a sentence to show.
+    pub fn whats_missing(&self) -> Option<String> {
+        if self.title.is_empty() {
+            return Some(t("AnyAudio needs a title."));
+        }
+        if self.description.is_empty() {
+            return Some(t("AnyAudio needs a description. A few words are enough."));
+        }
+        self.tags.is_empty().then(|| t("AnyAudio needs at least one tag."))
+    }
+
     /// The form's fields besides the file, as AnyAudio names them. `tags` comes once for each tag, as its own page's
     /// tick boxes send it. What costs a credit is only named when it was asked for.
     fn fields(&self) -> Vec<(&'static str, String)> {
@@ -183,6 +210,35 @@ impl NewClip {
         fields.extend(self.publish_at.map(|at| ("publish_date", at.to_string())));
         fields
     }
+}
+
+/// Whether it's a file AnyAudio takes, by its name's ending.
+pub fn takes(file: &Path) -> bool {
+    file.is_file() && file.extension().is_some_and(|ending| EXTENSIONS.iter().any(|taken| ending.eq_ignore_ascii_case(taken)))
+}
+
+/// What a form asks before a box changes: its title, and the question.
+pub type Question = (String, String);
+
+/// Before the AI generated tag comes off.
+pub fn ai_tag_warning() -> Question {
+    (
+        t("Warning: this may break AnyAudio's terms"),
+        t("Songs made with Suno are AI generated. AnyAudio's terms make you responsible for tagging your clips honestly: where a tag describes your clip, you have to use it. If you upload an AI generated song without the AI generated tag, you may be breaking those terms. AnyAudio can change or delete the clip, and can suspend or ban your account.\n\nTake the AI generated tag off anyway?"),
+    )
+}
+
+/// Before `NewClip::premium` is chosen.
+pub fn premium_warning() -> Question {
+    (t("This uses a credit"), t("This spends one of your premium clip credits on AnyAudio, for a file bigger than your account can usually send. Use one for this song?"))
+}
+
+/// Before `NewClip::promoted` is chosen.
+pub fn promotion_warning() -> Question {
+    (
+        t("This uses credits every day"),
+        t("Promoting spends one of your promotion credits on AnyAudio as soon as the song is up, and one more every day until you stop it on their site or run out. Promote this song?"),
+    )
 }
 
 const PUBLISH_FORMAT: &str = "%Y-%m-%d %H:%M";
@@ -358,12 +414,29 @@ mod tests {
         ApiKey::parse("test-key").unwrap()
     }
 
-    fn song_file(name: &str) -> PathBuf {
+    /// A song's file, in a folder of its own that goes with it.
+    struct SongFile(PathBuf);
+
+    impl std::ops::Deref for SongFile {
+        type Target = Path;
+
+        fn deref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for SongFile {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(self.0.parent().unwrap());
+        }
+    }
+
+    fn song_file(name: &str) -> SongFile {
         let folder = std::env::temp_dir().join(format!("tinpan-anyaudio-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let file = folder.join("My song.mp3");
         std::fs::write(&file, "ID3 the song").unwrap();
-        file
+        SongFile(file)
     }
 
     fn rain() -> NewClip {
@@ -383,6 +456,36 @@ mod tests {
         assert_eq!(tags.promoted, Some(14));
         assert_eq!(NewClip::for_song("Rain", &tags).tags, [12]);
         assert!(Tags::read(r#"{"tags":[]}"#).is_none() && Tags::read("<html>").is_none());
+    }
+
+    #[test]
+    fn the_warnings_say_what_can_happen() {
+        let (title, question) = ai_tag_warning();
+        assert!(title.starts_with("Warning") && question.contains("breaking those terms") && question.contains("ban your account"));
+        assert!(premium_warning().1.contains("credit") && promotion_warning().1.contains("every day"));
+    }
+
+    #[test]
+    fn whats_missing_is_named() {
+        assert_eq!(rain().whats_missing(), None);
+        for (clip, problem) in [
+            (NewClip { title: String::new(), ..rain() }, "AnyAudio needs a title."),
+            (NewClip { description: String::new(), ..rain() }, "AnyAudio needs a description. A few words are enough."),
+            (NewClip { tags: Vec::new(), ..rain() }, "AnyAudio needs at least one tag."),
+        ] {
+            assert_eq!(clip.whats_missing().unwrap(), problem);
+        }
+    }
+
+    #[test]
+    fn only_mp3_and_flac_files_are_taken() {
+        let song = song_file("kinds");
+        let folder = song.parent().unwrap();
+        for (name, taken) in [("a.FLAC", true), ("a.m4a", false), ("mp3", false)] {
+            std::fs::write(folder.join(name), "song").unwrap();
+            assert_eq!(takes(&folder.join(name)), taken, "{name}");
+        }
+        assert!(takes(&song) && !takes(&folder.join("gone.mp3")) && !takes(folder));
     }
 
     #[test]

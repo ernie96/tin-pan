@@ -29,7 +29,11 @@ final class FormViewController: UIViewController, FormHost, UIDocumentPickerDele
         form = FormView(described, host: self)
         status.numberOfLines = 0
         status.font = .preferredFont(forTextStyle: .footnote)
-        let page = UIStackView(arrangedSubviews: [status, form.view])
+        // The line said at the top starts where the fields do.
+        let said = UIStackView(arrangedSubviews: [status])
+        said.isLayoutMarginsRelativeArrangement = true
+        said.layoutMargins = UIEdgeInsets(top: 4, left: 16, bottom: 4, right: 16)
+        let page = UIStackView(arrangedSubviews: [said, form.view])
         page.axis = .vertical
         page.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(page)

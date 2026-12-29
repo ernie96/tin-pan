@@ -50,9 +50,14 @@ enum Core {
         return String(cString: answer)
     }
 
-    /// A line for the iPhone's own log. On its own, NSLog would take a percent sign in it (a file's address has them)
+    /// What went wrong in the app's own code, for Tin Pan's log, which a problem report can include, and the iPhone's
+    /// own. On its own, NSLog would take a percent sign in it (a file's address has them)
     /// for a format, and read a value that isn't there.
-    static func log(_ line: String) { NSLog("%@", "TinPan: \(line)") }
+    static func log(_ line: String) {
+        NSLog("%@", "TinPan: \(line)")
+        let request: Json = ["op": "log", "line": line]
+        _ = call(jsonText(request))
+    }
 
     static func folder(_ base: FileManager.SearchPathDirectory, _ name: String) -> URL {
         let url = FileManager.default.urls(for: base, in: .userDomainMask)[0].appendingPathComponent(name, isDirectory: true)
@@ -64,6 +69,15 @@ enum Core {
     static var songDir: URL { folder(.cachesDirectory, "songs") }
 
     static func start() {
+        Secrets.forgetEarlierInstall()
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            // After VoiceOver has read the screen it came back to, which would cut the line off.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                let waiting = copyLater
+                copyLater = []
+                waiting.forEach { tell($0) }
+            }
+        }
         let support = folder(.applicationSupportDirectory, "Tin Pan")
         var start: Json = [
             "op": "start",
@@ -78,6 +92,7 @@ enum Core {
             "files_dir": support.path,
             "download_dir": folder(.cachesDirectory, "downloads").path,
             "library_filters": defaults.string(forKey: libraryFilters) ?? "",
+            "any_audio_key": Secrets.anyAudioKey ?? "",
         ]
         for key in extras { start[key] = defaults.bool(forKey: key) }
         keptCleanup(into: &start)
@@ -147,7 +162,26 @@ enum Core {
         tell(["event": "say", "said": text, "now_only": true])
     }
 
-    private static func tell(_ event: Json) {
+    /// An event's AnyAudio key is kept, or forgotten (""), and goes no further than here.
+    private static func keepingKey(_ event: Json) -> Json {
+        var rest = event
+        if let key = rest.removeValue(forKey: "any_audio_key") as? String, !Secrets.keepAnyAudioKey(key) {
+            rest["said"] = text("key_not_saved")
+            rest["level"] = "error"
+        }
+        return rest
+    }
+
+    /// Links that came while the app was in the background, where an upload can end: the iPhone keeps the clipboard from
+    /// it there, so they're copied, and said, once it's in front again.
+    private static var copyLater: [Json] = []
+
+    private static func tell(_ told: Json) {
+        let event = keepingKey(told)
+        if event.str("event") == "copy", UIApplication.shared.applicationState == .background {
+            copyLater.append(event)
+            return
+        }
         // New sign-in cookies, or ones Suno's sign-in service changed: the newest are the ones to keep.
         if event.has("cookies"), !event.str("cookies").isEmpty { Secrets.save(event.str("cookies")) }
         if !event.str("library_filters").isEmpty { defaults.set(event.str("library_filters"), forKey: libraryFilters) }

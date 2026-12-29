@@ -33,6 +33,7 @@ fn macos() -> Result<(), Box<dyn Error>> {
         identifier: "io.github.ernie96.tinpan",
         executable: "tinpan",
         version: env!("CARGO_PKG_VERSION"),
+        icon: Some("tinpan"),
         // macOS 13 or later, as the build targets.
         extra: "\t<key>LSMinimumSystemVersion</key>\n\t<string>13.0</string>\n",
         ..MacApp::default()
@@ -44,7 +45,7 @@ fn macos() -> Result<(), Box<dyn Error>> {
     if helpers.len() < sunscreens.len() {
         println!("Not both sunscreens in target/release, so this Tin Pan.app can't clean up songs on every Mac.");
     }
-    let bundle = app.bundle(&release, &binary, &helpers, &[])?;
+    let bundle = app.bundle(&release, &binary, &helpers, &[&root().join("packaging/icon/tinpan.icns")])?;
     // Signed with a Developer ID when one is set up (MACOS_SIGN_IDENTITY); otherwise the bundle keeps its ad hoc
     // signature, and macOS asks people to allow Tin Pan in System Settings the first time.
     match DeveloperId::from_env() {

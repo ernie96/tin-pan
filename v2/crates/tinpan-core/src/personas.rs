@@ -1,5 +1,5 @@
 //! Personas (yours, loved and followed), custom models trained on your songs, and lyrics mashup, as Tin Pan 1
-//! has them in the Library menu.
+//! has them in the Create menu.
 
 use std::time::Duration;
 

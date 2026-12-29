@@ -8,7 +8,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "2.15.0"
+    MARKETING_VERSION: "3.0.0"
     CURRENT_PROJECT_VERSION: "1"
     # Unsigned until there's a signing identity: the simulator needs none.
     CODE_SIGNING_ALLOWED: "NO"
@@ -27,6 +27,8 @@ targets:
         INFOPLIST_FILE: TinPan/Info.plist
         SWIFT_OBJC_BRIDGING_HEADER: TinPan/TinPan-Bridging-Header.h
         TARGETED_DEVICE_FAMILY: "1,2"
+        # Drawn by packaging/icon/make-icons.py.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # The static library only (build-ios.yml builds no shared one), so the app holds Tin Pan's own code.
         # The simulator on an Apple silicon Mac, on an Intel Mac (GitHub's), and a real iPhone.
         "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*][arch=arm64]": $(PROJECT_DIR)/../target/aarch64-apple-ios-sim/release

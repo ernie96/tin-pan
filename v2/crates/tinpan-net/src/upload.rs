@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::thread;
+use std::time::Duration;
 
 use tinpan_core::Error;
 use tinpan_core::api::SunoApi;
@@ -41,18 +42,40 @@ fn as_shown(api: &SunoApi, known: SunoClip) -> SunoClip {
     }
 }
 
-/// A folder of its own for one upload's work, among the temporary files. Whoever needs it makes it; it's removed when
-/// the upload is over.
+/// How old a work folder is when nothing can still be using it.
+const LEFT_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// A folder of its own for one job's work (an upload, a song's stems), among the temporary files. Whoever needs it
+/// makes it; it's removed when the job is over.
 pub(super) struct WorkFolder(PathBuf);
 
 impl WorkFolder {
     pub(super) fn new() -> Self {
         let name = format!("{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()));
-        Self(std::env::temp_dir().join("TinPanUpload").join(name))
+        Self(all_work().join(name))
     }
 
     pub(super) fn path(&self) -> &Path {
         &self.0
+    }
+}
+
+fn all_work() -> PathBuf {
+    std::env::temp_dir().join("TinPanWork")
+}
+
+/// Removes the work folders of jobs that Tin Pan was closed, or stopped working, in the middle of.
+pub(super) fn clear_left_behind() {
+    clear_old(&all_work(), LEFT_AFTER);
+}
+
+fn clear_old(all: &Path, age: Duration) {
+    let Ok(folders) = std::fs::read_dir(all) else { return };
+    for folder in folders.flatten() {
+        let is_old = folder.metadata().and_then(|data| data.modified()).is_ok_and(|changed| changed.elapsed().is_ok_and(|since| since > age));
+        if is_old && let Err(e) = std::fs::remove_dir_all(folder.path()) {
+            log::warn!("Couldn't remove an old work folder: {e}");
+        }
     }
 }
 
@@ -61,7 +84,7 @@ impl Drop for WorkFolder {
         if self.0.exists()
             && let Err(e) = std::fs::remove_dir_all(&self.0)
         {
-            log::warn!("Couldn't remove an upload work folder: {e}");
+            log::warn!("Couldn't remove a work folder: {e}");
         }
     }
 }
@@ -319,6 +342,18 @@ fn upload_premier(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_old_work_folders_are_cleared_away() {
+        let all = std::env::temp_dir().join(format!("tinpan-clear-old-{}", std::process::id()));
+        std::fs::create_dir_all(all.join("one")).unwrap();
+        clear_old(&all, Duration::from_secs(60));
+        assert!(all.join("one").exists());
+        std::thread::sleep(Duration::from_millis(20));
+        clear_old(&all, Duration::ZERO);
+        assert!(!all.join("one").exists());
+        std::fs::remove_dir_all(all).unwrap();
+    }
 
     #[test]
     fn a_file_suno_takes_is_sent_as_it_is_unless_its_length_is_refused() {

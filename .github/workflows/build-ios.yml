@@ -1,4 +1,4 @@
-name: Build 2.x for iPhone
+name: Build Tin Pan for iPhone
 
 # Builds Tin Pan for iPhone on GitHub's Macs whenever main changes: Tin Pan's own code (crates/tinpan-mobile) for
 # the simulator and for phones, then the app with XcodeGen and Xcode. The app is started in the simulator by its UI
@@ -8,7 +8,7 @@ name: Build 2.x for iPhone
 on:
   push:
     branches: [main]
-    tags: ['v2.*']
+    tags: ['v[2-9].*']
     paths: ['v2/**', 'TinPan/Localization/translations.json', 'deps/sunscreen/**', '.github/workflows/build-ios.yml']
   workflow_dispatch:
 

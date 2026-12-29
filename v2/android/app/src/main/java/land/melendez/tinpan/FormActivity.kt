@@ -82,6 +82,8 @@ class FormActivity : Activity(), FormView.Host {
 
     override fun pick(mime: String, folder: String, done: (String) -> Unit) = picker.start(mime, folder, done)
 
+    override val copying: Boolean get() = picker.copying
+
     @Deprecated("Deprecated in Java")
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {

@@ -1,19 +1,22 @@
-//! The Settings tab (Ctrl+5), as Tin Pan 1's Settings page: your Suno account, the language, how much Tin Pan
-//! says, downloads and clean-up. Each change is saved as it's made. Sliders replace Tin Pan 1's number boxes,
-//! with the same limits; the screen reader says each slider's number.
+//! The Settings tab (Ctrl+5): a list of categories, and beside it the settings of the chosen one, as in NVDA's own
+//! settings. Up and Down in the list change the category, and Tab goes on to its settings. Each change is saved as
+//! it's made. No setting has an Alt letter: Tab and the labels are enough on a page you visit now and then.
 
 use tinpan_core::cleanup;
 use tinpan_core::config::{AppConfig, CleanupConfig};
 use tinpan_core::i18n::{t, tf};
 use wxdragon::prelude::*;
 
+use crate::colours::CHOICES;
 use crate::commands::Action;
-use crate::form::wx_label;
+use crate::layout::{self, Column, EDGE, Fields};
 use crate::live::CUES;
-use crate::pages::heading;
 use crate::{App, speech, with_app};
 
-const FORMATS: [&str; 2] = ["mp3", "wav"];
+/// What Ctrl+D saves: the config's word for each, and its name.
+const FORMATS: [(&str, &str); 2] = [("mp3", "MP3"), ("wav", "WAV")];
+/// The categories, in the list's order. Each is a page of its own, made by the function beside it in `build`.
+const CATEGORIES: [&str; 7] = ["Suno account", "General", "Speech", "Playback", "Downloads", "Clean-up", "AnyAudio"];
 /// Tin Pan 1's speech levels: Everything, What I ask for and errors, Only errors.
 pub const SPEECH_LEVELS: [(&str, &str); 3] = [
     ("Everything", "Everything"),
@@ -31,11 +34,16 @@ const LANGUAGES: [(&str, &str, &str); 5] = [
 
 #[derive(Clone, Copy)]
 pub struct SettingsPage {
-    pub panel: ScrolledWindow,
+    pub panel: Panel,
+    categories: ListBox,
+    /// The chosen category's name, over its settings.
+    title: StaticText,
+    pages: [ScrolledWindow; CATEGORIES.len()],
     status: TextCtrl,
     sign_in: Button,
     sign_out: Button,
     language: Choice,
+    colours: Choice,
     speech_level: Choice,
     playing_cue: Choice,
     live_lyrics: CheckBox,
@@ -51,6 +59,7 @@ pub struct SettingsPage {
     save_timed: CheckBox,
     save_details: CheckBox,
     save_cover: CheckBox,
+    any_audio_status: TextCtrl,
     set_any_audio_key: Button,
     remove_any_audio_key: Button,
     after_download: CheckBox,
@@ -58,17 +67,17 @@ pub struct SettingsPage {
     debuzz: CheckBox,
     gate: CheckBox,
     smooth: CheckBox,
-    smooth_ms: Slider,
+    smooth_ms: SpinCtrl,
     widen: CheckBox,
-    widen_tenths: Slider,
+    widen_percent: SpinCtrl,
     excite: CheckBox,
-    excite_db: Slider,
+    excite_db: SpinCtrl,
     matching: CheckBox,
     reference: TextCtrl,
     choose_reference: Button,
     clear_reference: Button,
     master: CheckBox,
-    master_lufs: Slider,
+    master_lufs: SpinCtrl,
 }
 
 fn language_names() -> Vec<String> {
@@ -83,160 +92,160 @@ fn language_names() -> Vec<String> {
         .collect()
 }
 
-struct Builder {
-    panel: ScrolledWindow,
-    sizer: BoxSizer,
+/// Controls that save the settings as they change.
+trait Saving {
+    fn saved_check(&self, label: &str, value: bool) -> CheckBox;
+    fn saved_choice(&self, label: &str, items: Vec<String>, selected: usize) -> Choice;
+    fn saved_number(&self, label: &str, value: f64, min: i32, max: i32) -> SpinCtrl;
 }
 
-impl Builder {
-    fn group(&self, text: &str) {
-        let label = heading(&self.panel, &t(text));
-        self.sizer.add(&label, 0, SizerFlag::Left | SizerFlag::Right | SizerFlag::Top, 14);
-    }
-
-    fn label(&self, text: &str) {
-        let label = StaticText::builder(&self.panel).with_label(&wx_label(text)).build();
-        self.sizer.add(&label, 0, SizerFlag::Left | SizerFlag::Right | SizerFlag::Top, 8);
-    }
-
-    fn check(&self, text: &str, value: bool) -> CheckBox {
-        let check = CheckBox::builder(&self.panel).with_label(&wx_label(text)).build();
-        check.set_value(value);
+impl Saving for Fields {
+    fn saved_check(&self, label: &str, value: bool) -> CheckBox {
+        let check = self.check(label, value);
         check.on_toggled(|_| with_app(App::settings_changed));
-        self.sizer.add(&check, 0, SizerFlag::Left | SizerFlag::Right | SizerFlag::Top, 6);
         check
     }
 
-    fn choice(&self, text: &str, items: Vec<String>, selected: usize) -> Choice {
-        self.label(text);
-        let choice = Choice::builder(&self.panel).with_choices(items).build();
-        choice.set_selection(selected as u32);
+    fn saved_choice(&self, label: &str, items: Vec<String>, selected: usize) -> Choice {
+        let choice = self.choice(label, items, selected);
         choice.on_selection_changed(|_| with_app(App::settings_changed));
-        self.sizer.add(&choice, 0, SizerFlag::Left | SizerFlag::Right | SizerFlag::Top, 4);
         choice
     }
 
-    fn slider(&self, text: &str, value: f64, min: i32, max: i32) -> Slider {
-        self.label(text);
-        let slider = Slider::builder(&self.panel).with_value(value.round() as i32).with_min_value(min).with_max_value(max).with_size(Size::new(280, -1)).build();
-        slider.on_slider(|_| with_app(App::settings_changed));
-        self.sizer.add(&slider, 0, SizerFlag::Left | SizerFlag::Right | SizerFlag::Top, 4);
-        slider
-    }
-
-    fn button(&self, row: &BoxSizer, text: &str, run: fn(&mut App)) -> Button {
-        let button = Button::builder(&self.panel).with_label(&wx_label(text)).build();
-        button.on_click(move |_| with_app(run));
-        row.add(&button, 0, SizerFlag::Left | SizerFlag::AlignCenterVertical, 8);
-        button
+    fn saved_number(&self, label: &str, value: f64, min: i32, max: i32) -> SpinCtrl {
+        let number = self.number(label, value.round() as i32, min, max);
+        number.on_value_changed(|_| with_app(App::settings_changed));
+        // Typing counts at once too: a typed number is otherwise only told about as the focus leaves the box, which
+        // can be while Tin Pan is busy moving to another tab.
+        number.bind_internal(EventType::TEXT, |event| {
+            with_app(App::settings_changed);
+            event.skip(true);
+        });
+        number
     }
 }
 
-pub fn build(notebook: &Notebook, config: &AppConfig) -> SettingsPage {
-    let panel = ScrolledWindow::builder(notebook).build();
-    panel.set_scroll_rate(0, 20);
-    let b = Builder { panel, sizer: BoxSizer::builder(Orientation::Vertical).build() };
-    let title = heading(&panel, &t("Settings"));
-    b.sizer.add(&title, 0, SizerFlag::All, 10);
+/// A line that says how something stands, to Tab to and read.
+fn status_line(form: &Fields, label: &str, text: &str) -> TextCtrl {
+    form.label(label);
+    let line = layout::paragraph(&form.panel(), text, 1);
+    form.add(&line, 0);
+    line
+}
 
-    b.group("Suno account");
-    let status = TextCtrl::builder(&panel).with_value(&t("Not signed in.")).with_style(TextCtrlStyle::ReadOnly).build();
-    b.sizer.add(&status, 0, SizerFlag::Expand | SizerFlag::Left | SizerFlag::Right | SizerFlag::Top, 8);
-    let account_row = BoxSizer::builder(Orientation::Horizontal).build();
-    let [sign_in, sign_out] = [("Sign in", Action::SignIn), ("Sign out", Action::SignOut)].map(|(label, action)| {
-        let button = Button::builder(&panel).with_label(&wx_label(label)).build();
-        button.on_click(move |_| with_app(|app| app.run_from_button(action)));
-        account_row.add(&button, 0, SizerFlag::Right, 8);
-        button
-    });
+pub fn build(notebook: &Notebook, config: &AppConfig) -> SettingsPage {
+    let panel = Panel::builder(notebook).build();
+    let categories_label = layout::heading(&panel, &t("Categories"));
+    let categories = ListBox::builder(&panel).with_choices(CATEGORIES.iter().map(|name| t(name)).collect()).build();
+    categories.set_selection(0_u32, true);
+    let title = layout::heading(&panel, &t(CATEGORIES[0]));
+    let pages = CATEGORIES.map(|_| ScrolledWindow::builder(&panel).build());
+    let [account, general, speech, playback, downloads, cleanup, any_audio] = pages.map(Column::new);
+    let audio = &config.audio;
+
+    // ── Suno account ──
+    let status = status_line(&account, "Signed in or not", &t("Not signed in."));
+    let buttons = account.row();
+    let [sign_in, sign_out] = [("Sign in", Action::SignIn), ("Sign out", Action::SignOut)].map(|(label, action)| buttons.button(label, move || with_app(|app| app.run_from_button(action))));
     // Nobody is signed in yet; show_sign_in_status turns it on.
     sign_out.enable(false);
-    b.sizer.add_sizer(&account_row, 0, SizerFlag::Left | SizerFlag::Top, 8);
 
-    b.group("Language");
-    let language = b.choice("Language (changes the next time Tin Pan starts)", language_names(), LANGUAGES.iter().position(|(c, ..)| *c == config.language).unwrap_or(0));
+    // ── General ──
+    let language = general.saved_choice("Language (changes the next time Tin Pan starts)", language_names(), LANGUAGES.iter().position(|(c, ..)| *c == config.language).unwrap_or(0));
+    let colours = general.saved_choice("Colors (change the next time Tin Pan starts)", CHOICES.iter().map(|(_, name)| t(name)).collect(), CHOICES.iter().position(|(c, _)| *c == config.colours).unwrap_or(0));
+    let check_updates = general.saved_check("Check for new versions when Tin Pan starts", config.update.check_at_startup);
 
-    b.group("Speech");
-    let speech_level = b.choice("Tin Pan speaks", SPEECH_LEVELS.iter().map(|(_, l)| t(l)).collect(), SPEECH_LEVELS.iter().position(|(k, _)| *k == config.speech_level).unwrap_or(0));
-    let playing_cue = b.choice("When a list reaches the playing song", CUES.iter().map(|(_, l)| t(l)).collect(), CUES.iter().position(|(k, _)| *k == config.playing_cue).unwrap_or(0));
-    let live_lyrics = b.check("Live lyrics: read each line aloud as it is sung (Shift+F3)", config.audio.read_lyrics_live);
-    let all_lyric_lines = b.check("Live lyrics: also read hums, \"ooh\"s and backing vocals Suno didn't time (Shift+F4)", config.audio.read_all_lyric_lines);
-    let autoplay = b.check("When a list ends, keep playing songs Suno picks", config.audio.autoplay);
+    // ── Speech ──
+    let speech_level = speech.saved_choice("Tin Pan speaks", SPEECH_LEVELS.iter().map(|(_, l)| t(l)).collect(), SPEECH_LEVELS.iter().position(|(k, _)| *k == config.speech_level).unwrap_or(0));
+    let playing_cue = speech.saved_choice("When a list reaches the playing song", CUES.iter().map(|(_, l)| t(l)).collect(), CUES.iter().position(|(k, _)| *k == config.playing_cue).unwrap_or(0));
+    let live_lyrics = speech.saved_check("Live lyrics: read each line aloud as it is sung (Shift+F3)", audio.read_lyrics_live);
+    let all_lyric_lines = speech.saved_check("Live lyrics: also read hums, \"ooh\"s and backing vocals Suno didn't time (Shift+F4)", audio.read_all_lyric_lines);
 
-    b.group("Audio output");
+    // ── Playback ──
     // Filled from the connected outputs once the app is up (App::settings_show_outputs).
-    let main_output = b.choice("Output device", vec![crate::outputs::default_name()], 0);
-    let second_output = b.choice("Quick switch output, for Ctrl+Shift+F12", vec![t("None")], 0);
-    let play_directly = b.check("Play songs in Tin Pan itself, which starts them sooner (the Suno player takes over when that fails)", config.audio.play_directly);
+    let main_output = playback.saved_choice("Output device", vec![crate::outputs::default_name()], 0);
+    let second_output = playback.saved_choice("Quick switch output, for Ctrl+Shift+F12", vec![t("None")], 0);
+    let play_directly = playback.saved_check("Play songs in Tin Pan itself, which starts them sooner (the Suno player takes over when that fails)", audio.play_directly);
+    let autoplay = playback.saved_check("When a list ends, keep playing songs Suno picks", audio.autoplay);
 
-    b.group("Updates");
-    let check_updates = b.check("Check for new versions when Tin Pan starts", config.update.check_at_startup);
-
-    b.group("Downloads");
-    let audio = &config.audio;
-    b.label("Download folder (empty means Music\\Suno)");
-    let folder_row = BoxSizer::builder(Orientation::Horizontal).build();
-    let folder = TextCtrl::builder(&panel).with_value(&audio.download_dir).build();
+    // ── Downloads ──
+    let (folder, browse) = downloads.text_and_button("Download folder (empty means Music\\Suno)", &audio.download_dir, "Browse...");
     folder.on_text_changed(|_| with_app(App::settings_changed));
-    folder_row.add(&folder, 1, SizerFlag::Expand, 0);
-    b.button(&folder_row, "Browse...", App::browse_download_folder);
-    b.sizer.add_sizer(&folder_row, 0, SizerFlag::Expand | SizerFlag::Left | SizerFlag::Right | SizerFlag::Top, 4);
-    let format = b.choice("Download format for Ctrl+D (WAV needs Pro or Premier)", FORMATS.iter().map(ToString::to_string).collect(), FORMATS.iter().position(|f| *f == audio.output_format).unwrap_or(0));
-    let also = StaticText::builder(&panel).with_label(&t("Also save next to each download:")).build();
-    b.sizer.add(&also, 0, SizerFlag::Left | SizerFlag::Top, 10);
-    let save_lyrics = b.check("Lyrics as text", audio.save_lyrics);
-    let save_timed = b.check("Timed lyrics (LRC)", audio.save_timed_lyrics);
-    let save_details = b.check("Song details", audio.save_details);
-    let save_cover = b.check("Cover art", audio.save_cover);
+    browse.on_click(|_| with_app(App::browse_download_folder));
+    let format = downloads.saved_choice("Download format for Ctrl+D (WAV needs Pro or Premier)", FORMATS.iter().map(|(_, name)| name.to_string()).collect(), FORMATS.iter().position(|(f, _)| *f == audio.output_format).unwrap_or(0));
+    let also = downloads.group("Also save next to each download");
+    let save_lyrics = also.saved_check("Lyrics as text", audio.save_lyrics);
+    let save_timed = also.saved_check("Timed lyrics (LRC)", audio.save_timed_lyrics);
+    let save_details = also.saved_check("Song details", audio.save_details);
+    let save_cover = also.saved_check("Cover art", audio.save_cover);
 
-    b.group("AnyAudio");
-    let any_audio_row = BoxSizer::builder(Orientation::Horizontal).build();
-    let set_any_audio_key = b.button(&any_audio_row, "Set the AnyAudio API key...", App::set_any_audio_key);
-    let remove_any_audio_key = b.button(&any_audio_row, "Remove the AnyAudio API key", App::remove_any_audio_key);
-    remove_any_audio_key.enable(!config.user.protected_any_audio_key.is_empty());
-    b.sizer.add_sizer(&any_audio_row, 0, SizerFlag::Top, 8);
-
-    b.group("Clean-up (sunscreen)");
-    let about = tf(
+    // ── Clean-up ──
+    let c = &config.cleanup;
+    cleanup.about(&tf(
         "sunscreen {0}, by Alan Bradburne (MIT license), cleans up on this computer; nothing is uploaded. It reads MP3 and WAV, so Suno's M4A files are converted to WAV first. The result is always a 24-bit WAV, named like the download with (clean) added.",
         &[&cleanup::VERSION],
-    );
-    let about_box = TextCtrl::builder(&panel).with_value(&about).with_style(TextCtrlStyle::MultiLine | TextCtrlStyle::ReadOnly | TextCtrlStyle::NoVScroll).with_size(Size::new(-1, 70)).build();
-    b.sizer.add(&about_box, 0, SizerFlag::Expand | SizerFlag::Left | SizerFlag::Right | SizerFlag::Top, 8);
-    let c = &config.cleanup;
-    let after_download = b.check("Clean up after Download MP3, Download WAV and Download all", c.after_download);
-    let keep_original = b.check("Keep the downloaded file next to the cleaned-up WAV", c.keep_original);
-    let steps = StaticText::builder(&panel).with_label(&t("Clean-up steps:")).build();
-    b.sizer.add(&steps, 0, SizerFlag::Left | SizerFlag::Top, 10);
-    let debuzz = b.check("Remove the decoder buzz", c.debuzz);
-    let gate = b.check("Only remove haze you can hear (hearing model)", c.gate);
-    let smooth = b.check("Steady the flutter of what is left", c.smooth);
-    let smooth_ms = b.slider("Flutter smoothing window, milliseconds (sunscreen uses 85)", c.smooth_ms, 20, 300);
-    let widen = b.check("Widen the highs", c.widen);
-    let widen_tenths = b.slider("Widening amount in tenths (10 matches the rest of the track, 5 is half)", c.widen_amount * 10.0, 0, 20);
-    let excite = b.check("Rebuild the top octave above the MP3 cut-off (excite)", c.excite);
-    let excite_db = b.slider("Top octave level, dB below the natural slope (sunscreen uses -3)", c.excite_db, -12, 0);
-    let matching = b.check("Match the tone of commercial masters", c.matching);
-    b.label("Or match this song instead (MP3 or WAV; empty uses the average of 12 pop masters)");
-    let reference_row = BoxSizer::builder(Orientation::Horizontal).build();
-    let reference = TextCtrl::builder(&panel).with_value(&c.match_reference).with_style(TextCtrlStyle::ReadOnly).build();
-    reference_row.add(&reference, 1, SizerFlag::Expand, 0);
-    let choose_reference = b.button(&reference_row, "Choose reference...", App::choose_match_reference);
-    let clear_reference = b.button(&reference_row, "Clear", App::clear_match_reference);
-    b.sizer.add_sizer(&reference_row, 0, SizerFlag::Expand | SizerFlag::Left | SizerFlag::Right | SizerFlag::Top, 4);
-    let master = b.check("Master the loudness", c.master);
-    let master_lufs = b.slider("Loudness target, LUFS (-14 is the streaming standard, -9 is loud like a single)", c.master_lufs, -23, -6);
-    let recommended_row = BoxSizer::builder(Orientation::Horizontal).build();
-    b.button(&recommended_row, "Use the recommended clean-up steps", App::recommended_cleanup);
-    b.sizer.add_sizer(&recommended_row, 0, SizerFlag::Top | SizerFlag::Bottom, 12);
+    ));
+    let after_download = cleanup.saved_check("Clean up after Download MP3, Download WAV and Download all", c.after_download);
+    let keep_original = cleanup.saved_check("Keep the downloaded file next to the cleaned-up WAV", c.keep_original);
+    let steps = cleanup.group("Clean-up steps");
+    let debuzz = steps.saved_check("Remove the decoder buzz", c.debuzz);
+    let gate = steps.saved_check("Only remove haze you can hear (hearing model)", c.gate);
+    let smooth = steps.saved_check("Steady the flutter of what is left", c.smooth);
+    let smooth_ms = steps.saved_number("Flutter smoothing window, milliseconds (sunscreen uses 85)", c.smooth_ms, 20, 300);
+    let widen = steps.saved_check("Widen the highs", c.widen);
+    let widen_percent = steps.saved_number("Widening amount, percent (100 matches the rest of the track, 50 is half)", c.widen_amount * 100.0, 0, 200);
+    let excite = steps.saved_check("Rebuild the top octave above the MP3 cut-off (excite)", c.excite);
+    let excite_db = steps.saved_number("Top octave level, dB below the natural slope (sunscreen uses -3)", c.excite_db, -12, 0);
+    let matching = steps.saved_check("Match the tone of commercial masters", c.matching);
+    steps.label("Or match this song instead (MP3 or WAV; empty uses the average of 12 pop masters)");
+    let row = steps.row_under();
+    let reference = layout::text_box(&steps.panel(), &c.match_reference, 1, TextCtrlStyle::ReadOnly);
+    row.add(&reference, 1);
+    let choose_reference = row.button("Choose reference...", || with_app(App::choose_match_reference));
+    let clear_reference = row.button("Clear", || with_app(App::clear_match_reference));
+    let master = steps.saved_check("Master the loudness", c.master);
+    let master_lufs = steps.saved_number("Loudness target, LUFS (-14 is the streaming standard, -9 is loud like a single)", c.master_lufs, -23, -6);
+    cleanup.row().button("Use the recommended clean-up steps", || with_app(App::recommended_cleanup));
 
-    panel.set_sizer(b.sizer, true);
+    // ── AnyAudio ──
+    any_audio.about(&t("Upload to AnyAudio, in the Song menu under Sharing, sends songs to your anyaud.io account with an API key you make there."));
+    let has_key = !config.user.protected_any_audio_key.is_empty();
+    let any_audio_status = status_line(&any_audio, "API key", &key_text(has_key));
+    let buttons = any_audio.row();
+    let set_any_audio_key = buttons.button("Set the AnyAudio API key...", || with_app(App::set_any_audio_key));
+    let remove_any_audio_key = buttons.button("Remove the AnyAudio API key", || with_app(App::remove_any_audio_key));
+    remove_any_audio_key.enable(has_key);
+
+    let dip = |size| panel.from_dip_int(size);
+    let left = BoxSizer::builder(Orientation::Vertical).build();
+    left.add(&categories_label, 0, SizerFlag::Bottom, dip(6));
+    left.add(&categories, 1, SizerFlag::Expand, 0);
+    let right = BoxSizer::builder(Orientation::Vertical).build();
+    right.add(&title, 0, SizerFlag::Left, dip(EDGE));
+    for page in [account, general, speech, playback, downloads, cleanup, any_audio] {
+        right.add(&page.panel(), 1, SizerFlag::Expand, 0);
+        page.fill_page();
+    }
+    let body = BoxSizer::builder(Orientation::Horizontal).build();
+    body.add_sizer(&left, 1, SizerFlag::Expand | SizerFlag::All, dip(10));
+    body.add_sizer(&right, 4, SizerFlag::Expand | SizerFlag::Top | SizerFlag::Bottom, dip(10));
+    categories.on_selection_changed(|event| {
+        if let Some(chosen) = event.get_selection().and_then(|i| usize::try_from(i).ok()) {
+            with_app(|app| app.settings.show_category(chosen));
+        }
+    });
+    panel.set_sizer(body, true);
+
     let page = SettingsPage {
         panel,
+        categories,
+        title,
+        pages,
         status,
         sign_in,
         sign_out,
         language,
+        colours,
         speech_level,
         playing_cue,
         live_lyrics,
@@ -252,6 +261,7 @@ pub fn build(notebook: &Notebook, config: &AppConfig) -> SettingsPage {
         save_timed,
         save_details,
         save_cover,
+        any_audio_status,
         set_any_audio_key,
         remove_any_audio_key,
         after_download,
@@ -261,7 +271,7 @@ pub fn build(notebook: &Notebook, config: &AppConfig) -> SettingsPage {
         smooth,
         smooth_ms,
         widen,
-        widen_tenths,
+        widen_percent,
         excite,
         excite_db,
         matching,
@@ -272,12 +282,30 @@ pub fn build(notebook: &Notebook, config: &AppConfig) -> SettingsPage {
         master_lufs,
     };
     page.show_what_applies();
+    page.show_category(0);
     page
+}
+
+/// Whether there's an AnyAudio API key, in words.
+fn key_text(saved: bool) -> String {
+    if saved { t("An API key is saved.") } else { t("There's no API key yet.") }
 }
 
 impl SettingsPage {
     pub fn focus(&self) {
-        self.language.set_focus();
+        self.categories.set_focus();
+    }
+
+    /// Shows a category's settings beside the list, and only those, so Tab goes from the list to them.
+    pub(crate) fn show_category(&self, chosen: usize) {
+        for (i, page) in self.pages.iter().enumerate() {
+            page.show(i == chosen);
+        }
+        self.title.set_label(&t(CATEGORIES[chosen]));
+        if self.categories.get_selection() != Some(chosen as u32) {
+            self.categories.set_selection(chosen as u32, true);
+        }
+        self.panel.layout();
     }
 
     /// As in Tin Pan 1, a clean-up step's value can only be set while its step is ticked, and the reference song
@@ -285,7 +313,7 @@ impl SettingsPage {
     /// or a button elsewhere, so the focus is never on one as it goes off.
     fn show_what_applies(&self) {
         self.smooth_ms.enable(self.smooth.get_value());
-        self.widen_tenths.enable(self.widen.get_value());
+        self.widen_percent.enable(self.widen.get_value());
         self.excite_db.enable(self.excite.get_value());
         self.master_lufs.enable(self.master.get_value());
         let matching = self.matching.get_value();
@@ -294,13 +322,15 @@ impl SettingsPage {
         self.clear_reference.enable(matching);
     }
 
-    /// Sign out is only there to press while signed in. Pressing it signs out, so the focus moves to Sign in
-    /// before Sign out goes off.
+    /// Only the one of Sign in and Sign out that applies can be pressed. The focus moves from the other before
+    /// that one goes off.
     fn show_signed_in(&self, signed_in: bool) {
-        if !signed_in && self.sign_out.has_focus() {
-            self.sign_in.set_focus();
+        let (on, off) = if signed_in { (self.sign_out, self.sign_in) } else { (self.sign_in, self.sign_out) };
+        on.enable(true);
+        if off.has_focus() {
+            on.set_focus();
         }
-        self.sign_out.enable(signed_in);
+        off.enable(false);
     }
 
     /// Remove is only there to press while a key is saved; the focus moves to Set before it goes off.
@@ -309,6 +339,7 @@ impl SettingsPage {
             self.set_any_audio_key.set_focus();
         }
         self.remove_any_audio_key.enable(saved);
+        self.any_audio_status.set_value(&key_text(saved));
     }
 
     /// The clean-up controls, from these options (after Use the recommended clean-up steps).
@@ -318,7 +349,7 @@ impl SettingsPage {
         self.smooth.set_value(c.smooth);
         self.smooth_ms.set_value(c.smooth_ms.round() as i32);
         self.widen.set_value(c.widen);
-        self.widen_tenths.set_value((c.widen_amount * 10.0).round() as i32);
+        self.widen_percent.set_value((c.widen_amount * 100.0).round() as i32);
         self.excite.set_value(c.excite);
         self.excite_db.set_value(c.excite_db.round() as i32);
         self.matching.set_value(c.matching);
@@ -337,6 +368,9 @@ impl App {
         let language = LANGUAGES[p.language.get_selection().unwrap_or(0) as usize].0;
         let language_changed = config.language != language;
         config.language = language.to_string();
+        let colours = CHOICES[p.colours.get_selection().unwrap_or(0) as usize].0;
+        let colours_changed = config.colours != colours;
+        config.colours = colours.to_string();
         config.speech_level = SPEECH_LEVELS[p.speech_level.get_selection().unwrap_or(0) as usize].0.to_string();
         speech::set_level(&config.speech_level);
         let cue = CUES[p.playing_cue.get_selection().unwrap_or(0) as usize].0;
@@ -351,7 +385,7 @@ impl App {
         audio.play_directly = p.play_directly.get_value();
         audio.autoplay = p.autoplay.get_value();
         audio.download_dir = p.folder.get_value().trim().to_string();
-        audio.output_format = FORMATS[p.format.get_selection().unwrap_or(0) as usize].to_string();
+        audio.output_format = FORMATS[p.format.get_selection().unwrap_or(0) as usize].0.to_string();
         audio.save_lyrics = p.save_lyrics.get_value();
         audio.save_timed_lyrics = p.save_timed.get_value();
         audio.save_details = p.save_details.get_value();
@@ -362,15 +396,15 @@ impl App {
         c.debuzz = p.debuzz.get_value();
         c.gate = p.gate.get_value();
         c.smooth = p.smooth.get_value();
-        c.smooth_ms = f64::from(p.smooth_ms.get_value());
+        c.smooth_ms = f64::from(p.smooth_ms.value());
         c.widen = p.widen.get_value();
-        c.widen_amount = f64::from(p.widen_tenths.get_value()) / 10.0;
+        c.widen_amount = f64::from(p.widen_percent.value()) / 100.0;
         c.excite = p.excite.get_value();
-        c.excite_db = f64::from(p.excite_db.get_value());
+        c.excite_db = f64::from(p.excite_db.value());
         c.matching = p.matching.get_value();
         c.match_reference = p.reference.get_value();
         c.master = p.master.get_value();
-        c.master_lufs = f64::from(p.master_lufs.get_value());
+        c.master_lufs = f64::from(p.master_lufs.value());
         p.show_what_applies();
         self.save_settings();
         if cue_changed {
@@ -396,6 +430,9 @@ impl App {
         }
         if language_changed {
             speech::say(&t("The language changes the next time Tin Pan starts."));
+        }
+        if colours_changed {
+            speech::say(&t("The colors change the next time Tin Pan starts."));
         }
     }
 
@@ -427,7 +464,7 @@ impl App {
         self.output_names = (main_names, second_names);
     }
 
-    /// The account line at the top of the tab.
+    /// The Suno account category's line.
     pub(crate) fn show_sign_in_status(&self, user_name: Option<&str>) {
         let text = match user_name {
             Some("") => t("Signed in."),

@@ -7,9 +7,13 @@ use wxdragon::prelude::*;
 
 use crate::commands::Action;
 use crate::form::wx_label;
+use crate::layout::{BESIDE, EDGE, heading, text_box};
 use crate::net::Command;
-use crate::pages::{command_button, heading};
+use crate::pages::command_button;
 use crate::{App, speech, with_app};
+
+/// How tall the box with your plan is.
+const PLAN_LINES: i32 = 5;
 
 #[derive(Clone, Copy)]
 pub struct AccountPage {
@@ -18,35 +22,44 @@ pub struct AccountPage {
     notifications: ListBox,
 }
 
+/// A heading with its buttons beside it.
+fn heading_row(panel: &Panel, title: &StaticText, buttons: &[Button]) -> BoxSizer {
+    let row = BoxSizer::builder(Orientation::Horizontal).build();
+    row.add(title, 0, SizerFlag::AlignCenterVertical | SizerFlag::Right, panel.from_dip_int(BESIDE));
+    for button in buttons {
+        row.add(button, 0, SizerFlag::AlignCenterVertical | SizerFlag::Left, panel.from_dip_int(BESIDE));
+    }
+    row
+}
+
+/// A button of this page's own, reached by its Alt letter or the mouse as a command's is.
+fn button(panel: &Panel, label: &str, run: fn(&mut App)) -> Button {
+    let button = Button::builder(panel).with_label(&wx_label(label)).build();
+    button.disable_focus_from_keyboard();
+    button.on_click(move |_| with_app(run));
+    button
+}
+
 pub fn build(notebook: &Notebook) -> AccountPage {
     let panel = Panel::builder(notebook).build();
+    // Each heading is made just before its text or list, which a screen reader then names after it.
     let title = heading(&panel, &t("Account"));
-    let text = TextCtrl::builder(&panel)
-        .with_value(&t("Not signed in."))
-        .with_style(TextCtrlStyle::MultiLine | TextCtrlStyle::ReadOnly | TextCtrlStyle::NoVScroll)
-        .with_size(Size::new(-1, 110))
-        .build();
+    let text = text_box(&panel, &t("Not signed in."), PLAN_LINES, TextCtrlStyle::ReadOnly | TextCtrlStyle::NoVScroll);
     let refresh = command_button(&panel, &wx_label("_Refresh account"), Action::PlanText);
     let label = heading(&panel, &wx_label("_Notifications"));
-    let refresh_notifications = Button::builder(&panel).with_label(&wx_label("Refresh n_otifications")).build();
-    refresh_notifications.disable_focus_from_keyboard();
-    refresh_notifications.on_click(|_| with_app(|app| app.load_notifications(true)));
-    let mark = Button::builder(&panel).with_label(&wx_label("_Mark all as read")).build();
-    mark.disable_focus_from_keyboard();
-    mark.on_click(|_| with_app(App::mark_notifications_read));
     let notifications = ListBox::builder(&panel).build();
+    let refresh_notifications = button(&panel, "Refresh n_otifications", |app| app.load_notifications(true));
+    let mark = button(&panel, "_Mark all as read", App::mark_notifications_read);
 
-    let row = BoxSizer::builder(Orientation::Horizontal).build();
-    row.add(&label, 0, SizerFlag::AlignCenterVertical, 0);
-    row.add(&refresh_notifications, 0, SizerFlag::AlignCenterVertical | SizerFlag::Left, 10);
-    row.add(&mark, 0, SizerFlag::AlignCenterVertical | SizerFlag::Left, 10);
-    let s = BoxSizer::builder(Orientation::Vertical).build();
-    s.add(&title, 0, SizerFlag::All, 10);
-    s.add(&text, 0, SizerFlag::Expand | SizerFlag::Left | SizerFlag::Right, 10);
-    s.add(&refresh, 0, SizerFlag::All, 10);
-    s.add_sizer(&row, 0, SizerFlag::Left | SizerFlag::Right | SizerFlag::Top, 10);
-    s.add(&notifications, 1, SizerFlag::Expand | SizerFlag::All, 10);
-    panel.set_sizer(s, true);
+    let dip = |size| panel.from_dip_int(size);
+    let page = BoxSizer::builder(Orientation::Vertical).build();
+    page.add_sizer(&heading_row(&panel, &title, &[refresh]), 0, SizerFlag::Bottom, dip(BESIDE));
+    page.add(&text, 0, SizerFlag::Expand | SizerFlag::Bottom, dip(EDGE));
+    page.add_sizer(&heading_row(&panel, &label, &[refresh_notifications, mark]), 0, SizerFlag::Bottom, dip(BESIDE));
+    page.add(&notifications, 1, SizerFlag::Expand, 0);
+    let around = BoxSizer::builder(Orientation::Vertical).build();
+    around.add_sizer(&page, 1, SizerFlag::Expand | SizerFlag::All, dip(EDGE));
+    panel.set_sizer(around, true);
     AccountPage { panel, text, notifications }
 }
 
@@ -79,9 +92,11 @@ impl App {
         for n in &list {
             list_box.append(&n.spoken_text());
         }
-        if !list.is_empty() {
-            list_box.set_selection(0_u32, true);
+        if list.is_empty() {
+            // A row to land on, so an empty list doesn't seem broken.
+            list_box.append(&t("No notifications."));
         }
+        list_box.set_selection(0_u32, true);
         self.notifications = list;
         if say {
             let n = self.notifications.len();

@@ -27,7 +27,7 @@ impl App {
     /// Song menu, Add to queue (`first` false) and Play next (`first` true): the song, or the marked songs in
     /// their order. Songs not ready to play are left out.
     pub(crate) fn add_to_queue(&mut self, first: bool) {
-        self.with_songs(|app, songs| {
+        self.with_songs_here(|app, songs| {
             let asked = marks::songs_text(&songs);
             let one_asked = songs.len() == 1;
             let songs: Vec<SunoClip> = songs.into_iter().filter(SunoClip::can_play).collect();
@@ -57,7 +57,7 @@ impl App {
 
     /// Delete in Up next: the song, or the marked songs.
     pub(crate) fn remove_from_queue(&mut self) {
-        self.with_songs(|app, songs| {
+        self.with_songs_here(|app, songs| {
             let ids: Vec<String> = songs.iter().map(|s| s.id.clone()).collect();
             app.change_queue(|queue| queue.retain(|s| !ids.contains(&s.id)));
             app.unmark(&ids);

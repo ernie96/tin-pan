@@ -1,19 +1,32 @@
-//! Turning a song file into one a site takes, with Windows' own Media Foundation: a source reader decodes it to PCM
-//! and a sink writer encodes that. Files Windows plays but Suno doesn't take (WMA, say) become AAC in M4A, as in Tin
-//! Pan 1, and Suno's songs become MP3 for AnyAudio. Both encoders take 44.1 or 48 kHz, in mono or stereo.
+//! Turning a song file into one a site takes. Windows' own Media Foundation does it there: a source reader decodes the
+//! file to PCM and a sink writer encodes that. Files Windows plays but Suno doesn't take (WMA, say) become AAC in M4A,
+//! as in Tin Pan 1, and Suno's songs become MP3 for AnyAudio. Both encoders take 44.1 or 48 kHz, in mono or stereo.
+//! Everywhere else LAME makes the MP3s, and there's nothing to make an M4A with.
 
 use std::path::Path;
 
 /// AAC in M4A, at 192 kbit/s.
+#[cfg(windows)]
 pub fn to_m4a(input: &Path, output: &Path) -> Result<(), String> {
     convert(input, output, Format::Aac)
 }
 
-/// MP3, at the highest rate Windows' encoder has (320 kbit/s in stereo). The file it makes goes by `output`'s ending.
-pub fn to_mp3(input: &Path, output: &Path) -> Result<(), String> {
-    convert(input, output, Format::Mp3)
+#[cfg(not(windows))]
+pub fn to_m4a(_input: &Path, _output: &Path) -> Result<(), String> {
+    Err("converting to M4A needs Windows' Media Foundation".into())
 }
 
+/// MP3 from a WAV, at the highest rate Windows' encoder has (320 kbit/s in stereo). The file it makes goes by
+/// `output`'s ending.
+#[cfg(windows)]
+pub fn to_mp3(wav: &Path, output: &Path) -> Result<(), String> {
+    convert(wav, output, Format::Mp3)
+}
+
+#[cfg(not(windows))]
+pub use crate::lame::to_mp3;
+
+#[cfg(windows)]
 #[derive(Clone, Copy)]
 enum Format {
     Aac,
@@ -109,21 +122,13 @@ fn convert(input: &Path, output: &Path, format: Format) -> Result<(), String> {
     }
 }
 
-#[cfg(not(windows))]
-fn convert(_input: &Path, _output: &Path, format: Format) -> Result<(), String> {
-    let wanted = match format {
-        Format::Aac => "M4A",
-        Format::Mp3 => "MP3",
-    };
-    Err(format!("converting to {wanted} needs Windows' Media Foundation"))
-}
-
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
-    /// A second of a tone goes through Media Foundation and comes out as a file that Tin Pan's own decoder reads
-    /// back, about a second long. Rates and channels the encoder doesn't take are converted on the way.
+    /// A second of a tone goes through the encoder and comes out as a file that Tin Pan's own decoder reads back, about
+    /// a second long. Rates and channels the encoder doesn't take are converted on the way, but LAME takes no more
+    /// than stereo, which every song of Suno's is.
     fn a_tone_comes_back(ending: &str, convert: fn(&Path, &Path) -> Result<(), String>) {
         let dir = std::env::temp_dir().join(format!("tinpan-{ending}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -139,6 +144,10 @@ mod tests {
                 }
             }
             writer.finalize().unwrap();
+            if channels > 2 && cfg!(not(windows)) {
+                assert!(convert(&wav, &made).is_err(), "{what}");
+                continue;
+            }
             convert(&wav, &made).unwrap_or_else(|e| panic!("{what}: {e}"));
             let data = std::fs::read(&made).unwrap();
             assert_eq!(tinpan_core::drm::detect_container(&data), ending, "{what}");
@@ -151,6 +160,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_wav_becomes_an_m4a_tin_pan_can_play() {
         a_tone_comes_back("m4a", to_m4a);

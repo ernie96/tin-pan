@@ -1,6 +1,6 @@
-# Tin Pan 2
+# Tin Pan
 
-Tin Pan 2 is Tin Pan rebuilt in Rust, so one app runs on Windows, macOS and Linux and uses each system's
+This is Tin Pan rebuilt in Rust, so one app runs on Windows, macOS and Linux and uses each system's
 own controls. On Windows it's the released Tin Pan, from 2.0.0 on, and Tin
 Pan 1 (the `TinPan` folder) updates to it by itself. It uses Tin Pan 1's settings, saved sign-in and
 translations (English, Romanian, Ukrainian and Spanish).
@@ -14,7 +14,7 @@ translations (English, Romanian, Ukrainian and Spanish).
 
 Press F1 anywhere in Tin Pan for help where you are, and Ctrl+F1 (Cmd+F1 on a Mac) for every command; its
 first item is the full key guide. [CHANGELOG.md](CHANGELOG.md) says what changed in each version, and
-[PORTING.md](PORTING.md) lists what Tin Pan 1 does and where Tin Pan 2 has it.
+[PORTING.md](PORTING.md) lists what Tin Pan 1 does and where this one has it.
 
 ## Building on Windows
 

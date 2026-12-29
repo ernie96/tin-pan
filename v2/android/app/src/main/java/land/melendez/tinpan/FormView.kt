@@ -7,6 +7,7 @@ import android.os.Build
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.util.TypedValue
 import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -17,6 +18,15 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import org.json.JSONObject
+
+/** A form's heading, on screen (a list row's size, in bold) and to a screen reader. */
+fun TextView.asHeading(pad: Int) {
+    val look = TypedValue().also { context.theme.resolveAttribute(android.R.attr.textAppearanceListItem, it, true) }
+    setTextAppearance(look.resourceId)
+    setTypeface(typeface, Typeface.BOLD)
+    setPadding(0, pad * 3 / 2, 0, pad / 2)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) isAccessibilityHeading = true
+}
 
 /**
  * A form Tin Pan's own code describes (Create a song, Cover, Settings...): headings, fields and buttons, in its
@@ -44,6 +54,9 @@ class FormView(private val activity: Activity, form: JSONObject, private val hos
 
         /** A file to choose, of `mime`, kept in the app's own `folder`: `done` gets its name there. */
         fun pick(mime: String, folder: String, done: (String) -> Unit)
+
+        /** A file chosen here is still being copied, so the form doesn't have its name yet. */
+        val copying: Boolean
     }
 
     val title: String = form.optString("title")
@@ -119,22 +132,23 @@ class FormView(private val activity: Activity, form: JSONObject, private val hos
         dialog = null
     }
 
+    /** The form's own button (Create, Save), in the phone's accent color; the others only change what's in the form. */
+    private fun mainButton() = Button(activity, null, 0, android.R.style.Widget_DeviceDefault_Button_Colored)
+
     private fun add(field: JSONObject) {
         val label = field.optString("label")
         val id = field.optString("id")
         when (val kind = field.optString("kind")) {
             "heading" -> fields.addView(TextView(activity).apply {
                 text = label
-                setTypeface(typeface, Typeface.BOLD)
-                setPadding(0, pad, 0, pad / 2)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) isAccessibilityHeading = true
+                asHeading(pad)
             })
             // A line about what follows (what sunscreen is).
             "note" -> fields.addView(TextView(activity).apply {
                 text = label
                 setPadding(0, 0, 0, pad / 2)
             })
-            "button" -> fields.addView(Button(activity).apply {
+            "button" -> fields.addView((if (field.has("pick") || field.optBoolean("stay")) Button(activity) else mainButton()).apply {
                 text = label
                 setOnClickListener {
                     // A file chosen on the phone goes in one of the form's boxes, by its name (a reference song).
@@ -157,6 +171,7 @@ class FormView(private val activity: Activity, form: JSONObject, private val hos
                     text = label
                     isChecked = field.optBoolean("value")
                 }
+                field.optJSONObject("ask")?.let { asksFirst(box, it) }
                 fields.addView(box)
                 boxes[id] = box
                 values[id] = { box.isChecked }
@@ -183,6 +198,7 @@ class FormView(private val activity: Activity, form: JSONObject, private val hos
                         }
                         // `signed` where it can be below zero (a loudness in LUFS).
                         "number" -> inputType = InputType.TYPE_CLASS_NUMBER or (if (field.optBoolean("signed")) InputType.TYPE_NUMBER_FLAG_SIGNED else 0)
+                        "key" -> takesKey(this)
                         else -> setSingleLine()
                     }
                     setText(field.optString("value"))
@@ -210,6 +226,30 @@ class FormView(private val activity: Activity, form: JSONObject, private val hos
         }
     }
 
+    /**
+     * A box that's asked about before it changes to `to` (taking the AI generated tag off, spending credits): it goes
+     * back to what it was until the answer is yes. Changed the other way, nothing is asked.
+     */
+    private fun asksFirst(box: CheckBox, ask: JSONObject) {
+        val to = ask.optBoolean("to")
+        box.setOnClickListener {
+            if (box.isChecked != to) return@setOnClickListener
+            box.isChecked = !to
+            show(AlertDialog.Builder(activity)
+                .setTitle(ask.optString("title"))
+                .setMessage(ask.optString("text"))
+                .setPositiveButton(ask.optString("ok")) { _, _ -> box.isChecked = to }
+                .setNegativeButton(Core.text("cancel"), null))
+        }
+    }
+
+    /** A box for an API key: shown as it's pasted, but neither corrected nor learned by the keyboard, nor saved by autofill or with the page. */
+    private fun takesKey(edit: EditText) {
+        edit.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        edit.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        edit.isSaveEnabled = false
+    }
+
     /** A field's name above it, which a screen reader says with the field. */
     private fun labelOf(label: String, field: View) = TextView(activity).apply {
         text = label
@@ -227,6 +267,11 @@ class FormView(private val activity: Activity, form: JSONObject, private val hos
         // The buttons can still be pressed while a page closes, and a tab stays: a double tap sends it once.
         val now = android.os.SystemClock.elapsedRealtime()
         if (activity.isFinishing || now - sentAt < DOUBLE_TAP_MS) return
+        // Sent now, it would go without the file.
+        if (host.copying) {
+            host.say(Core.text("still_copying"), "error")
+            return
+        }
         sentAt = now
         host.sending(true)
         val refused = Core.ask(filled(request))
@@ -257,7 +302,7 @@ class FormView(private val activity: Activity, form: JSONObject, private val hos
             ask != null -> {
                 val line = EditText(activity).apply {
                     hint = ask.optString("title")
-                    setSingleLine()
+                    if (ask.optString("kind") == "key") takesKey(this) else setSingleLine()
                     // Starting as one of the form's boxes (a new draft's name is the Title), or as a given text.
                     setText(ask.optString("from").takeIf { it.isNotEmpty() }?.let { editors[it]?.text?.toString()?.trim() } ?: ask.optString("value"))
                 }

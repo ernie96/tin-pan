@@ -1,4 +1,4 @@
-//! Upload a song, as the desktop's (Library menu): the app has the user choose a file on the phone and
+//! Upload a song, as the desktop's (Create menu): the app has the user choose a file on the phone and
 //! copies it where this code can read it; then the form names it and confirms the rights, and it's sent.
 //! The new song goes to the top of the library and is followed until Suno has it ready.
 

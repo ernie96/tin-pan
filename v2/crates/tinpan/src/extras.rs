@@ -1,20 +1,20 @@
-//! Suno's newer pages, as Suno's own site has them: Speech and Sounds (Library menu), your listen history and
-//! Hooks (Discover menu, each opening as a list), playlists in the trash, and your Listen for Credits numbers.
+//! Suno's newer pages, as Suno's own site has them: Speech and Sounds (Create menu), your listen history (a list of
+//! the Library tab), Hooks (Discover menu, each opening as a list), playlists in the trash, and your Listen for Credits numbers.
 
 use tinpan_core::create::{self, SunoModel};
 use tinpan_core::i18n::{t, tf};
 use tinpan_core::listen::Stats;
 use tinpan_core::playlist::Playlist;
-use wxdragon::prelude::*;
 
 use crate::net::Command;
-use crate::tool_form::ToolForm;
+use crate::tool_form::{ToolForm, wrong};
+use crate::views::{LIBRARY, ViewKey};
 use crate::{App, dialogs, speech, with_app};
 
 impl App {
     // ── Speech and Sounds ───────────────────────────────────────────────
 
-    /// Library menu, Make speech: words read aloud by a Suno voice, with music under them or not. A form that
+    /// Create menu, Make speech: words read aloud by a Suno voice, with music under them or not. A form that
     /// stays open, like Extend and Cover.
     pub(crate) fn make_speech(&mut self) {
         if !self.signed_in_or_say() {
@@ -31,9 +31,7 @@ impl App {
             with_app(|app| {
                 let words = script.get_value().trim().to_string();
                 if words.is_empty() {
-                    speech::say(&t("Type the words to speak first."));
-                    script.set_focus();
-                    return;
+                    return wrong(&script, &t("Type the words to speak first."));
                 }
                 let gender = match voice.get_selection() {
                     Some(1) => Some("m"),
@@ -48,7 +46,7 @@ impl App {
         });
     }
 
-    /// Library menu, Make sounds: a short sound or loop from a description, with a tempo and key if you want.
+    /// Create menu, Make sounds: a short sound or loop from a description, with a tempo and key if you want.
     pub(crate) fn make_sounds(&mut self) {
         if !self.signed_in_or_say() {
             return;
@@ -77,9 +75,7 @@ impl App {
             with_app(|app| {
                 let text = description.get_value().trim().to_string();
                 if text.is_empty() {
-                    speech::say(&t("Describe the sound first."));
-                    description.set_focus();
-                    return;
+                    return wrong(&description, &t("Describe the sound first."));
                 }
                 let bpm = tempo.get_value().trim().to_string();
                 let bpm = if bpm.is_empty() {
@@ -87,11 +83,7 @@ impl App {
                 } else {
                     match bpm.parse::<u32>().ok().filter(|b| (1..=300).contains(b)) {
                         Some(b) => Some(b),
-                        None => {
-                            speech::say(&tf("{0} must be between {1} and {2}.", &[&t("Beats a minute"), &1, &300]));
-                            tempo.set_focus();
-                            return;
-                        }
+                        None => return wrong(&tempo, &tf("{0} must be between {1} and {2}.", &[&t("Beats a minute"), &1, &300])),
                     }
                 };
                 let chosen_key = key.get_selection().and_then(|i| (i as usize).checked_sub(1)).map(|i| create::SOUND_KEYS[i]);
@@ -105,10 +97,14 @@ impl App {
 
     // ── Lists ───────────────────────────────────────────────────────────
 
-    /// Discover menu, Listen history: the songs you played on Suno, as a list in the Discover tab.
+    /// Library menu, Listen history: the songs you played on Suno, as a list in the Library tab.
     pub(crate) fn listen_history(&mut self) {
         if self.signed_in_or_say() {
-            self.net.send(Command::ListenHistory);
+            // Asked for by name, so it comes from Suno again: songs may have been played since.
+            if let Some(view) = self.find_view_mut(&ViewKey::Recent) {
+                view.loaded = false;
+            }
+            self.open_list(LIBRARY, &ViewKey::Recent);
         }
     }
 
@@ -134,8 +130,7 @@ impl App {
             return;
         }
         let lines: Vec<String> = playlists.iter().map(Playlist::spoken_text).collect();
-        let title = tf("Playlists in the trash ({0}). Enter restores one.", &[&playlists.len()]);
-        if let Some(i) = dialogs::pick(&self.frame, &title, &lines) {
+        if let Some(i) = dialogs::pick(&self.frame, &t("Playlists in the trash"), &t("Playlists"), &t("Restore"), &lines) {
             let p = &playlists[i];
             self.net.send(Command::RestorePlaylist { playlist_id: p.id.clone(), name: p.display_name() });
         }
@@ -156,6 +151,6 @@ impl App {
             speech::say(&t("Suno has no Listen for Credits numbers for you yet."));
             return;
         }
-        dialogs::show_lines(&self.frame, &t("Listen for credits stats"), &lines);
+        dialogs::show_lines(&self.frame, &t("Listen for credits stats"), &t("Your numbers"), &lines);
     }
 }

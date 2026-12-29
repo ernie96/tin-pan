@@ -2,13 +2,17 @@
 //! that stays open, as in Tin Pan 1, so you can make one, listen, change something and make another. The
 //! songs they start go to the top of your songs and are followed until they're ready, like new songs.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use tinpan_core::clip::SunoClip;
 use tinpan_core::create::{self, GenerateRequest, Mode, RemasterRequest, SunoModel};
 use tinpan_core::i18n::{t, tf};
 use wxdragon::prelude::*;
 
+use crate::layout::{Fields, SunoSlider, box_lines};
 use crate::net::{Command, FormId};
-use crate::tool_form::{self, ToolForm};
+use crate::tool_form::{self, ToolForm, wrong};
 use crate::{App, speech, with_app};
 
 /// Suno's own values for remaster strength (variation_category) and kind (style_profile), with their words.
@@ -35,6 +39,22 @@ pub(crate) fn workspace_lines(workspaces: &[tinpan_core::api::Workspace]) -> (Ve
 /// The chosen workspace's id; None for My Workspace, where new songs go anyway.
 pub(crate) fn workspace_at(ids: &[String], choice: &Choice) -> Option<String> {
     choice.get_selection().and_then(|i| ids.get(i as usize)).filter(|id| id.as_str() != "default").cloned()
+}
+
+/// The style part of the forms that make a song from another one, under the box for the style itself.
+pub(crate) struct StyleFields {
+    pub exclude: TextCtrl,
+    pub weirdness: SunoSlider,
+    pub influence: SunoSlider,
+}
+
+impl StyleFields {
+    /// Puts what's chosen in the request.
+    pub(crate) fn fill(&self, request: &mut GenerateRequest) {
+        request.negative_tags = self.exclude.get_value().trim().to_string();
+        request.weirdness = self.weirdness.value();
+        request.style_influence = self.influence.value();
+    }
 }
 
 impl App {
@@ -97,7 +117,7 @@ impl App {
     }
 
     /// The Workspace choice the making forms share, starting on My Workspace, and the ids behind its lines.
-    pub(crate) fn form_workspace(&self, form: &ToolForm) -> (Choice, Vec<String>) {
+    pub(crate) fn form_workspace(&self, form: &Fields) -> (Choice, Vec<String>) {
         let (items, ids) = self.workspace_items();
         // No access key: the forms already use most letters (Remaster's K is Kind).
         (form.choice("Workspace", items, 0), ids)
@@ -106,17 +126,19 @@ impl App {
     /// Says so and returns false when numbers were given for sliders the model doesn't take.
     pub(crate) fn sliders_fit(model: &SunoModel, request: &GenerateRequest) -> bool {
         let Some(problem) = request.sliders_problem(model) else { return true };
-        speech::say(&problem);
+        speech::say_error(&problem);
         false
     }
 
-    /// Style boost and Style ideas inside a form put their result in this form's Style box.
-    pub(crate) fn form_style_buttons(form: &ToolForm, style: TextCtrl, lyrics: TextCtrl, instrumental: Option<CheckBox>) {
-        form.button("Style _boost", move || {
+    /// What goes under a form's Style box: Style boost and Style ideas, which put their result in that box, the
+    /// styles to leave out, and how closely to follow it all.
+    pub(crate) fn form_style(form: &Fields, style: TextCtrl, lyrics: TextCtrl, instrumental: Option<CheckBox>) -> StyleFields {
+        let row = form.row();
+        row.button("Style _boost", move || {
             with_app(|app| {
                 let text = style.get_value().trim().to_string();
                 if text.is_empty() {
-                    speech::say(&t("Type a style first, even a word or two."));
+                    wrong(&style, &t("Type a style first, even a word or two."));
                     return;
                 }
                 let no_words = instrumental.is_some_and(|i| i.get_value());
@@ -126,12 +148,17 @@ impl App {
                 app.net.send(Command::BoostStyle { style: text, lyrics: words, instrumental: no_words, form });
             });
         });
-        form.button("Style i_deas...", move || {
+        row.button("Style i_deas...", move || {
             with_app(|app| {
                 let form = app.box_for_answer(style);
                 app.net.send(Command::StyleIdeas { form });
             });
         });
+        let exclude = form.text("_Exclude styles", "", 1);
+        let (left, right) = form.halves();
+        let weirdness = left.slider("_Weirdness", "Let Suno choose the weirdness", 50);
+        let influence = right.slider("Style in_fluence", "Let Suno choose the style influence", 50);
+        StyleFields { exclude, weirdness, influence }
     }
 
     // ── Extend ──────────────────────────────────────────────────────────
@@ -147,25 +174,24 @@ impl App {
             let form = ToolForm::new(&app.frame, &tf("Extend {0}", &[&song.display_title()]), &intro);
             let from = form.time("Extend f_rom (seconds, or minutes:seconds)", (length > 0.0).then_some(length));
             let title = form.text("_Title", song.own_title(), 1);
-            let lyrics = form.text("_Lyrics for the new part", "", 6);
-            let lyrics_obf = form.choice("Lyrics obfuscation", tinpan_core::obfuscate::choices(), 0);
-            let style = form.text("_Style", song.style(), 1);
-            Self::form_style_buttons(&form, style, lyrics, None);
-            let exclude = form.text("_Exclude styles", "", 1);
-            let model = form.choice("_Model", models.iter().map(SunoModel::display_name).collect(), at);
-            let (weirdness, suno_weirdness) = form.slider("_Weirdness", "Let Suno choose the weirdness", 50);
-            let (influence, suno_influence) = form.slider("Style in_fluence", "Let Suno choose the style influence", 50);
+            let words = form.group("Lyrics");
+            let lyrics = words.text("_Lyrics for the new part", "", 6);
+            let lyrics_obf = words.choice("Lyrics obfuscation", tinpan_core::obfuscate::choices(), 0);
+            let sound = form.group("Style");
+            let style = sound.text("_Style", song.style(), 1);
+            let styling = Self::form_style(&sound, style, lyrics, None);
+            let (left, right) = form.group("Model and voice").halves();
+            let model = left.choice("_Model", models.iter().map(SunoModel::display_name).collect(), at);
+            let (workspace, workspace_ids) = app.form_workspace(&left);
+            let max_mode = left.check("Ma_x mode", false);
             let (persona_names, persona_ids) = app.persona_items();
-            let persona = form.choice("_Persona", persona_names, 0);
-            let voice = form.choice("_Voice", crate::create_window::voice_choices(), 0);
-            let max_mode = form.check("Ma_x mode", false);
-            let (workspace, workspace_ids) = app.form_workspace(&form);
+            let persona = right.choice("_Persona", persona_names, 0);
+            let voice = right.choice("_Voice", crate::create_window::voice_choices(), 0);
             let max = if length > 0.0 { length } else { LONGEST_UNKNOWN };
             form.show(&t("Extend"), move || {
                 with_app(|app| {
                     let Some(at) = tool_form::seconds_within(&from, max) else {
-                        speech::say(&tf("{0} must be between {1} and {2}.", &[&t("Extend from"), &tinpan_core::clip::format_time(0.0), &tinpan_core::clip::format_time(max)]));
-                        from.set_focus();
+                        wrong(&from, &tf("{0} must be between {1} and {2}.", &[&t("Extend from"), &tinpan_core::clip::format_time(0.0), &tinpan_core::clip::format_time(max)]));
                         return;
                     };
                     let chosen = models[model.get_selection().unwrap_or(0) as usize].clone();
@@ -174,13 +200,11 @@ impl App {
                     request.title = title.get_value().trim().to_string();
                     request.prompt = tool_form::obfuscated(&words, &lyrics_obf);
                     request.tags = style.get_value().trim().to_string();
-                    request.negative_tags = exclude.get_value().trim().to_string();
+                    styling.fill(&mut request);
                     request.continue_clip_id = Some(song.id.clone());
                     request.continue_at = Some(at);
                     request.task = Some(task.to_string());
                     request.persona_id = Self::persona_at(&persona_ids, &persona);
-                    request.weirdness = tool_form::percent(&weirdness, &suno_weirdness);
-                    request.style_influence = tool_form::percent(&influence, &suno_influence);
                     request.max_mode = max_mode.get_value();
                     request.vocal_gender = create::vocal_gender(voice.get_selection().unwrap_or(0) as usize);
                     request.is_remix = true;
@@ -212,66 +236,72 @@ impl App {
         let form = ToolForm::new(&self.frame, &tf("Cover {0}", &[&song.display_title()]), &intro);
         let start_title = Some(song.own_title()).filter(|t| !t.is_empty()).map(|t| tf("{0} (Cover)", &[&t])).unwrap_or_default();
         let title = form.text("_Title", &start_title, 1);
-        let lyrics = form.text("_Lyrics (change them, or keep the original words)", original.as_deref().unwrap_or(""), 8);
-        let lyrics_obf = form.choice("Lyrics obfuscation", tinpan_core::obfuscate::choices(), 0);
-        let change = form.text("_How to change the lyrics (for example: make the chorus rhyme)", "", 1);
-        let style = form.text("New _style", song.style(), 1);
-        form.button("_Rewrite the lyrics now", move || {
+        let words = form.group("Lyrics");
+        let lyrics = words.text("_Lyrics (change them, or keep the original words)", original.as_deref().unwrap_or(""), 8);
+        let change = words.text("_How to change the lyrics (for example: make the chorus rhyme)", "", 1);
+        let row = words.row();
+        // The Style box is made further down, where Tab reaches it; Rewrite tells Suno the style too.
+        let style_box: Rc<Cell<Option<TextCtrl>>> = Rc::default();
+        let style_now = style_box.clone();
+        row.button("_Rewrite the lyrics now", move || {
             with_app(|app| {
                 if lyrics.get_value().trim().is_empty() {
-                    speech::say(&t("Put lyrics in the Lyrics box first."));
+                    wrong(&lyrics, &t("Put lyrics in the Lyrics box first."));
                     return;
                 }
                 let how = change.get_value().trim().to_string();
                 if how.is_empty() {
-                    speech::say(&t("Say how to change them in the How to change box first."));
+                    wrong(&change, &t("Say how to change them in the How to change box first."));
                     return;
                 }
                 let form = app.box_for_answer(lyrics);
                 speech::say(&t("Rewriting the lyrics."));
-                app.net.send(Command::Cowrite { lyrics: lyrics.get_value(), instruction: how, title: title.get_value(), style: style.get_value(), form });
+                let style = style_now.get().map(|style| style.get_value()).unwrap_or_default();
+                app.net.send(Command::Cowrite { lyrics: lyrics.get_value(), instruction: how, title: title.get_value(), style, form });
             });
         });
-        form.button("Back to the ori_ginal words", move || {
+        row.button("Back to the ori_ginal words", move || {
             let Some(words) = &original else {
                 speech::say(&t("The original words didn't load."));
                 return;
             };
-            lyrics.set_value(&words.replace('\n', "\r\n"));
+            lyrics.set_value(&box_lines(words));
             speech::say(&t("The original words are back in the Lyrics box."));
         });
-        let instrumental = form.check("_Instrumental (no singing)", was_instrumental);
-        let mumble = form.check("M_umble: sing sounds instead of words", false);
-        Self::form_style_buttons(&form, style, lyrics, Some(instrumental));
-        let exclude = form.text("_Exclude styles", "", 1);
-        let (audio, suno_audio) = form.slider("_Audio influence: how closely to follow the original", "Let Suno choose the audio influence", 50);
-        let (weirdness, suno_weirdness) = form.slider("_Weirdness", "Let Suno choose the weirdness", 50);
-        let (influence, suno_influence) = form.slider("Style in_fluence", "Let Suno choose the style influence", 50);
-        let variety = form.choice("Variety (v6 and later)", crate::create_window::variety_choices(), 0);
-        let length = form.choice("Song length (v6 and later)", crate::create_window::length_choices(), 0);
-        let model = form.choice("_Model", models.iter().map(SunoModel::display_name).collect(), at);
+        let lyrics_obf = words.choice("Lyrics obfuscation", tinpan_core::obfuscate::choices(), 0);
+        let instrumental = words.check("_Instrumental (no singing)", was_instrumental);
+        let mumble = words.check("M_umble: sing sounds instead of words", false);
+        let sound = form.group("Style");
+        let style = sound.text("New _style", song.style(), 1);
+        style_box.set(Some(style));
+        let styling = Self::form_style(&sound, style, lyrics, Some(instrumental));
+        let audio = sound.slider("_Audio influence: how closely to follow the original", "Let Suno choose the audio influence", 50);
+        let (left, right) = form.group("Model and voice").halves();
+        let model = left.choice("_Model", models.iter().map(SunoModel::display_name).collect(), at);
         let (persona_names, persona_ids) = self.persona_items();
-        let persona = form.choice("_Persona", persona_names, 0);
-        let voice = form.choice("_Voice", crate::create_window::voice_choices(), 0);
-        let max_mode = form.check("Ma_x mode", false);
-        let (workspace, workspace_ids) = self.form_workspace(&form);
+        let persona = left.choice("_Persona", persona_names, 0);
+        let voice = left.choice("_Voice", crate::create_window::voice_choices(), 0);
+        let max_mode = left.check("Ma_x mode", false);
+        let variety = right.choice("Variety (v6 and later)", crate::create_window::variety_choices(), 0);
+        let length = right.choice("Song length (v6 and later)", crate::create_window::length_choices(), 0);
+        let (workspace, workspace_ids) = self.form_workspace(&right);
         form.show(&t("Make cover"), move || {
             with_app(|app| {
                 let no_words = instrumental.get_value();
                 let mumbling = !no_words && mumble.get_value();
                 let words = lyrics.get_value().trim().to_string();
                 if !no_words && !mumbling && words.is_empty() {
-                    speech::say(&t("Add lyrics, or tick Instrumental or Mumble."));
+                    wrong(&lyrics, &t("Add lyrics, or tick Instrumental or Mumble."));
                     return;
                 }
                 let chosen = models[model.get_selection().unwrap_or(0) as usize].clone();
                 if mumbling && !chosen.takes_mumble() {
-                    speech::say(&t("The model you chose can't mumble. Choose v4.5+ or newer, or untick Mumble."));
+                    wrong(&model, &t("The model you chose can't mumble. Choose v4.5+ or newer, or untick Mumble."));
                     return;
                 }
                 let persona_id = Self::persona_at(&persona_ids, &persona);
                 if persona_id.is_some() && !chosen.supports("cover", &["persona", "cover"]) && !chosen.supports("cover", &["vox", "cover"]) {
-                    speech::say(&tf("{0} can't make a cover with a persona. Choose No persona, or another model.", &[&chosen.display_name()]));
+                    wrong(&persona, &tf("{0} can't make a cover with a persona. Choose No persona, or another model.", &[&chosen.display_name()]));
                     return;
                 }
                 let mut request = GenerateRequest::new(&chosen.cover_key(), Mode::Custom);
@@ -279,13 +309,11 @@ impl App {
                 request.prompt = if no_words { String::new() } else { tool_form::obfuscated(&words, &lyrics_obf) };
                 request.instrumental = no_words;
                 request.tags = style.get_value().trim().to_string();
-                request.negative_tags = exclude.get_value().trim().to_string();
+                styling.fill(&mut request);
                 request.cover_clip_id = Some(song.id.clone());
                 request.task = Some("cover".into());
                 request.persona_id = persona_id;
-                request.audio_influence = tool_form::percent(&audio, &suno_audio);
-                request.weirdness = tool_form::percent(&weirdness, &suno_weirdness);
-                request.style_influence = tool_form::percent(&influence, &suno_influence);
+                request.audio_influence = audio.value();
                 request.max_mode = max_mode.get_value();
                 request.vocal_gender = if no_words { None } else { create::vocal_gender(voice.get_selection().unwrap_or(0) as usize) };
                 request.mumble = mumbling;
@@ -322,7 +350,7 @@ impl App {
                 speech::say(&t("Suno only remasters songs up to 16 minutes long."));
                 return;
             }
-            let intro = t("Makes a cleaner, newer-sounding version of the same song. Strength is how much it may change. Kind: Natural stays close to the original, Boost lifts it, Clarity sharpens it. The five numbers are Suno's fine controls.");
+            let intro = t("Makes a cleaner, newer-sounding version of the same song. Strength is how much it may change. Kind: Natural stays close to the original, Boost lifts it, Clarity sharpens it. The five numbers under Fine controls start at what Suno uses.");
             let form = ToolForm::new(&app.frame, &tf("Remaster {0}", &[&song.display_title()]), &intro);
             let at = models.iter().position(|m| m.is_default).unwrap_or(0);
             let model = form.choice("Remaster _model", models.iter().map(SunoModel::display_name).collect(), at);
@@ -330,11 +358,12 @@ impl App {
             let profile = form.choice("Remaster _kind", PROFILES.iter().map(|(_, l)| t(l)).collect(), 1);
             let style = form.text("_Style (optional)", "", 1);
             // Each starts at Suno's own value, so leaving it as it is sends what Suno would use anyway.
-            let freedom = form.plain_slider("_Freedom (Suno uses 0)", 0);
-            let tone = form.plain_slider("T_one (Suno uses 50)", 50);
-            let clarity = form.plain_slider("_Clarity (Suno uses 50)", 50);
-            let fine = form.plain_slider("Stre_ngth (Suno uses 50)", 50);
-            let stereo = form.plain_slider("Stereo _width (Suno uses 50)", 50);
+            let controls = form.group("Fine controls");
+            let freedom = controls.plain_slider("_Freedom (Suno uses 0)", 0);
+            let tone = controls.plain_slider("T_one (Suno uses 50)", 50);
+            let clarity = controls.plain_slider("_Clarity (Suno uses 50)", 50);
+            let fine = controls.plain_slider("Fine stre_ngth (Suno uses 50)", 50);
+            let stereo = controls.plain_slider("Stereo _width (Suno uses 50)", 50);
             let (workspace, workspace_ids) = app.form_workspace(&form);
             form.show(&t("Remaster"), move || {
                 let request = RemasterRequest {
@@ -343,11 +372,11 @@ impl App {
                     style: style.get_value(),
                     strength: STRENGTHS[strength.get_selection().unwrap_or(1) as usize].0.into(),
                     profile: PROFILES[profile.get_selection().unwrap_or(1) as usize].0.into(),
-                    freedom: Some(f64::from(freedom.get_value())),
-                    tone: Some(f64::from(tone.get_value())),
-                    clarity: Some(f64::from(clarity.get_value())),
-                    fine_strength: Some(f64::from(fine.get_value())),
-                    stereo_width: Some(f64::from(stereo.get_value())),
+                    freedom: Some(f64::from(freedom.value())),
+                    tone: Some(f64::from(tone.value())),
+                    clarity: Some(f64::from(clarity.value())),
+                    fine_strength: Some(f64::from(fine.value())),
+                    stereo_width: Some(f64::from(stereo.value())),
                 };
                 let starting = tf("Remastering {0}.", &[&song.display_title()]);
                 with_app(|app| {
@@ -361,7 +390,7 @@ impl App {
     /// Sends a made-from-a-song request (extend, cover), saying what started.
     pub(crate) fn start_job(&mut self, starting: &str, request: GenerateRequest, model: &SunoModel) {
         if let Some(problem) = request.check_lengths(model.limits()) {
-            speech::say(&problem);
+            speech::say_error(&problem);
             return;
         }
         speech::say(starting);

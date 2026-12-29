@@ -1,17 +1,17 @@
-name: Build 2.x for macOS
+name: Build Tin Pan for macOS
 
 # Tests and builds Tin Pan 2 on macOS, for Intel and Apple silicon in one app, and packages Tin Pan.app in TinPan.dmg, as fedra does,
 # whenever main or the macos branch changes. The DMG is kept as the run's artifact to download and try, and
-# for a v2 tag it is also signed and added to that tag's release.
+# for a release tag it is also signed and added to that tag's release.
 on:
   push:
     branches: [main, macos]
-    tags: ['v2.*']
+    tags: ['v[2-9].*']
     paths: ['v2/**', 'TinPan/Localization/translations.json', 'deps/sunscreen/**', '.github/workflows/build-macos.yml']
   workflow_dispatch:
     inputs:
       attach_to:
-        description: 'A released tag (v2.x.y) to add this DMG to, when its own build failed; empty to only build'
+        description: 'A released tag (such as v3.0.0) to add this DMG to, when its own build failed; empty to only build'
         required: false
         default: ''
 

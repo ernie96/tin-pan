@@ -31,18 +31,19 @@ and the rest) are on Suno's page, as on the desktop.
 - Below it is your library, or the list you opened. Double-tap a song to play it.
 - A song's actions (Like, Download, Lyrics, Make from it and the rest) are in VoiceOver's actions rotor: swipe up
   or down on the song. They also come up when you touch and hold it. Mark or unmark is among them.
-- Below the list are the player buttons: previous, play or pause, next, back 10 seconds, stop and forward 10
+- Below the list is the song that's playing or paused. Double-tap it to hear how far in it is.
+- Below that are the player buttons: previous, play or pause, next, back 10 seconds, stop and forward 10
   seconds. Songs go on playing with the phone locked. The lock screen and Control Center have previous, play or
   pause, next and the place in the song, which you can move; a headset's buttons work too.
 - Close, at the top left, closes the list or tab you're on. VoiceOver's two-finger scrub does the same.
 
 ## The menus
 
-- Navigation, at the top left: your library, playlists, the trash, personas, searching, Trending, Explore,
-  contests, listen history, hooks and notifications.
+- Navigation, at the top left: your library, searching and filtering it, playlists, listen history and the trash;
+  then Trending, the people you follow, Explore, contests, hooks, searching all of Suno, and notifications.
 - Make and More options, at the top right. Make has Create a song, uploading and the other ways of making songs
-  and sounds. More options has Playback, Download all, the marked songs, your account, Listen for Credits,
-  Settings, help, Refresh, and Sign in or out.
+  and sounds, your personas and custom models, and cleaning up a song file. More options has Playback, the marked
+  songs, Download all, your account, Listen for Credits, Settings, help, Refresh, and Sign in or out.
 
 Help for here, in More options, says how to use the screen you're on.
 
@@ -50,7 +51,8 @@ Help for here, in More options, says how to use the screen you're on.
 
 Create a song, and whatever you make from a song, open as tabs in a bar at the bottom of the screen, after the
 list's own button. A tab stays open after you send it, so you can make another variation. Close tab is at the end
-of each form, in the tab button's actions, and in its touch-and-hold menu.
+of each form, in the tab button's actions, and in its touch-and-hold menu. The longer forms have headings (Lyrics,
+Style, Model and voice), which VoiceOver's rotor can move by.
 
 ## Where downloads go
 
@@ -61,7 +63,8 @@ in Settings go next to each song.
 
 - There are no keyboard shortcuts. Everything is in the menus and a song's actions.
 - Where sound goes is the iPhone's own choice: Audio output, in Playback, opens the iPhone's picker, the same as in
-  Control Center. There's no second output to switch to.
+  Control Center. There's no second output to switch to. The playback speed and the sleep timer are in Playback too.
+- There's no list of downloaded songs. They're in the Files app, which can play them.
 - Songs are turned into WAV files before they play, because the iPhone's player can't be relied on to play
   Suno's songs as they come. This takes a moment when a song starts.
 - Clean-up runs on the phone itself, with sunscreen built in, as on Android.
@@ -69,6 +72,8 @@ in Settings go next to each song.
 ## Not finished on iPhone
 
 - It has been tried on only one iPhone, and much of it hasn't been tried on a phone at all.
+- With no song playing, the iPhone stops an app soon after you leave it or lock the phone. Keep Tin Pan open until it
+  says an upload or a download is done.
 - Sign in with Google, the button above Suno's page, fails with a passkey.
 - There's no signed build or App Store listing. Check for updates opens the release page, and you sign and install
   the new TinPan.ipa yourself.

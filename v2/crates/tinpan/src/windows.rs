@@ -22,6 +22,43 @@ pub fn set_main(frame: &Frame) {
     track_active(frame, None);
 }
 
+/// Puts Tin Pan's icon on its window: the pictures in the exe (build.rs) that fit the title bar and the taskbar.
+#[cfg(windows)]
+pub fn set_icon(frame: &Frame) {
+    use ::windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
+    use ::windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use ::windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, SM_CXICON, SM_CXSMICON, SendMessageW, WM_SETICON};
+    use ::windows::core::PCWSTR;
+
+    let window = HWND(frame.get_handle());
+    for (which, width) in [(ICON_SMALL, SM_CXSMICON), (ICON_BIG, SM_CXICON)] {
+        // SAFETY: the module is this exe, the window is the frame just made, and icon 1 is a number, not a pointer.
+        // The icons are the window's for as long as Tin Pan runs, so nothing frees them.
+        unsafe {
+            let size = GetSystemMetrics(width);
+            let module = GetModuleHandleW(None).map(|module| HINSTANCE(module.0)).ok();
+            match LoadImageW(module, PCWSTR(std::ptr::without_provenance(1)), IMAGE_ICON, size, size, LR_DEFAULTCOLOR) {
+                Ok(icon) => {
+                    SendMessageW(window, WM_SETICON, Some(WPARAM(which as usize)), Some(LPARAM(icon.0 as isize)));
+                }
+                Err(e) => log::warn!("The window's icon didn't load: {e}"),
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub fn set_icon(frame: &Frame) {
+    match Bitmap::from_rgba(include_bytes!("../../../packaging/icon/tinpan-64.rgba"), 64, 64) {
+        Some(icon) => frame.set_icon(&icon),
+        None => log::warn!("The window's icon didn't load."),
+    }
+}
+
+/// On macOS the icon is the app's (cargo xtask macos), not the window's.
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn set_icon(_frame: &Frame) {}
+
 pub fn main_window() -> Option<Frame> {
     MAIN.get()
 }

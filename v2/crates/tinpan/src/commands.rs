@@ -1,7 +1,7 @@
-//! Every command, its group, its keys and its text, as in Tin Pan 1's MainViewModel.Commands: the menu
-//! bar and the Applications key menu are both built from this table, so they can't drift apart. Texts
-//! are Tin Pan 1's own, with "_" before the access key, so its checked translations and access keys
-//! apply; they become wxWidgets' "&" here.
+//! Every command, its group, its keys and its text: the menu bar, the Applications key menu and Ctrl+F1's list are
+//! all built from this table, in its order, so they can't drift apart. Texts have "_" before the access key, which
+//! becomes wxWidgets' "&" here; the ones Tin Pan 1 has too share its translations. "..." is only for a command that
+//! asks something first.
 
 use tinpan_core::clip::SunoClip;
 use tinpan_core::i18n::{t, tf};
@@ -25,6 +25,10 @@ pub enum Action {
     AllLyricLines,
     VolumeDown,
     VolumeUp,
+    Slower,
+    Faster,
+    NormalSpeed,
+    SleepTimer,
     ChooseOutput,
     ChooseSecondOutput,
     ToggleOutput,
@@ -44,6 +48,7 @@ pub enum Action {
     WholeSong,
     Stems,
     TwelveStems,
+    StemsHere,
     SongAroundStem,
     JoinInStudio,
     MyTaste,
@@ -89,7 +94,7 @@ pub enum Action {
     MarkAll,
     ClearMarks,
     BatchEdit,
-    DetectBpm,
+    TempoAndKey,
     CheckWatermark,
     StripWatermark,
     SearchStyles,
@@ -124,6 +129,7 @@ pub enum Action {
     DeletePlaylist,
     Exit,
     // Discover
+    Trending,
     Explore,
     Following,
     FindCreator,
@@ -138,6 +144,7 @@ pub enum Action {
     MakeSpeech,
     MakeSounds,
     ListenHistory,
+    DownloadedSongs,
     YourHooks,
     LikedHooks,
     TrashedPlaylists,
@@ -181,6 +188,7 @@ pub enum Group {
     /// Not in the menu bar: the Applications key menu of a lists box.
     Lists,
     Library,
+    Create,
     Discover,
     View,
     Account,
@@ -197,7 +205,7 @@ pub struct Entry {
     pub separator_before: bool,
     /// Shown in the menu but handled by the song list itself, so it only works there (Enter).
     pub list_only: bool,
-    /// Tin Pan 1's submenu text ("S_haring"), for entries in a submenu of their group.
+    /// The submenu's text ("S_haring"), for entries in a submenu of their group.
     pub submenu: Option<&'static str>,
 }
 
@@ -205,33 +213,9 @@ const fn entry(group: Group, label: &'static str, keys: &'static str, action: Ac
     Entry { group, label, keys, action, separator_before: false, list_only: false, submenu: None }
 }
 
-const fn sharing(mut e: Entry) -> Entry {
-    e.submenu = Some("S_haring");
-    e
-}
-
-const fn download(mut e: Entry) -> Entry {
-    e.submenu = Some("D_ownload");
-    e
-}
-
-const fn make(mut e: Entry) -> Entry {
-    e.submenu = Some("_Make from it");
-    e
-}
-
-const fn related(mut e: Entry) -> Entry {
-    e.submenu = Some("Related so_ngs");
-    e
-}
-
-const fn comments(mut e: Entry) -> Entry {
-    e.submenu = Some("_Comments");
-    e
-}
-
-const fn speech(mut e: Entry) -> Entry {
-    e.submenu = Some("_Speech");
+/// In a submenu of its group's menu. A submenu's entries follow each other in the table.
+const fn inside(submenu: &'static str, mut e: Entry) -> Entry {
+    e.submenu = Some(submenu);
     e
 }
 
@@ -248,93 +232,97 @@ const fn in_list(mut e: Entry) -> Entry {
 use Action as A;
 use Group as G;
 
-/// In Tin Pan 1's order; the menu bar's groups come in the order they first appear.
+/// In the order of the menu bar and of each menu.
 pub const COMMANDS: &[Entry] = &[
-    entry(G::Playback, "_Play or pause", "F8", A::PlayPause),
-    entry(G::Playback, "_Stop", "Shift+F8", A::Stop),
-    entry(G::Playback, "Pre_vious song", "F7", A::Previous),
-    entry(G::Playback, "_Next song", "F9", A::Next),
-    after_line(entry(G::Playback, "_Back 10 seconds", "Shift+F7", A::Back)),
-    entry(G::Playback, "_Forward 10 seconds", "Shift+F9", A::Forward),
-    entry(G::Playback, "Bac_k 10 percent", "Ctrl+F7", A::BackPercent),
-    entry(G::Playback, "Forwar_d 10 percent", "Ctrl+F9", A::ForwardPercent),
-    entry(G::Playback, "Back to the s_tart", "Ctrl+F8", A::Restart),
-    entry(G::Playback, "_Resume where I left off", "Ctrl+Shift+F8", A::Resume),
-    entry(G::Playback, "Clear Up ne_xt", "", A::ClearQueue),
-    after_line(entry(G::Playback, "_What's playing", "F3", A::NowPlaying)),
-    entry(G::Playback, "Read _lyrics as they're sung, on or off", "Shift+F3", A::LiveLyrics),
-    entry(G::Playback, "Read hu_ms and backing vocals too, on or off", "Shift+F4", A::AllLyricLines),
-    after_line(entry(G::Playback, "Volume d_own", "F11", A::VolumeDown)),
-    entry(G::Playback, "Volume _up", "F12", A::VolumeUp),
-    after_line(entry(G::Playback, "_Audio output...", "", A::ChooseOutput)),
-    entry(G::Playback, "Se_cond audio output...", "", A::ChooseSecondOutput),
-    entry(G::Playback, "Switc_h to the other output", "Ctrl+Shift+F12", A::ToggleOutput),
+    entry(G::Library, "_Search", "Ctrl+F", A::Search),
+    entry(G::Library, "_Filters...", "Alt+F", A::Filters),
+    entry(G::Library, "_Refresh", "F5", A::Refresh),
+    entry(G::Library, "Listen _history", "", A::ListenHistory),
+    entry(G::Library, "_Downloaded songs", "", A::DownloadedSongs),
+    after_line(inside("Pla_ylists", entry(G::Library, "_New playlist...", "", A::NewPlaylist))),
+    inside("Pla_ylists", entry(G::Library, "Rena_me playlist...", "", A::RenamePlaylist)),
+    inside("Pla_ylists", entry(G::Library, "Dele_te playlist...", "", A::DeletePlaylist)),
+    inside("Pla_ylists", after_line(entry(G::Library, "Playl_ists in the trash", "", A::TrashedPlaylists))),
+    after_line(entry(G::Library, "Download _all...", "Alt+L", A::DownloadAll)),
+    entry(G::Library, "_Export catalog to CSV...", "", A::ExportCsv),
+    entry(G::Library, "Export catalog to _JSON...", "", A::ExportJson),
+    after_line(entry(G::Library, "E_xit", "Alt+F4", A::Exit)),
+    entry(G::Create, "_New song...", "Ctrl+N", A::NewSong),
+    entry(G::Create, "_Upload a song...", "Alt+U", A::UploadSong),
+    entry(G::Create, "Make spee_ch...", "", A::MakeSpeech),
+    entry(G::Create, "Ma_ke sounds...", "", A::MakeSounds),
+    entry(G::Create, "Lyrics mas_hup...", "", A::LyricsMashup),
+    after_line(entry(G::Create, "_Personas", "", A::Personas)),
+    entry(G::Create, "Make a _voice from your singing...", "", A::MakeVoice),
+    entry(G::Create, "Custom mo_dels", "", A::CustomModels),
+    entry(G::Create, "_Browse community styles...", "", A::SearchStyles),
     in_list(entry(G::Song, "_Play", "Enter", A::Play)),
-    entry(G::Song, "Add to _queue", "Ctrl+Shift+A", A::AddToQueue),
     entry(G::Song, "Play ne_xt", "", A::PlayNext),
-    entry(G::Song, "_Details", "Ctrl+I", A::Details),
+    entry(G::Song, "Add to _queue", "Ctrl+Shift+A", A::AddToQueue),
+    after_line(entry(G::Song, "_Details, with the lyrics", "Ctrl+I", A::Details)),
     entry(G::Song, "Song in_formation", "Alt+Enter", A::Information),
     entry(G::Song, "_Lyrics", "Ctrl+L", A::Lyrics),
-    entry(G::Song, "Li_ke", "Ctrl+Shift+U", A::Like),
+    inside("_Comments", entry(G::Song, "S_how comments", "Ctrl+K", A::ShowComments)),
+    inside("_Comments", entry(G::Song, "_Write a comment...", "Ctrl+Shift+K", A::WriteComment)),
+    inside("Related so_ngs", entry(G::Song, "Similar so_ngs", "Ctrl+M", A::Similar)),
+    inside("Related so_ngs", entry(G::Song, "_Creator's songs", "Ctrl+U", A::Creator)),
+    inside("Related so_ngs", entry(G::Song, "Creator's play_lists", "", A::CreatorPlaylists)),
+    inside("Related so_ngs", after_line(entry(G::Song, "_Original song", "Ctrl+O", A::Original))),
+    inside("Related so_ngs", entry(G::Song, "Covers and _remixes of it", "Ctrl+Shift+O", A::CoversAndRemixes)),
+    inside("Related so_ngs", entry(G::Song, "Its _family tree", "", A::Family)),
+    inside("Related so_ngs", entry(G::Song, "Cre_dits and remix count", "", A::SongCredits)),
+    after_line(entry(G::Song, "Li_ke", "Ctrl+Shift+U", A::Like)),
     entry(G::Song, "D_islike", "Ctrl+Shift+N", A::Dislike),
     entry(G::Song, "Not interes_ted: fewer like this", "", A::NotInterested),
-    after_line(make(entry(G::Song, "_Extend...", "Ctrl+E", A::Extend))),
-    make(entry(G::Song, "_Cover...", "Ctrl+Shift+C", A::Cover)),
-    make(entry(G::Song, "Use as _inspiration...", "", A::Inspire)),
-    make(entry(G::Song, "Re_use prompt", "Ctrl+Alt+Shift+R", A::ReusePrompt)),
-    make(entry(G::Song, "Re_master...", "Ctrl+Shift+M", A::Remaster)),
-    make(entry(G::Song, "_Get whole song", "Ctrl+J", A::WholeSong)),
-    make(entry(G::Song, "S_tems", "Ctrl+Shift+S", A::Stems)),
-    make(entry(G::Song, "Split into _12 stems (50 credits)", "", A::TwelveStems)),
-    make(entry(G::Song, "Pu_ll out one part...", "", A::PullOutPart)),
-    make(entry(G::Song, "_Add vocals...", "", A::AddVocals)),
-    make(entry(G::Song, "Add i_nstrumental...", "", A::AddInstrumental)),
-    make(entry(G::Song, "Replace a section...", "", A::ReplaceSection)),
-    make(entry(G::Song, "Mashup with the marked song...", "", A::Mashup)),
-    make(entry(G::Song, "Sample it...", "", A::Sample)),
-    make(entry(G::Song, "Build a song around it...", "", A::SongAroundStem)),
-    make(entry(G::Song, "Join the marked songs in Studio...", "", A::JoinInStudio)),
-    make(after_line(entry(G::Song, "Change s_peed...", "", A::ChangeSpeed))),
-    make(entry(G::Song, "Re_verse...", "", A::Reverse)),
-    make(entry(G::Song, "Cr_op...", "", A::Crop)),
-    make(entry(G::Song, "_Fade in or out...", "", A::Fade)),
-    make(after_line(entry(G::Song, "Make a vi_deo", "", A::MakeVideo))),
-    make(entry(G::Song, "Make a pe_rsona...", "", A::MakePersona)),
-    download(entry(G::Song, "_Download...", "Ctrl+D", A::Download)),
-    download(entry(G::Song, "Download MP_3", "Ctrl+Shift+D", A::DownloadMp3)),
-    download(entry(G::Song, "Download _WAV", "Ctrl+Shift+W", A::DownloadWav)),
-    download(entry(G::Song, "Download _video", "Ctrl+Shift+V", A::DownloadVideo)),
-    download(entry(G::Song, "Clean up download (remove ha_ze)", "Ctrl+Shift+H", A::CleanUpDownload)),
-    download(entry(G::Song, "_Check Suno watermark...", "", A::CheckWatermark)),
-    download(entry(G::Song, "_Strip Suno watermark...", "", A::StripWatermark)),
-    related(entry(G::Song, "Similar so_ngs...", "Ctrl+M", A::Similar)),
-    related(entry(G::Song, "_Creator's songs...", "Ctrl+U", A::Creator)),
-    related(entry(G::Song, "Covers and _remixes of it...", "Ctrl+Shift+O", A::CoversAndRemixes)),
-    related(entry(G::Song, "_Original song...", "Ctrl+O", A::Original)),
-    related(entry(G::Song, "Its _stems...", "", A::ItsStems)),
-    related(entry(G::Song, "Its _family tree...", "", A::Family)),
-    related(entry(G::Song, "Cre_dits and remix count...", "", A::SongCredits)),
-    related(entry(G::Song, "Creator's play_lists...", "", A::CreatorPlaylists)),
-    related(entry(G::Song, "Song _tempo (BPM)...", "", A::DetectBpm)),
-    comments(entry(G::Song, "S_how comments", "Ctrl+K", A::ShowComments)),
-    comments(entry(G::Song, "_Write a comment...", "Ctrl+Shift+K", A::WriteComment)),
-    sharing(entry(G::Song, "Copy l_ink", "Ctrl+C", A::CopyLink)),
-    sharing(entry(G::Song, "Copy Suno share lin_k", "Ctrl+Shift+L", A::ShareLink)),
-    sharing(entry(G::Song, "Make p_ublic", "Ctrl+Shift+P", A::Visibility)),
-    sharing(entry(G::Song, "Stop remi_xes", "Ctrl+Shift+X", A::Remixes)),
-    sharing(entry(G::Song, "Show the list of re_mixes", "", A::ShowRemixes)),
-    sharing(after_line(entry(G::Song, "Upload to _AnyAudio...", "", A::UploadToAnyAudio))),
+    after_line(inside("_Make from it", entry(G::Song, "_Extend...", "Ctrl+E", A::Extend))),
+    inside("_Make from it", entry(G::Song, "_Cover...", "Ctrl+Shift+C", A::Cover)),
+    inside("_Make from it", entry(G::Song, "Re_master...", "Ctrl+Shift+M", A::Remaster)),
+    inside("_Make from it", entry(G::Song, "Use as _inspiration...", "", A::Inspire)),
+    inside("_Make from it", entry(G::Song, "Re_use prompt", "Ctrl+Alt+Shift+R", A::ReusePrompt)),
+    inside("_Make from it", entry(G::Song, "_Get whole song", "Ctrl+J", A::WholeSong)),
+    inside("_Make from it", after_line(entry(G::Song, "_Add vocals...", "", A::AddVocals))),
+    inside("_Make from it", entry(G::Song, "Add i_nstrumental...", "", A::AddInstrumental)),
+    inside("_Make from it", entry(G::Song, "_Sample it...", "", A::Sample)),
+    inside("_Make from it", entry(G::Song, "_Build a song around it...", "", A::SongAroundStem)),
+    inside("_Make from it", entry(G::Song, "Mashup _with the marked song...", "", A::Mashup)),
+    inside("_Make from it", entry(G::Song, "_Join the marked songs in Studio...", "", A::JoinInStudio)),
+    inside("_Make from it", after_line(entry(G::Song, "Make a vi_deo", "", A::MakeVideo))),
+    inside("_Make from it", entry(G::Song, "Make a pe_rsona...", "", A::MakePersona)),
+    inside("Change the a_udio", entry(G::Song, "_Replace a section...", "", A::ReplaceSection)),
+    inside("Change the a_udio", entry(G::Song, "Change s_peed...", "", A::ChangeSpeed)),
+    inside("Change the a_udio", entry(G::Song, "Re_verse...", "", A::Reverse)),
+    inside("Change the a_udio", entry(G::Song, "Cr_op...", "", A::Crop)),
+    inside("Change the a_udio", entry(G::Song, "_Fade in or out...", "", A::Fade)),
+    inside("Change the a_udio", after_line(entry(G::Song, "Find the _tempo and key", "", A::TempoAndKey))),
+    inside("_Break into parts", entry(G::Song, "S_tems", "Ctrl+Shift+S", A::Stems)),
+    inside("_Break into parts", entry(G::Song, "Split into _12 stems (50 credits)", "", A::TwelveStems)),
+    inside("_Break into parts", entry(G::Song, "Pu_ll out one part...", "", A::PullOutPart)),
+    inside("_Break into parts", after_line(entry(G::Song, "Its _stems so far", "", A::ItsStems))),
+    inside("_Break into parts", after_line(entry(G::Song, "Stems on this _computer (no credits)...", "", A::StemsHere))),
+    inside("D_ownload", entry(G::Song, "_Download...", "Ctrl+D", A::Download)),
+    inside("D_ownload", entry(G::Song, "Download MP_3", "Ctrl+Shift+D", A::DownloadMp3)),
+    inside("D_ownload", entry(G::Song, "Download _WAV", "Ctrl+Shift+W", A::DownloadWav)),
+    inside("D_ownload", entry(G::Song, "Download _video", "Ctrl+Shift+V", A::DownloadVideo)),
+    inside("D_ownload", after_line(entry(G::Song, "Clean up download (remove ha_ze)", "Ctrl+Shift+H", A::CleanUpDownload))),
+    inside("D_ownload", entry(G::Song, "_Check Suno watermark", "", A::CheckWatermark)),
+    inside("D_ownload", entry(G::Song, "_Strip Suno watermark", "", A::StripWatermark)),
+    inside("S_haring", entry(G::Song, "Copy l_ink", "Ctrl+C", A::CopyLink)),
+    inside("S_haring", entry(G::Song, "Copy Suno share lin_k", "Ctrl+Shift+L", A::ShareLink)),
+    inside("S_haring", after_line(entry(G::Song, "Make p_ublic", "Ctrl+Shift+P", A::Visibility))),
+    inside("S_haring", entry(G::Song, "Stop remi_xes", "Ctrl+Shift+X", A::Remixes)),
+    inside("S_haring", entry(G::Song, "Show the list of re_mixes", "", A::ShowRemixes)),
+    inside("S_haring", after_line(entry(G::Song, "Upload to _AnyAudio...", "", A::UploadToAnyAudio))),
     after_line(entry(G::Song, "Add to playli_st...", "Ctrl+P", A::AddToPlaylist)),
     entry(G::Song, "Edit title and l_yrics...", "Ctrl+T", A::Edit),
     entry(G::Song, "Co_ver picture...", "", A::CoverPicture),
-    // Delete is the list's own key, so it still deletes text in the search box.
-    in_list(entry(G::Song, "Move to tr_ash", "Delete", A::Trash)),
-    entry(G::Song, "Delete fo_rever...", "Shift+Delete", A::DeleteForever),
     // Marks are the song list's own: Ctrl+A still selects all text in a text box.
-    after_line(in_list(entry(G::Song, "Mark or _unmark", "Ctrl+Space", A::Mark))),
-    in_list(entry(G::Song, "Mark the _whole list", "Ctrl+A", A::MarkAll)),
-    in_list(entry(G::Song, "Cl_ear marks", "Escape", A::ClearMarks)),
-    entry(G::Song, "_Batch edit marked songs...", "", A::BatchEdit),
+    inside("Mark_ed songs", in_list(entry(G::Song, "Mark or _unmark", "Ctrl+Space", A::Mark))),
+    inside("Mark_ed songs", in_list(entry(G::Song, "Mark the _whole list", "Ctrl+A", A::MarkAll))),
+    inside("Mark_ed songs", in_list(entry(G::Song, "Cl_ear marks", "Escape", A::ClearMarks))),
+    inside("Mark_ed songs", after_line(entry(G::Song, "Edit the marked songs _together...", "", A::BatchEdit))),
+    // Delete is the list's own key, so it still deletes text in the search box.
+    after_line(in_list(entry(G::Song, "Move to tr_ash", "Delete", A::Trash))),
+    entry(G::Song, "Delete fo_rever...", "Shift+Delete", A::DeleteForever),
     in_list(entry(G::PlaylistSong, "Remove from playlist", "Delete", A::RemoveFromPlaylist)),
     in_list(entry(G::PlaylistSong, "Move up", "Ctrl+Up", A::MoveUp)),
     in_list(entry(G::PlaylistSong, "Move down", "Ctrl+Down", A::MoveDown)),
@@ -346,36 +334,39 @@ pub const COMMANDS: &[Entry] = &[
     in_list(entry(G::Lists, "_Delete", "Delete", A::DeleteList)),
     entry(G::Lists, "About this cr_eator", "", A::CreatorInfo),
     in_list(entry(G::Lists, "_Refresh", "F5", A::Refresh)),
-    entry(G::Library, "_New song...", "Ctrl+N", A::NewSong),
-    entry(G::Library, "_Upload a song...", "Alt+U", A::UploadSong),
-    after_line(entry(G::Library, "_Refresh", "F5", A::Refresh)),
-    entry(G::Library, "_Search", "Ctrl+F", A::Search),
-    entry(G::Library, "_Filters...", "Alt+F", A::Filters),
-    after_line(entry(G::Library, "Download _all...", "Alt+L", A::DownloadAll)),
-    after_line(entry(G::Library, "New pla_ylist...", "", A::NewPlaylist)),
-    entry(G::Library, "Rena_me playlist...", "", A::RenamePlaylist),
-    entry(G::Library, "Dele_te playlist...", "", A::DeletePlaylist),
-    entry(G::Library, "Playl_ists in the trash...", "", A::TrashedPlaylists),
-    after_line(entry(G::Library, "_Personas...", "", A::Personas)),
-    entry(G::Library, "Make a _voice from your singing...", "", A::MakeVoice),
-    entry(G::Library, "Make spee_ch...", "", A::MakeSpeech),
-    entry(G::Library, "Ma_ke sounds...", "", A::MakeSounds),
-    entry(G::Library, "Custom mo_dels...", "", A::CustomModels),
-    entry(G::Library, "Lyrics mas_hup...", "", A::LyricsMashup),
-    after_line(entry(G::Library, "_Browse community styles...", "", A::SearchStyles)),
-    entry(G::Library, "_Export catalog to CSV...", "", A::ExportCsv),
-    entry(G::Library, "Export catalog to _JSON...", "", A::ExportJson),
-    after_line(entry(G::Library, "E_xit", "Alt+F4", A::Exit)),
-    entry(G::Discover, "_Explore...", "", A::Explore),
-    entry(G::Discover, "From people I _follow...", "", A::Following),
+    entry(G::Discover, "_Trending", "Ctrl+3", A::Trending),
+    entry(G::Discover, "From people I _follow", "", A::Following),
+    entry(G::Discover, "_Explore", "", A::Explore),
+    entry(G::Discover, "_Contests", "", A::Contests),
+    entry(G::Discover, "_Your hooks", "", A::YourHooks),
+    entry(G::Discover, "Hooks you li_ked", "", A::LikedHooks),
+    after_line(entry(G::Discover, "_Search Suno...", "Ctrl+Shift+E", A::SearchSuno)),
     entry(G::Discover, "Find a c_reator...", "", A::FindCreator),
     entry(G::Discover, "Open a Suno _link...", "Ctrl+G", A::OpenLink),
-    entry(G::Discover, "_Search Suno...", "Ctrl+Shift+E", A::SearchSuno),
-    entry(G::Discover, "_Up next", "", A::UpNext),
-    entry(G::Discover, "Listen _history...", "", A::ListenHistory),
-    entry(G::Discover, "_Your hooks...", "", A::YourHooks),
-    entry(G::Discover, "Hooks you li_ked...", "", A::LikedHooks),
-    entry(G::Discover, "_Contests...", "", A::Contests),
+    entry(G::Playback, "_Play or pause", "F8", A::PlayPause),
+    entry(G::Playback, "_Stop", "Shift+F8", A::Stop),
+    entry(G::Playback, "Pre_vious song", "F7", A::Previous),
+    entry(G::Playback, "_Next song", "F9", A::Next),
+    after_line(entry(G::Playback, "_Back 10 seconds", "Shift+F7", A::Back)),
+    entry(G::Playback, "_Forward 10 seconds", "Shift+F9", A::Forward),
+    entry(G::Playback, "Bac_k 10 percent", "Ctrl+F7", A::BackPercent),
+    entry(G::Playback, "Forwar_d 10 percent", "Ctrl+F9", A::ForwardPercent),
+    entry(G::Playback, "Back to the s_tart", "Ctrl+F8", A::Restart),
+    entry(G::Playback, "_Resume where I left off", "Ctrl+Shift+F8", A::Resume),
+    after_line(entry(G::Playback, "Show Up n_ext", "", A::UpNext)),
+    entry(G::Playback, "Clear Up ne_xt", "", A::ClearQueue),
+    after_line(entry(G::Playback, "_What's playing", "F3", A::NowPlaying)),
+    entry(G::Playback, "Read _lyrics as they're sung", "Shift+F3", A::LiveLyrics),
+    entry(G::Playback, "Read hu_ms and backing vocals too", "Shift+F4", A::AllLyricLines),
+    after_line(entry(G::Playback, "Volume d_own", "F11", A::VolumeDown)),
+    entry(G::Playback, "Volume _up", "F12", A::VolumeUp),
+    after_line(inside("Pla_yback speed", entry(G::Playback, "_Slower", "Shift+F11", A::Slower))),
+    inside("Pla_yback speed", entry(G::Playback, "_Faster", "Shift+F12", A::Faster)),
+    inside("Pla_yback speed", entry(G::Playback, "_Normal speed", "", A::NormalSpeed)),
+    entry(G::Playback, "Sleep t_imer...", "", A::SleepTimer),
+    after_line(entry(G::Playback, "_Audio output...", "", A::ChooseOutput)),
+    entry(G::Playback, "Se_cond audio output...", "", A::ChooseSecondOutput),
+    entry(G::Playback, "Switc_h to the other output", "Ctrl+Shift+F12", A::ToggleOutput),
     entry(G::View, "_Library", "Ctrl+1", A::ShowLibrary),
     entry(G::View, "_Discover", "Ctrl+2", A::ShowDiscover),
     entry(G::View, "_Account", "Ctrl+4", A::ShowAccount),
@@ -383,27 +374,30 @@ pub const COMMANDS: &[Entry] = &[
     after_line(entry(G::View, "Next _window", "F6", A::NextWindow)),
     entry(G::Account, "_Credits left", "F2", A::Credits),
     entry(G::Account, "_Plan and downloads", "Shift+F2", A::PlanText),
-    entry(G::Account, "My _taste", "", A::MyTaste),
+    entry(G::Account, "Mark _notifications as read", "", A::MarkNotificationsRead),
+    after_line(entry(G::Account, "My _taste", "", A::MyTaste)),
     entry(G::Account, "_Listen for credits...", "", A::ListenForCredits),
     entry(G::Account, "Listen for credits _stats", "", A::ListenStats),
-    entry(G::Account, "Mark _notifications as read", "", A::MarkNotificationsRead),
     after_line(entry(G::Account, "Sign _in", "", A::SignIn)),
     entry(G::Account, "Sign _out", "", A::SignOut),
     entry(G::Help, "_Help for here", "F1", A::Help),
     entry(G::Help, "_All commands", "Ctrl+F1", A::AllCommands),
-    entry(G::Help, "_Repeat last message", "Ctrl+R", A::Repeat),
+    after_line(entry(G::Help, "_Repeat last message", "Ctrl+R", A::Repeat)),
     entry(G::Help, "_Message history", "Ctrl+Shift+R", A::History),
-    speech(entry(G::Help, "Speak e_verything", "", A::SpeakEverything)),
-    speech(entry(G::Help, "Speak only what I as_k for", "", A::SpeakAskedFor)),
-    speech(entry(G::Help, "Speak only _errors", "", A::SpeakErrorsOnly)),
+    inside("_Speech", entry(G::Help, "Speak e_verything", "", A::SpeakEverything)),
+    inside("_Speech", entry(G::Help, "Speak only what I as_k for", "", A::SpeakAskedFor)),
+    inside("_Speech", entry(G::Help, "Speak only _errors", "", A::SpeakErrorsOnly)),
     after_line(entry(G::Help, "Report a _problem...", "Ctrl+Shift+B", A::ReportProblem)),
     entry(G::Help, "Suggest a _feature...", "Ctrl+Shift+F", A::SuggestFeature),
-    entry(G::Help, "_Contact the author...", "", A::Contact),
-    entry(G::Help, "_Donate...", "", A::Donate),
+    entry(G::Help, "_Contact the author", "", A::Contact),
+    entry(G::Help, "_Donate", "", A::Donate),
     after_line(entry(G::Help, "Check for _updates", "", A::CheckForUpdates)),
     entry(G::Help, "_Licenses and notices", "", A::Licenses),
     entry(G::Help, "About Tin Pa_n", "", A::About),
 ];
+
+/// The menus of the menu bar, in order.
+const MENU_BAR: [Group; 8] = [G::Library, G::Create, G::Song, G::Discover, G::Playback, G::View, G::Account, G::Help];
 
 const FIRST_ID: i32 = 10_100;
 
@@ -415,17 +409,23 @@ pub fn action_for(id: i32) -> Option<Action> {
     usize::try_from(id - FIRST_ID).ok().and_then(|i| COMMANDS.get(i)).map(|e| e.action)
 }
 
-pub fn group_name(group: Group) -> String {
-    t(match group {
+/// The menu's name in English, as the translations have it.
+fn english(group: Group) -> &'static str {
+    match group {
         G::Playback => "Playback",
         G::Song | G::PlaylistSong => "Song",
         G::Lists => "Lists",
         G::Library => "Library",
+        G::Create => "Create",
         G::Discover => "Discover",
         G::View => "View",
         G::Account => "Account",
         G::Help => "Help",
-    })
+    }
+}
+
+pub fn group_name(group: Group) -> String {
+    t(english(group))
 }
 
 /// What the plan allows, for the Cover and Remaster texts: paid or not, and the free ones left.
@@ -546,6 +546,15 @@ fn menu_text(label: &str, keys: &str, shortcut: bool) -> String {
     }
 }
 
+/// What's on or off has a tick, and the one chosen of several a dot; `mark` sets them.
+fn kind(action: Action) -> ItemKind {
+    match action {
+        A::LiveLyrics | A::AllLyricLines | A::SleepTimer => ItemKind::Check,
+        A::SpeakEverything | A::SpeakAskedFor | A::SpeakErrorsOnly => ItemKind::Radio,
+        _ => ItemKind::Normal,
+    }
+}
+
 fn fill(menu: &Menu, group: Group, song: Option<&SunoClip>, not_interested: bool) {
     let entries: Vec<&Entry> = COMMANDS.iter().filter(|e| e.group == group).collect();
     let mut done_submenus: Vec<&str> = Vec::new();
@@ -556,7 +565,7 @@ fn fill(menu: &Menu, group: Group, song: Option<&SunoClip>, not_interested: bool
             menu.append_separator();
         }
         let item = |into: &Menu, e: &Entry| {
-            into.append(id(e.action), &menu_text(&song_label(e, song, not_interested), e.keys, !e.list_only), "", ItemKind::Normal);
+            into.append(id(e.action), &menu_text(&song_label(e, song, not_interested), e.keys, !e.list_only), "", kind(e.action));
         };
         match entry.submenu {
             None => item(menu, entry),
@@ -581,7 +590,7 @@ fn fill(menu: &Menu, group: Group, song: Option<&SunoClip>, not_interested: bool
 /// open them), so every Alt letter on the pages stays the page's: _Songs, Searc_h, Download a_ll, _Volume.
 pub fn menu_bar() -> MenuBar {
     let mut bar = MenuBar::builder();
-    for group in [G::Library, G::Song, G::Discover, G::Playback, G::View, G::Account, G::Help] {
+    for group in MENU_BAR {
         let menu = Menu::builder().build();
         fill(&menu, group, None, false);
         bar = bar.append(menu, &group_name(group).replace('&', "&&"));
@@ -622,6 +631,13 @@ pub fn relabel(bar: &MenuBar, song: Option<&SunoClip>, not_interested: bool) {
     }
 }
 
+/// Ticks what `on` says is on.
+pub fn mark(bar: &MenuBar, on: impl Fn(Action) -> bool) {
+    for entry in COMMANDS.iter().filter(|e| !matches!(kind(e.action), ItemKind::Normal)) {
+        bar.check_item(id(entry.action), on(entry.action));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -631,21 +647,45 @@ mod tests {
         for entry in COMMANDS {
             assert_eq!(action_for(id(entry.action)), Some(entry.action));
         }
-        for group in [G::Library, G::Song, G::PlaylistSong, G::Discover, G::Playback, G::View, G::Account, G::Help] {
-            let mut keys: Vec<char> = COMMANDS
-                .iter()
-                .filter(|e| e.group == group)
-                .map(|e| e.submenu.unwrap_or(e.label))
-                .collect::<std::collections::BTreeSet<_>>()
-                .into_iter()
-                .filter_map(|label| label.split_once('_').and_then(|(_, rest)| rest.chars().next()))
-                .map(|c| c.to_ascii_lowercase())
-                .collect();
+        let unique = |what: &str, labels: Vec<&str>| {
+            let mut keys: Vec<char> = labels.iter().filter_map(|label| label.split_once('_').and_then(|(_, rest)| rest.chars().next())).map(|c| c.to_ascii_lowercase()).collect();
             let count = keys.len();
             keys.sort_unstable();
             keys.dedup();
-            assert_eq!(keys.len(), count, "access keys clash in a menu");
+            assert_eq!(keys.len(), count, "access keys clash in {what}");
+        };
+        for group in MENU_BAR.into_iter().chain([G::PlaylistSong, G::Lists]) {
+            let entries: Vec<&Entry> = COMMANDS.iter().filter(|e| e.group == group).collect();
+            let submenus: std::collections::BTreeSet<&str> = entries.iter().filter_map(|e| e.submenu).collect();
+            unique(&group_name(group), entries.iter().filter(|e| e.submenu.is_none()).map(|e| e.label).chain(submenus.iter().copied()).collect());
+            for submenu in submenus {
+                unique(submenu, entries.iter().filter(|e| e.submenu == Some(submenu)).map(|e| e.label).collect());
+            }
         }
+    }
+
+    #[test]
+    fn the_table_is_in_the_menus_order() {
+        // Ctrl+F1's list follows the table, so a group or a submenu that came back later would be split there.
+        let mut places: Vec<(&str, Option<&str>)> = COMMANDS.iter().filter(|e| MENU_BAR.contains(&e.group)).map(|e| (english(e.group), e.submenu)).collect();
+        places.dedup();
+        let mut groups: Vec<&str> = places.iter().map(|(group, _)| *group).collect();
+        groups.dedup();
+        assert_eq!(groups, MENU_BAR.map(english));
+        let mut submenus: Vec<_> = places.into_iter().filter(|(_, submenu)| submenu.is_some()).collect();
+        let count = submenus.len();
+        submenus.sort_unstable();
+        submenus.dedup();
+        assert_eq!(submenus.len(), count, "a submenu's entries aren't together");
+    }
+
+    #[test]
+    fn a_key_runs_one_command() {
+        let mut keys: Vec<&str> = COMMANDS.iter().filter(|e| MENU_BAR.contains(&e.group) && !e.keys.is_empty()).map(|e| e.keys).collect();
+        let count = keys.len();
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(keys.len(), count);
     }
 
     #[test]

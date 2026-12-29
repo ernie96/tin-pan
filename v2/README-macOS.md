@@ -53,23 +53,31 @@ Some keys clash with macOS's own:
 ## Speech
 
 While Tin Pan is the app in front, it speaks through VoiceOver announcements. When you switch away, it still
-speaks through VoiceOver, for example when a song you're making is ready. "Tin Pan speaks", in Settings,
-decides how much.
+speaks through VoiceOver, for example when a song you're making is ready. "Tin Pan speaks", in Settings under
+Speech, decides how much.
 
 ## Signing in
 
-Settings, Sign in, opens Suno's sign-in page in a Tin Pan window, which closes by itself once you're in.
+Settings, Suno account, Sign in, opens Suno's sign-in page in a Tin Pan window, which closes by itself once you're in.
 Your sign-in is saved in the macOS Keychain, and so is your AnyAudio API key if you set one. The first time, macOS asks whether Tin Pan may use it; choose
 Always Allow. Because Tin Pan isn't signed yet, macOS may ask again after each new version.
 
 Signing in with Google may be refused ("this browser or app may not be secure"). If it is, please report it.
 Signing in with an email code, or another account type, should work.
 
-## What's not there yet on macOS
+## Updates
 
-- Tin Pan can't update itself on macOS yet. Help, Check for updates says when there's a new version, and
-  the new build comes from GitHub as above.
-- WMA files can't be uploaded on a Mac. MP3, M4A, WAV, FLAC, OGG and AAC can.
+Tin Pan checks for a new version when it starts and every 6 hours after that, and Help, Check for updates checks right
+away. If you say yes to an update, Tin Pan downloads it, checks that it's signed with Tin Pan's own key, closes, replaces
+itself and opens again. This is new in version 3.0 and hasn't been tried on a real Mac yet. If it fails, the version you
+have stays and says so when it opens.
+
+Tin Pan has to be in a folder it can write to, such as Applications. If it runs straight from the disk image or from the
+Downloads folder, it opens the release page instead.
+
+## What's not there on macOS
+
+WMA files can't be uploaded on a Mac. MP3, M4A, WAV, FLAC, OGG and AAC can.
 
 Clean-up (Settings, Clean-up) is included and works as on Windows.
 

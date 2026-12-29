@@ -97,6 +97,7 @@ impl App {
             section.shown = 0;
             for view in &mut section.views {
                 view.songs.clear();
+                view.files.clear();
                 view.loaded = false;
             }
             section.show_titles();

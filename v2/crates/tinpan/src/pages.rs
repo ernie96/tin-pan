@@ -1,5 +1,5 @@
 //! The main window's layout: tabs for Suno's sections, each with its views list (as in fedra) and the
-//! chosen view's songs, and below them the playback buttons and the volume, as on Tin Pan 1's pages.
+//! chosen view's songs, and below them the playing song, the playback buttons and the volume (strip.rs).
 //!
 //! The page buttons run the same commands as the menus and, as in Tin Pan 1, are reached by their Alt
 //! letters or the mouse, not by Tab. Controls are made in Tab order (search box, views, songs, volume)
@@ -13,7 +13,9 @@ use wxdragon::prelude::*;
 use crate::commands::Action;
 use crate::form::wx_label;
 use crate::account_page::{self, AccountPage};
+use crate::layout::{BESIDE, heading, set_bold};
 use crate::settings_page::{self, SettingsPage};
+use crate::strip::{self, Strip, changing_text};
 use crate::views::{DISCOVER, LIBRARY, Section, View, ViewKey};
 use crate::{App, LIST_SEEK_SECONDS, with_app};
 
@@ -21,7 +23,7 @@ pub struct Layout {
     pub notebook: Notebook,
     pub sections: Vec<Section>,
     pub search_box: TextCtrl,
-    pub volume: Slider,
+    pub strip: Strip,
     pub account: AccountPage,
     pub settings: SettingsPage,
 }
@@ -34,36 +36,44 @@ pub(crate) fn command_button(parent: &impl WxWidget, label: &str, action: Action
     button
 }
 
-pub(crate) fn heading(parent: &impl WxWidget, label: &str) -> StaticText {
-    let text = StaticText::builder(parent).with_label(label).build();
-    if let Some(mut font) = text.get_font() {
-        font.make_bold();
-        font.set_point_size(font.get_point_size() + 4);
-        text.set_font(&font);
+/// The space around a page's content and between its parts, in pixels at 100% scaling.
+const AROUND: i32 = 10;
+/// Between a heading and its list.
+const UNDER: i32 = 6;
+
+/// A page's buttons, in a row along its top.
+fn button_row(page: &Panel, buttons: &[(&str, Action)]) -> BoxSizer {
+    let row = BoxSizer::builder(Orientation::Horizontal).build();
+    for (label, action) in buttons {
+        row.add(&command_button(page, &wx_label(label), *action), 0, SizerFlag::Right, page.from_dip_int(BESIDE));
     }
-    text
+    row
 }
 
 /// The views list and the song list, side by side, made in that Tab order.
 fn views_and_songs(page: &Panel, tab: usize, views: Vec<View>) -> (Section, BoxSizer) {
-    let views_label = StaticText::builder(page).with_label(&wx_label("L_ists")).build();
+    let dip = |size| page.from_dip_int(size);
+    let views_label = heading(page, &wx_label("L_ists"));
     let selector = ListBox::builder(page).build();
-    let songs_label = heading(page, &wx_label("_Songs"));
+    // Which list's songs they are is added as it changes (App::show_state).
+    let songs_heading = changing_text(page);
+    songs_heading.set_label(&wx_label("_Songs"));
+    set_bold(&songs_heading, 3);
     let list = QuietList::new(page, &t("Songs"));
 
     let left = BoxSizer::builder(Orientation::Vertical).build();
-    left.add(&views_label, 0, SizerFlag::Bottom, 4);
+    left.add(&views_label, 0, SizerFlag::Bottom, dip(UNDER));
     left.add(&selector, 1, SizerFlag::Expand, 0);
     let right = BoxSizer::builder(Orientation::Vertical).build();
-    right.add(&songs_label, 0, SizerFlag::Bottom, 4);
+    right.add(&songs_heading, 0, SizerFlag::Expand | SizerFlag::Bottom, dip(UNDER));
     right.add(&list, 1, SizerFlag::Expand, 0);
     let body = BoxSizer::builder(Orientation::Horizontal).build();
-    body.add_sizer(&left, 1, SizerFlag::Expand | SizerFlag::Right, 10);
+    body.add_sizer(&left, 1, SizerFlag::Expand | SizerFlag::Right, dip(AROUND));
     body.add_sizer(&right, 3, SizerFlag::Expand, 0);
 
     selector.on_selection_changed(move |event| {
         if let Some(index) = event.get_selection().and_then(|i| usize::try_from(i).ok()) {
-            with_app(|app| app.view_chosen(tab, index, false));
+            with_app(|app| app.view_chosen(tab, index));
         }
     });
     // The key hook, not key-down: on Windows the page's dialog handling takes Enter and Escape before a plain
@@ -103,19 +113,19 @@ fn views_and_songs(page: &Panel, tab: usize, views: Vec<View>) -> (Section, BoxS
     });
     attach_song_keys(&list);
 
-    let section = Section { views, shown: 0, selector, list };
+    let section = Section { views, shown: 0, selector, heading: songs_heading, list };
     section.show_titles();
     (section, body)
 }
 
-/// Ctrl+1 and Ctrl+2: the tabs, from anywhere in a page.
+/// Ctrl+1 and Ctrl+2: the tabs, from anywhere in a page. Ctrl+3: Trending, as in Tin Pan 1.
 fn tab_key(code: i32) -> bool {
-    let tab = match code {
-        c if c == i32::from(b'1') => LIBRARY,
-        c if c == i32::from(b'2') => DISCOVER,
+    match u8::try_from(code) {
+        Ok(b'1') => with_app(|app| app.show_tab(LIBRARY)),
+        Ok(b'2') => with_app(|app| app.show_tab(DISCOVER)),
+        Ok(b'3') => with_app(|app| app.run_from_button(Action::Trending)),
         _ => return false,
-    };
-    with_app(|app| app.show_tab(tab));
+    }
     true
 }
 
@@ -203,7 +213,19 @@ fn attach_song_keys(list: &QuietList<String>) {
 
 pub fn build(frame: &Frame, volume_now: f32, config: &tinpan_core::config::AppConfig) -> Layout {
     let window = Panel::builder(frame).build();
+    let dip = |size| window.from_dip_int(size);
     let notebook = Notebook::builder(&window).build();
+    // A page: its buttons, then the rest of it, which takes the height left.
+    let fill = |page: &Panel, buttons: BoxSizer, search: Option<BoxSizer>, body: BoxSizer| {
+        let sides = SizerFlag::Expand | SizerFlag::Left | SizerFlag::Right | SizerFlag::Bottom;
+        let whole = BoxSizer::builder(Orientation::Vertical).build();
+        whole.add_sizer(&buttons, 0, SizerFlag::All, dip(AROUND));
+        if let Some(search) = search {
+            whole.add_sizer(&search, 0, sides, dip(AROUND));
+        }
+        whole.add_sizer(&body, 1, sides, dip(AROUND));
+        page.set_sizer(whole, true);
+    };
 
     // ── Library: your songs and your playlists ──
     let library = Panel::builder(&notebook).build();
@@ -211,34 +233,21 @@ pub fn build(frame: &Frame, volume_now: f32, config: &tinpan_core::config::AppCo
     let search_box = TextCtrl::builder(&library).with_style(TextCtrlStyle::ProcessEnter).build();
     let search_button = command_button(&library, &t("Search"), Action::SearchNow);
     let clear_button = command_button(&library, &t("Clear search"), Action::ClearSearch);
-    let new_song = command_button(&library, &wx_label("_New song..."), Action::NewSong);
-    let refresh = command_button(&library, &wx_label("_Refresh"), Action::Refresh);
-    let filters = command_button(&library, &wx_label("_Filters..."), Action::Filters);
-    let upload = command_button(&library, &wx_label("_Upload..."), Action::UploadSong);
-    let download_all = command_button(&library, &wx_label("Download a_ll..."), Action::DownloadAll);
-    let (library_section, library_body) = views_and_songs(&library, LIBRARY, vec![View::new(ViewKey::Library, t("Songs")), View::new(ViewKey::Liked, t("Liked songs")), View::new(ViewKey::Recent, t("Listen history"))]);
-
-    let buttons = BoxSizer::builder(Orientation::Horizontal).build();
-    for button in [&new_song, &upload, &refresh, &filters, &download_all] {
-        buttons.add(button, 0, SizerFlag::Right, 8);
-    }
+    let buttons = button_row(&library, &[("_New song...", Action::NewSong), ("_Upload...", Action::UploadSong), ("_Refresh", Action::Refresh), ("_Filters...", Action::Filters), ("Download a_ll...", Action::DownloadAll)]);
     let search = BoxSizer::builder(Orientation::Horizontal).build();
-    search.add(&search_label, 0, SizerFlag::AlignCenterVertical | SizerFlag::Right, 8);
+    search.add(&search_label, 0, SizerFlag::AlignCenterVertical | SizerFlag::Right, dip(BESIDE));
     search.add(&search_box, 1, SizerFlag::AlignCenterVertical, 0);
-    search.add(&search_button, 0, SizerFlag::AlignCenterVertical | SizerFlag::Left, 8);
-    search.add(&clear_button, 0, SizerFlag::AlignCenterVertical | SizerFlag::Left, 8);
-    let library_page = BoxSizer::builder(Orientation::Vertical).build();
-    library_page.add_sizer(&buttons, 0, SizerFlag::All, 10);
-    library_page.add_sizer(&search, 0, SizerFlag::Expand | SizerFlag::Left | SizerFlag::Right | SizerFlag::Bottom, 10);
-    library_page.add_sizer(&library_body, 1, SizerFlag::Expand | SizerFlag::Left | SizerFlag::Right | SizerFlag::Bottom, 10);
-    library.set_sizer(library_page, true);
+    for button in [&search_button, &clear_button] {
+        search.add(button, 0, SizerFlag::AlignCenterVertical | SizerFlag::Left, dip(BESIDE));
+    }
+    let (library_section, body) = views_and_songs(&library, LIBRARY, vec![View::new(ViewKey::Library, t("Songs")), View::new(ViewKey::Liked, t("Liked songs")), View::new(ViewKey::Recent, t("Listen history")), View::new(ViewKey::Downloaded, t("Downloaded songs"))]);
+    fill(&library, buttons, Some(search), body);
 
     // ── Discover: Suno's own lists ──
     let discover = Panel::builder(&notebook).build();
-    let (discover_section, discover_body) = views_and_songs(&discover, DISCOVER, crate::discover::first_views());
-    let discover_page = BoxSizer::builder(Orientation::Vertical).build();
-    discover_page.add_sizer(&discover_body, 1, SizerFlag::Expand | SizerFlag::All, 10);
-    discover.set_sizer(discover_page, true);
+    let buttons = button_row(&discover, &[("Searc_h Suno...", Action::SearchSuno), ("Find a _creator...", Action::FindCreator), ("_Open a Suno link...", Action::OpenLink), ("_Refresh", Action::Refresh)]);
+    let (discover_section, body) = views_and_songs(&discover, DISCOVER, crate::discover::first_views());
+    fill(&discover, buttons, None, body);
 
     notebook.add_page(&library, &t("Library"), true, None);
     notebook.add_page(&discover, &t("Discover"), false, None);
@@ -252,28 +261,13 @@ pub fn build(frame: &Frame, volume_now: f32, config: &tinpan_core::config::AppCo
         }
     });
 
-    // ── Playback, under every tab ──
-    let previous = command_button(&window, &t("Previous"), Action::Previous);
-    let play_pause = command_button(&window, &t("Play or pause"), Action::PlayPause);
-    let stop = command_button(&window, &t("Stop"), Action::Stop);
-    let next = command_button(&window, &t("Next"), Action::Next);
-    let volume_label = StaticText::builder(&window).with_label(&wx_label("_Volume")).build();
-    let volume = Slider::builder(&window).with_value((volume_now * 100.0).round() as i32).with_min_value(0).with_max_value(100).with_size(Size::new(160, -1)).build();
-    volume.on_slider(move |event| {
-        let value = event.get_value();
-        with_app(|app| app.set_volume_from_slider(value));
-    });
-    let playback = BoxSizer::builder(Orientation::Horizontal).build();
-    for button in [&previous, &play_pause, &stop, &next] {
-        playback.add(button, 0, SizerFlag::All, 5);
-    }
-    playback.add(&volume_label, 0, SizerFlag::AlignCenterVertical | SizerFlag::Left, 16);
-    playback.add(&volume, 0, SizerFlag::AlignCenterVertical | SizerFlag::Left, 8);
-
+    let (strip, playing) = strip::build(frame, &window, volume_now);
     let outer = BoxSizer::builder(Orientation::Vertical).build();
-    outer.add(&notebook, 1, SizerFlag::Expand | SizerFlag::All, 6);
-    outer.add_sizer(&playback, 0, SizerFlag::AlignCenterHorizontal | SizerFlag::Bottom, 6);
+    outer.add(&notebook, 1, SizerFlag::Expand | SizerFlag::All, dip(UNDER));
+    outer.add_sizer(&playing, 0, SizerFlag::Expand | SizerFlag::Left | SizerFlag::Right | SizerFlag::Bottom, dip(AROUND));
     window.set_sizer(outer, true);
+    // The frame gave the window its size when the status bar was made, before there was anything to lay out.
+    window.layout();
 
-    Layout { notebook, sections: vec![library_section, discover_section], search_box, volume, account, settings }
+    Layout { notebook, sections: vec![library_section, discover_section], search_box, strip, account, settings }
 }
